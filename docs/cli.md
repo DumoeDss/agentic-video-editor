@@ -18,17 +18,25 @@ media (nothing rendered) · `2` bad command-line usage (unknown flag, time outsi
 ## validate
 
 ```
-node ave.mjs validate <project.json> [--json]
+node ave.mjs validate <project.json> [--no-audio-check] [--json]
 ```
 Checks structure (every field, unknown fields, types, ranges), media (existence, kind), timing,
-keyframe order and transitions. Text output, one issue per line:
+keyframe order, transitions, styles/constants — **all in one run**: every track, clip, group child and
+text run is checked on its own, so field errors and semantic errors (end before start, keyframes out of
+order …) of all clips are reported together. Text output, one issue per line:
 
 ```
 error: tracks[0].clips[1].durration: unknown field "durration" (did you mean "duration"?); allowed fields: …  [clip "title" (text) on track "main"]
+error: styles.heading.fontSize: must be > 0, got -5 (used at tracks[0].clips[0].clips[0].fontSize)  [clip "title" (text) in group "scene" on track "main"]
+warning: audio: the mix is quiet: -24.8 LUFS integrated, true peak -9.2 dBTP (online video plays at about -14 LUFS); add "audio": {"loudness": -14} to normalize it
 ok: E:\…\demo.json — 1920x1080 @ 30 fps, 15.000s (450 frames), 7 tracks, 20 clips
 ```
-`--json`: `{ ok, file, errors: Issue[], warnings: Issue[], summary }` with
-`Issue = { severity, path, message, context }` — `path` is the JSON path in the project file.
+`--json`: `{ ok, file, errors: Issue[], warnings: Issue[], summary, audio }` with
+`Issue = { severity, path, message, context }` — `path` is the JSON path in the project file (for a
+value that came from a style or constant: where it is written there). `audio` =
+`{ integratedLufs, truePeakDbtp, loudnessRange, limiterMaxReductionDb, loudnessTarget }`.
+For a valid project the mix is analysed for level problems (quiet, clipping, missed target; cached, ~0.5 s
+the first time); `--no-audio-check` skips that.
 
 ## info
 
@@ -48,16 +56,43 @@ node ave.mjs probe <media...> [--json]
 ```
 ```
 E:\…\clip-720p30.mp4: video, 1280x720, 30 fps, 8s, video h264 yuv420p, audio aac 48000Hz 1ch
+E:\…\hdr10.mp4: video, 320x180, 30 fps, 2s, video hevc yuv420p10le, no audio
+  note: HDR (PQ / HDR10, bt2020): frames are tone-mapped to SDR BT.709 (Hable curve); colors will not match an HDR display
 ```
-`--json`: `{ file, kind, width, height, fps, duration, hasVideo, hasAudio, videoCodec, pixelFormat, hasAlpha, rotation, audioCodec, sampleRate, channels, sizeBytes }` (array for several files).
+`--json`: `{ file, kind, width, height, fps, duration, hasVideo, hasAudio, videoCodec, pixelFormat, hasAlpha, alphaDecoder, bitDepth, hdr, colorTransfer, colorPrimaries, variableFrameRate, startTime, rotation, notes, audioCodec, sampleRate, channels, sizeBytes }` (array for several files).
+
+How special media are handled (each is covered by `node scripts/check-media.ts`, which identifies
+every decoded frame by a bar code in the picture):
+
+| media | handling |
+|---|---|
+| variable frame rate | frames are chosen by their real timestamps (the frame shown at t = last frame with pts ≤ t) |
+| rotation metadata (phone video) | frames are rotated upright; `probe` reports the displayed size |
+| timestamps not starting at 0 (MPEG-TS, edited files) | clip time 0 = the first frame; when a seek lands on a non-keyframe the frame is decoded from the start instead |
+| 10-bit | converted to 8 bits per channel |
+| HDR10 (PQ) / HLG | tone-mapped to SDR BT.709 (Hable); `validate` warns |
+| alpha: VP8/VP9 WebM, ProRes 4444, PNG sequences in MOV … | kept (WebM alpha is decoded with libvpx) |
+| audio-only .mp4/.m4a | is an audio file: use it in an `audio` clip; as a `video` clip it is an error |
 
 ## frame — still frames and contact sheets
 
 ```
-node ave.mjs frame <project.json> --time <t> [--time <t> …] -o <out.png> [--scale s] [--hash] [--json] [--no-daemon]
-node ave.mjs frame <project.json> --sheet <N> -o <sheet.png> [--from t] [--to t] [--cols c] [--width px] [--json]
-node ave.mjs frame <project.json> --every <sec> -o <sheet.png> [--from t] [--to t] [--cols c] [--width px]
+node ave.mjs frame <project.json> --time <t> [--time <t> …] -o <out.png> [--scale s] [--boxes] [--hash] [--json] [--no-daemon]
+node ave.mjs frame <project.json> --sheet <N> -o <sheet.png> [--from t] [--to t] [--cols c] [--width px] [--waveform] [--boxes] [--json]
+node ave.mjs frame <project.json> --every <sec> -o <sheet.png> [--from t] [--to t] …
+node ave.mjs frame <project.json> --at 1,4.0,10.967 -o <sheet.png> …          # chosen times on one sheet
+node ave.mjs frame <project.json> --sheet auto -o <sheet.png> [--waveform] …    # clip starts + transition midpoints
 ```
+- `--sheet auto`: one thumbnail shortly after every visual clip starts (`min(0.5 s, half its length)`;
+  starts closer than ~0.35 s are merged) and one in the middle of every transition — the frames to check
+  scene changes. Each thumbnail is numbered and labeled with why it was picked (`start s2-head, s2-code` /
+  `mid wipe scene1→scene2`); the same list is printed on stdout and in `--json` (`labels`).
+- `--at t1,t2,…` (repeatable): exactly these times on one sheet.
+- `--waveform`: adds a strip under the sheet: the mixed audio (after the master stage) over the sheet's
+  time range, with a time ruler and numbered markers at each thumbnail's time.
+- `--boxes` (frames and sheets): draws every visible clip's box (solid, colour per track) and the drawn
+  glyph area of texts (dashed) with `id  w×h`; clips involved in an overlap/off-canvas warning of
+  `ave layout` are red.
 - `--time` is repeatable and accepts comma lists: `--time 1,2.5,90f`.
 - One time → exactly `-o`. Several → `-o out.png` becomes `out_f00030.png`, `out_f00075.png`, …;
   or put `{frame}` / `{time}` in the name: `-o shots/{frame}.png`.
@@ -80,6 +115,68 @@ both paths produce identical pixels. `node ave.mjs daemon status|stop` inspects/
 
 Typical cost without the daemon: ~2 s to start Chrome + ~0.1 s per 1080p frame + ~1.5 s Chrome shutdown.
 
+## layout — boxes and collisions
+
+```
+node ave.mjs layout <project.json> --time <t> [--time <t> …] [--all] [--json]
+```
+Every clip visible at the time, in draw order (groups indented), with its box on the canvas after
+position/anchor/scale/rotation/groups, the **measured** text size and the area its glyphs actually cover
+(`ink`, without line-height slack), opacity and transition role; then warnings:
+
+```
+frame 30 @ 00:01.000 — 4 visible clip(s), canvas 1280×720
+  id                type     track     box x,y w×h             text ink x,y w×h        opacity
+  t[0]              color    t         (full-canvas background)
+  num               text     t         160,155 54×70           161,173 48×41           1      "01"
+  head              text     t         200,148 612×85          201,161 608×67          1      "工程文件是唯一真相"
+  edge              text     t         1100,463 334×75         1102,480 331×60         1      "off the edge"
+  warnings:
+    outside: "edge" text extends 153 px past the right edge (x 1102–1433, y 480–540, canvas 1280×720)
+    overlap: "num" and "head" overlap by 8×41 px at x 201–209, y 173–214 (same track "t", both text)
+```
+- Overlaps: visible clips (opacity ≥ 0.05) whose areas (text: ink) partly cover each other, on the same
+  or different tracks. Not reported: full-canvas backgrounds (≥ 90 % of the canvas), one element fully
+  inside another (a text on its card) unless both are texts, and the two sides of a running transition.
+- Off-canvas: the area runs past an edge, or is entirely outside.
+- `--json`: `{ ok, file, canvas, frames: [{ frame, time, items: [{ id, type, track, trackIndex, groups,
+  path, local, opacity, size{w,h}, corners[[x,y]×4], bounds{x,y,w,h}, ink?, text?, group?, transition? }],
+  warnings: [{ kind, ids, message, rect }] }] }`.
+- Geometry includes the clip's keyframes and block text animations (slide/pop) at that time; the per-
+  character offsets of `chars`/`words` and transition motion are not included.
+
+## audio — levels without rendering pictures
+
+```
+node ave.mjs audio <project.json> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]
+```
+Mixes the audio exactly as `render` does (including the [master stage](schema.md#master-audio-loudness-normalization-and-limiter)) and measures it:
+
+```
+master   no loudness target, limiter ceiling 0 dBFS — not engaged
+input    -24.8 LUFS integrated · sample peak -9.3 dBFS at 9.51s
+output   -24.8 LUFS integrated · LRA 0.1 LU · max momentary -23.5 LUFS · max short-term -24.8 LUFS
+         true peak -9.2 dBTP at 9.51s · sample peak -9.3 dBFS
+levels   loudness per 0.5s window (▁ ≤ -50 … █ ≥ -5 LUFS, blank = silence); tracks are before the master stage
+         |0s       |5s       |10s      |15s      |20s
+mix      ▂▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▄▄▃
+music    ▂▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▄▄▃
+sfx             ▂▃         ▂▃        ▂▃         ▂▃   ▂▃
+tracks / clips   integrated loudness and sample peak of each
+warning: audio: the mix is quiet: -24.8 LUFS integrated, …; add "audio": {"loudness": -14} to normalize it
+```
+- Loudness: ITU-R BS.1770-4 K-weighting with EBU R128 gating; true peak with 4× oversampling; LRA per
+  EBU Tech 3342 (matches ffmpeg's `ebur128` within 0.1 LU in the acceptance test).
+- `--wav`: the final mix (48 kHz stereo 32-bit float). `--waveform`: a PNG with the mix (red bands where
+  the limiter is active, red ticks where samples reach full scale) and one lane per track with its clips
+  labeled; −6/−12 dBFS guide lines. The picture is drawn by the render page (warm daemon); the numbers
+  need no browser.
+- `--json`: `{ ok, file, sampleRate, from, to, sources, master{loudnessTarget, ceilingDb, ceilingKind,
+  limiter, gainDb, limiterMaxReductionDb, limiterAt, limitedSeconds}, input{integrated, samplePeakDb,
+  samplePeakAt, oversBeforeLimiter}, output{integrated, loudnessRange, momentaryMax, shortTermMax,
+  samplePeakDb, truePeakDb, truePeakAt}, tracks[{id, integrated, samplePeakDb}], clips[{id, track, start,
+  end, integrated, samplePeakDb}], levels{step, start, mix[], tracks{id: []}}, warnings[], files }`.
+
 ## render — mp4
 
 ```
@@ -94,7 +191,7 @@ node ave.mjs render <project.json> -o <out.mp4> [--preview] [--scale s] [--from 
 - `--parallel n`: number of headless Chrome workers (default `min(4, cpus/4)`).
 - Progress on stderr; result line on stdout:
   `E:\…\demo.mp4  1920x1080 30fps 00:15.000 (450 frames)  7.96 MB  in 18.9s (1.26s per video second)`.
-- `--json`: `{ ok, file, width, height, fps, frames, from, to, duration, audio, sizeBytes, elapsedMs, renderFps, secondsPerVideoSecond, warnings }`.
+- `--json`: `{ ok, file, width, height, fps, frames, from, to, duration, audio, sizeBytes, elapsedMs, renderFps, secondsPerVideoSecond, audioLevels, warnings }`; `audioLevels` and the audio warnings are the same as in `validate`.
 - `AVE_PROFILE=1` prints phase timings and per-worker timings to stderr.
 
 ## preview — read-only web preview
@@ -114,6 +211,19 @@ its errors while the last valid version stays on screen).
   display resolution so playback keeps up; the status pill says "playing (approx. video frames)".
 - Keys: Space play/pause · ←/→ one frame · Shift+←/→ one second · Home/End · C copy time code.
   Clicking the picture or the time display copies `00:05.500 (frame 165)`.
+- **Position in the URL**: open `http://127.0.0.1:4870/#t=6.5` (seconds, also `#t=0:06.5`) or `#f=185`
+  (frame). Seeking, scrubbing and pausing keep the URL updated (`#f=185&t=6.167`), so a reload, a
+  bookmark or a screenshot script lands on the same frame. Hot reloads keep the current position.
+- While an exact video frame is being extracted, the picture is dimmed with "extracting exact video
+  frame for f185…" (the old picture is never mistaken for the current one). When paused, the frames
+  around the playhead (−15…+45) are extracted in the background, and the next few are decoded.
+- Reloads: the project file and the media it references are watched. Other files in the same folders
+  are ignored, events where nothing changed are ignored, and a changed media file is picked up only
+  after it stopped changing and is readable again (a render writing into the folder is not probed
+  half-written). The toast says why: `reloaded: media file changed: assets/demo.mp4`.
+- If the server goes away, playback stops (no requests pile up), the status says
+  `server disconnected — retrying`, and the page reconnects (1 s … 8 s backoff) and reloads by itself.
+- Narrow windows: the control bar stays on one line; the key hint is hidden below 980 px.
 
 ## list
 
@@ -129,6 +239,20 @@ code, so it always matches what `validate` accepts.
 node ave.mjs daemon [status|stop] [--json]
 ```
 Shows or stops the warm render daemon used by `frame` (see above).
+
+## cache
+
+```
+node ave.mjs cache [status]                      # size per kind
+node ave.mjs cache clear [vframes|vindex|probe|audio|bundle|tmp|all]
+node ave.mjs cache prune                         # evict least-recently-used frame folders now
+node ave.mjs cache limit [5GB]                   # show / set the extracted-frames limit
+```
+Extracted video frames (`.cache/vframes`, one folder per video version) are the cache that grows: the
+least recently used folders are evicted when it exceeds the limit (default 5 GB; `AVE_CACHE_LIMIT` or
+`cache limit` → `.cache/config.json`), down to 90 % of the limit, never a folder used in the last 2 min.
+Eviction runs after `render`, in the warm daemon (at most once a minute) and every 5 min in `preview`.
+Old page bundles are pruned automatically (newest 6 kept). Evicted frames are re-extracted when needed.
 
 ## init
 
@@ -148,3 +272,4 @@ Writes a small valid starter project (gradient background + animated title).
 | `AVE_PROFILE` | – | print render timing breakdown |
 | `AVE_DEBUG` | – | print stack traces for runtime errors and daemon diagnostics |
 | `AVE_NO_DAEMON` | – | `frame` renders in-process (same as `--no-daemon`) |
+| `AVE_CACHE_LIMIT` | `5GB` | size limit of extracted video frames (LRU eviction), overrides `ave cache limit` |

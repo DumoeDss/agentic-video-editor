@@ -2,18 +2,72 @@
 // and entrance/exit animations from the text-animation registry.
 import { z } from 'zod';
 import type { ClipTypeDef, Ctx2D, DrawEnv, TextAnimationDef, UnitStyle } from '../../core/plugin-types.ts';
-import { animColor, animNum, colorSchema, obj, paintSchema, textAnimationSchema, visualBase } from '../../core/schema-parts.ts';
+import { animColor, animNum, colorSchema, forwardIssues, obj, paintSchema, textAnimationSchema, visualBase } from '../../core/schema-parts.ts';
 import { clamp01, evalAnim, getEasing } from '../../core/anim.ts';
 import { reg } from '../../core/hub.ts';
 import type { RClip } from '../../core/types.ts';
 import { makePaint, roundRectPath } from '../../render/draw-utils.ts';
-import { measureLayout, type TextLayout } from '../../render/text-layout.ts';
+import { inkBounds, measureLayout, measureRichLayout, type TextLayout } from '../../render/text-layout.ts';
 
 const { size: _size, ...base } = visualBase();
 
 const padding = z.union([z.number().min(0), z.tuple([z.number().min(0), z.number().min(0)]), z.tuple([z.number().min(0), z.number().min(0), z.number().min(0), z.number().min(0)])], {
   error: () => 'padding must be a number, [vertical, horizontal] or [top, right, bottom, left]',
 });
+
+const fontFamilySchema = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
+const fontWeightSchema = z.union([z.number().int().min(1).max(1000), z.enum(['normal', 'bold'])]);
+
+/** One styled run of a rich text: unset fields inherit the clip's. */
+export const runSchema = obj({
+  text: z.string(),
+  color: animColor().optional(),
+  fontFamily: fontFamilySchema.optional(),
+  fontSize: z.number().positive().optional(),
+  fontWeight: fontWeightSchema.optional(),
+  fontStyle: z.enum(['normal', 'italic']).optional(),
+  notes: z.string().optional(),
+});
+
+/** `text`: a string, or an array of runs: ["plain ", {"text": "bold", "fontWeight": 800, "color": "#5eead4"}, …]. */
+const textSchema = z
+  .unknown()
+  .transform((input, ctx) => {
+    if (typeof input === 'string') return input;
+    if (!Array.isArray(input) || input.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        input,
+        message:
+          input === undefined
+            ? 'required field is missing (expected a string, or an array of runs like ["plain ", {"text": "accent", "color": "#5eead4"}])'
+            : `expected a string, or a non-empty array of runs like ["plain ", {"text": "accent", "color": "#5eead4"}], got ${Array.isArray(input) ? 'an empty array' : JSON.stringify(input)?.slice(0, 60)}`,
+      });
+      return z.NEVER;
+    }
+    const out: Array<string | Record<string, unknown>> = [];
+    let ok = true;
+    input.forEach((run, i) => {
+      if (typeof run === 'string') {
+        out.push(run);
+        return;
+      }
+      const r = runSchema.safeParse(run, { reportInput: true });
+      if (!r.success) {
+        ok = false;
+        forwardIssues(ctx, r.error.issues, [i]);
+      } else out.push(r.data);
+    });
+    return ok ? out : z.NEVER;
+  })
+  .describe('string, or array of runs (string | {text, color?, fontFamily?, fontSize?, fontWeight?, fontStyle?, style?})');
+
+/** Plain text of a `text` value (string or runs). */
+export function plainText(text: unknown): string {
+  if (typeof text === 'string') return text;
+  if (Array.isArray(text)) return text.map((r) => (typeof r === 'string' ? r : String(r?.text ?? ''))).join('');
+  return '';
+}
 
 // ---------------------------------------------------------------- layout cache
 const cache = new Map<string, TextLayout>();
@@ -28,7 +82,7 @@ export function getLayout(clip: RClip, measure: Ctx2D): TextLayout {
   const key = JSON.stringify([LAYOUT_KEYS.map((k) => p[k]), p.background?.padding ?? null, !!p.background]);
   let l = cache.get(key);
   if (!l) {
-    l = measureLayout(measure, p);
+    l = Array.isArray(p.text) ? measureRichLayout(measure, p, p.text) : measureLayout(measure, p);
     if (cache.size > 500) cache.clear();
     cache.set(key, l);
   }
@@ -106,10 +160,10 @@ const text: ClipTypeDef = {
   schema: obj({
     ...base,
     type: z.literal('text'),
-    text: z.string(),
-    fontFamily: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
+    text: textSchema,
+    fontFamily: fontFamilySchema.optional(),
     fontSize: z.number().positive().optional(),
-    fontWeight: z.union([z.number().int().min(1).max(1000), z.enum(['normal', 'bold'])]).optional(),
+    fontWeight: fontWeightSchema.optional(),
     fontStyle: z.enum(['normal', 'italic']).optional(),
     color: paintSchema.optional(),
     align: z.enum(['left', 'center', 'right']).optional(),
@@ -141,6 +195,9 @@ const text: ClipTypeDef = {
   measure(clip, env) {
     const l = getLayout(clip, env.measure);
     return { w: Math.max(1, l.boxW), h: Math.max(1, l.boxH) };
+  },
+  ink(clip, env) {
+    return inkBounds(env.measure, getLayout(clip, env.measure));
   },
   blockStyle: textBlockStyle,
   overflow(clip, local, box, env) {
@@ -186,9 +243,10 @@ const text: ClipTypeDef = {
       if (unitOf === 'word') return l.wordCenter.get(`${g.line}:${g.word}`) ?? [g.x + g.w / 2, g.baseline];
       if (unitOf === 'line') {
         const li = l.lines[g.line];
-        return [li.x + li.width / 2, li.top + l.lineHeightPx / 2];
+        return [li.x + li.width / 2, li.top + (li.height ?? l.lineHeightPx) / 2];
       }
-      return [g.x + g.w / 2, l.lines[g.line].top + l.lineHeightPx / 2];
+      const li = l.lines[g.line];
+      return [g.x + g.w / 2, li.top + (li.height ?? l.lineHeightPx) / 2];
     };
 
     ctx.font = l.font;
@@ -212,6 +270,12 @@ const text: ClipTypeDef = {
         const st = styles[g.index];
         if (!st.visible || st.opacity <= 0) continue;
         ctx.save();
+        if (l.runs) {
+          // rich text: each run has its own font and (optionally) color
+          const rs = l.runs[g.run!];
+          ctx.font = rs.font;
+          if (pass === 'fill' && rs.color !== undefined) ctx.fillStyle = evalAnim(rs.color as any, local) as string;
+        }
         ctx.globalAlpha = baseAlpha * Math.min(1, st.opacity);
         ctx.translate(pl + st.dx, pt + st.dy);
         if (st.scale !== 1 || st.rotate) {

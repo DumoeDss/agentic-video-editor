@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FFMPEG, FFPROBE, ffmpegLimiter, runOk } from './ffmpeg.ts';
 import { cacheSubdir } from './paths.ts';
+import { touchUsed } from './cache.ts';
 import type { AssetInfo } from '../core/types.ts';
 
 export interface PtsIndex {
@@ -20,7 +21,8 @@ export interface PtsIndex {
 const indexMemo = new Map<string, Promise<PtsIndex>>();
 
 function assetKey(a: AssetInfo): string {
-  return `${a.id}-${a.version}`;
+  // HDR / VPx-alpha frames are decoded differently: keep them apart from older caches
+  return `${a.id}-${a.version}${a.hdr ? '-tm1' : ''}${a.alphaDecoder ? '-a1' : ''}`;
 }
 
 export function getPtsIndex(asset: AssetInfo): Promise<PtsIndex> {
@@ -79,12 +81,17 @@ const inflight = new Map<string, Promise<void>>();
 function frameDir(asset: AssetInfo): string {
   const d = path.join(cacheSubdir('vframes'), assetKey(asset));
   fs.mkdirSync(d, { recursive: true });
+  touchUsed(d);
   return d;
 }
 
+/** Alpha and HDR (tone-mapped) frames are stored as PNG; everything else as high-quality JPEG. */
 export function frameExt(asset: AssetInfo): 'jpg' | 'png' {
-  return asset.hasAlpha ? 'png' : 'jpg';
+  return asset.hasAlpha || asset.hdr ? 'png' : 'jpg';
 }
+
+/** HDR -> SDR: linearize, convert BT.2020 -> BT.709 primaries, Hable tone curve, BT.709 transfer. */
+const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=pc';
 
 export function framePath(asset: AssetInfo, k: number): string {
   return path.join(frameDir(asset), `${k}.${frameExt(asset)}`);
@@ -125,6 +132,20 @@ export async function ensureFrames(asset: AssetInfo, ks: Iterable<number>): Prom
 let runCounter = 0;
 
 async function extractRun(asset: AssetInfo, idx: PtsIndex, a: number, b: number): Promise<void> {
+  try {
+    await extractRunWith(asset, idx, a, b, 'input');
+  } catch (e) {
+    // Some containers (MPEG-TS, files without a seek index or with sparse keyframes) land the input
+    // seek on a non-keyframe and decode nothing. Decoding from the start and discarding up to the
+    // target (output seek) is slower but always correct.
+    if (!(e instanceof SeekMiss)) throw e;
+    await extractRunWith(asset, idx, a, b, 'output');
+  }
+}
+
+class SeekMiss extends Error {}
+
+async function extractRunWith(asset: AssetInfo, idx: PtsIndex, a: number, b: number, seekMode: 'input' | 'output'): Promise<void> {
   const dir = frameDir(asset);
   const ext = frameExt(asset);
   const tmp = path.join(dir, `.tmp-${process.pid}-${++runCounter}`);
@@ -132,10 +153,17 @@ async function extractRun(asset: AssetInfo, idx: PtsIndex, a: number, b: number)
   const count = b - a + 1;
   // seek target: absolute pts of frame a, minus half a millisecond, relative to the container start
   const seek = idx.first + idx.pts[a] - (asset.formatStart ?? 0) - 0.0005;
+  const doSeek = a > 0 && seek > 0;
   const args = ['-v', 'error', '-nostdin'];
-  if (a > 0 && seek > 0) args.push('-ss', seek.toFixed(6));
-  args.push('-i', asset.path, '-map', '0:v:0', '-frames:v', String(count), '-fps_mode', 'passthrough');
-  if (ext === 'jpg') {
+  if (doSeek && seekMode === 'input') args.push('-ss', seek.toFixed(6));
+  // VP8/VP9 alpha (WebM) is only decoded by libvpx; the built-in decoder silently drops it
+  if (asset.alphaDecoder) args.push('-c:v', asset.alphaDecoder);
+  args.push('-i', asset.path);
+  if (doSeek && seekMode === 'output') args.push('-ss', seek.toFixed(6));
+  args.push('-map', '0:v:0', '-frames:v', String(count), '-fps_mode', 'passthrough');
+  if (asset.hdr) {
+    args.push('-vf', `${TONEMAP},format=${asset.hasAlpha ? 'rgba' : 'rgb24'}`);
+  } else if (ext === 'jpg') {
     // full-range BT.601 is what browsers assume for JPEG; convert explicitly from the source matrix
     args.push('-vf', 'scale=out_color_matrix=bt601:out_range=pc:flags=accurate_rnd+full_chroma_int', '-pix_fmt', 'yuvj444p', '-q:v', '2');
   } else {
@@ -143,7 +171,13 @@ async function extractRun(asset: AssetInfo, idx: PtsIndex, a: number, b: number)
   }
   args.push('-start_number', String(a), path.join(tmp, `%d.${ext}`));
   try {
-    await runOk(FFMPEG, args, `extracting frames ${a}-${b} of ${path.basename(asset.path)}`);
+    try {
+      await runOk(FFMPEG, args, `extracting frames ${a}-${b} of ${path.basename(asset.path)}`);
+    } catch (e) {
+      if (seekMode === 'input' && doSeek) throw new SeekMiss((e as Error).message);
+      throw e;
+    }
+    if (seekMode === 'input' && doSeek && !fs.existsSync(path.join(tmp, `${a}.${ext}`))) throw new SeekMiss('no frame decoded after seeking');
     let lastGood: string | null = null;
     for (let k = a; k <= b; k++) {
       const src = path.join(tmp, `${k}.${ext}`);

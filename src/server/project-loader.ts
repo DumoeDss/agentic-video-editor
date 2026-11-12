@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import '../core/registries.ts';
 import { parseJsonc, JsonParseError } from '../core/jsonc.ts';
-import { projectSchema } from '../core/schema.ts';
-import { fromZod, issue, type Issue } from '../core/errors.ts';
+import { validateProject } from '../core/validate.ts';
+import type { Issue } from '../core/errors.ts';
 import { collectMediaRefs, resolveProject, type MediaLookup } from '../core/resolve.ts';
 import { suggest } from '../core/strings.ts';
 import { assetFromProbe, probe } from './probe.ts';
@@ -52,9 +52,9 @@ export async function loadProject(file: string): Promise<LoadResult> {
     }
     throw e;
   }
-  const parsed = projectSchema().safeParse(raw, { reportInput: true });
-  if (!parsed.success) return { ok: false, file: abs, issues: fromZod(parsed.error.issues, raw) };
-  const input: any = parsed.data;
+  const v = validateProject(raw);
+  if (!v.input) return { ok: false, file: abs, issues: v.rep.issues };
+  const input: any = v.input;
 
   // probe all referenced media (in parallel)
   const dir = path.dirname(abs);
@@ -80,9 +80,7 @@ export async function loadProject(file: string): Promise<LoadResult> {
       }
     }),
   );
-  const res = resolveProject(input, raw, abs, media);
-  const issues = res.issues;
+  const res = resolveProject(input, v.rep, abs, media, v);
+  const issues = v.rep.issues;
   return { ok: !!res.project && !issues.some((i) => i.severity === 'error'), file: abs, project: res.project, issues };
 }
-
-export { issue };

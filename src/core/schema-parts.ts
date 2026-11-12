@@ -86,6 +86,8 @@ export function obj<S extends z.ZodRawShape>(shape: S) {
 
 export const num = () => z.number();
 
+export const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+
 export const colorSchema = z
   .string()
   .superRefine((s, ctx) => {
@@ -287,15 +289,36 @@ const sizeDim = z.union([z.number().positive(), z.literal('auto')], {
   error: (iss: any) => `size entries must be positive numbers or "auto", got ${preview(iss.input)}`,
 });
 
-/** Fields shared by every clip (visual and audio). */
+/** "end" / "end-0.5": a time relative to the end of the enclosing group. */
+export const REL_END_RE = /^end(?:\s*-\s*(\d*\.?\d+))?$/;
+
+const endSchema = z.union([z.number().positive(), z.string().regex(REL_END_RE)], {
+  error: (iss: any) =>
+    typeof iss.input === 'number'
+      ? `must be > 0, got ${preview(iss.input)}`
+      : `"end" must be seconds (number), or "end" / "end-0.5" (relative to the end of the enclosing group), got ${describeGot(iss.input)}`,
+});
+
+const startSchema = z.union([z.number().min(0), z.string().regex(REL_END_RE)], {
+  error: (iss: any) =>
+    typeof iss.input === 'number'
+      ? `must be >= 0, got ${preview(iss.input)}`
+      : `"start" must be seconds >= 0, or "end-0.5" (inside a group: that long before the group ends), got ${describeGot(iss.input)}`,
+});
+
+/**
+ * Fields shared by every clip (visual and audio).
+ * `start` is required at track level (checked in resolve); inside a group it defaults to 0 and in a
+ * sequence to the end of the previous clip.
+ */
 export function clipBase() {
   return {
     id: z.string().min(1).optional(),
     label: z.string().optional(),
     notes: z.string().optional(),
-    start: z.number().min(0),
+    start: startSchema.optional(),
     duration: z.number().positive().optional(),
-    end: z.number().positive().optional(),
+    end: endSchema.optional(),
   };
 }
 

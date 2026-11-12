@@ -1,6 +1,7 @@
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { formatIssue, type Issue } from '../core/errors.ts';
 import { parseTimeSpec, specToFrame, formatTime } from '../core/time.ts';
+import { allClips } from '../core/resolve.ts';
 import type { RProject } from '../core/types.ts';
 
 export const EXIT = { OK: 0, INVALID: 1, USAGE: 2, RUNTIME: 3 } as const;
@@ -70,8 +71,13 @@ export function parseBoundary(v: string, p: RProject, flag: string): number {
 }
 
 export function summary(p: RProject): string {
-  const clips = p.tracks.reduce((n, t) => n + t.clips.length, 0);
-  return `${p.width}x${p.height} @ ${p.fps} fps, ${p.duration.toFixed(3)}s (${p.frameCount} frames), ${p.tracks.length} tracks, ${clips} clips`;
+  let clips = 0;
+  let groups = 0;
+  for (const { clip } of allClips(p)) {
+    if (clip.children) groups++;
+    else clips++;
+  }
+  return `${p.width}x${p.height} @ ${p.fps} fps, ${p.duration.toFixed(3)}s (${p.frameCount} frames), ${p.tracks.length} tracks, ${clips} clips${groups ? ` in ${groups} group(s)` : ''}`;
 }
 
 export function ms(n: number): string {

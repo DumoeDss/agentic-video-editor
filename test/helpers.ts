@@ -1,6 +1,6 @@
 import '../src/core/registries.ts';
-import { projectSchema } from '../src/core/schema.ts';
-import { fromZod, type Issue } from '../src/core/errors.ts';
+import { validateProject } from '../src/core/validate.ts';
+import type { Issue } from '../src/core/errors.ts';
 import { collectMediaRefs, resolveProject, type MediaLookup } from '../src/core/resolve.ts';
 import type { AssetInfo, RProject } from '../src/core/types.ts';
 
@@ -23,23 +23,20 @@ export interface Checked {
 
 /** Validate + resolve a raw project object exactly like the loader does, with fake media. */
 export function check(raw: unknown): Checked {
-  const parsed = projectSchema().safeParse(raw, { reportInput: true });
-  let issues: Issue[];
+  const v = validateProject(raw);
   let project: RProject | undefined;
-  if (!parsed.success) issues = fromZod(parsed.error.issues, raw);
-  else {
+  if (v.input) {
     const media = new Map<string, MediaLookup>();
-    for (const ref of collectMediaRefs(parsed.data)) {
+    for (const ref of collectMediaRefs(v.input)) {
       try {
         media.set(ref.src, { abs: '/abs/' + ref.src, asset: fakeAsset(ref.src) });
       } catch {
         media.set(ref.src, { abs: '/abs/' + ref.src, error: `file not found: /abs/${ref.src}` });
       }
     }
-    const r = resolveProject(parsed.data, raw, '/abs/project.json', media);
-    issues = r.issues;
-    project = r.project;
+    project = resolveProject(v.input, v.rep, '/abs/project.json', media, v).project;
   }
+  const issues: Issue[] = v.rep.issues;
   return {
     project,
     issues,

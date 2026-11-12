@@ -1,10 +1,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { probe } from '../../server/probe.ts';
+import { probe, type ProbeInfo } from '../../server/probe.ts';
 import { fmtSec } from '../../core/time.ts';
 import { EXIT, UsageError, err, out, parse, printJson } from '../util.ts';
 
 export const usage = 'ave probe <media...> [--json]';
+
+/** How the tool handles the special properties of a file (one line each). */
+export function probeNotes(p: ProbeInfo): string[] {
+  const n: string[] = [];
+  if (p.kind === 'audio' && /mp4|mov|matroska|webm/.test(p.format ?? '')) n.push('audio only (no video stream): use it in an "audio" clip, not a "video" clip');
+  if (p.variableFrameRate) n.push(`variable frame rate (avg ${p.fps?.toFixed(3)} fps): frames are picked by their real timestamps, not by frame number`);
+  if (p.rotation) n.push(`rotation metadata ${p.rotation}°: frames are rotated upright; size above is the displayed size`);
+  if (p.hdr) n.push(`HDR (${p.hdr === 'pq' ? 'PQ / HDR10' : 'HLG'}, ${p.colorPrimaries ?? '?'}): frames are tone-mapped to SDR BT.709 (Hable curve); colors will not match an HDR display`);
+  else if ((p.bitDepth ?? 8) > 8 && p.kind === 'video') n.push(`${p.bitDepth}-bit video: converted to 8 bits per channel`);
+  if (p.alphaDecoder) n.push(`alpha channel (WebM ${p.codec}): decoded with ${p.alphaDecoder} to keep transparency`);
+  else if (p.hasAlpha && p.kind === 'video') n.push('alpha channel: kept (frames extracted as PNG)');
+  if (p.startTime && p.kind === 'video') n.push(`timestamps start at ${p.startTime}s: clip time 0 = the first frame`);
+  return n;
+}
 
 export async function probeCmd(argv: string[]): Promise<number> {
   const { values, positionals } = parse(argv, { json: { type: 'boolean' } }, usage);
@@ -32,7 +46,15 @@ export async function probeCmd(argv: string[]): Promise<number> {
         videoCodec: p.codec,
         pixelFormat: p.pixFmt,
         hasAlpha: p.hasAlpha,
+        alphaDecoder: p.alphaDecoder,
+        bitDepth: p.bitDepth,
+        hdr: p.hdr,
+        colorTransfer: p.colorTransfer,
+        colorPrimaries: p.colorPrimaries,
+        variableFrameRate: p.variableFrameRate,
+        startTime: p.startTime,
         rotation: p.rotation,
+        notes: probeNotes(p),
         audioCodec: p.audioCodec,
         sampleRate: p.sampleRate,
         channels: p.channels,
@@ -59,6 +81,7 @@ export async function probeCmd(argv: string[]): Promise<number> {
       if (r.rotation) parts.push(`rotation ${r.rotation}`);
       parts.push(r.hasAudio ? `audio ${r.audioCodec} ${r.sampleRate}Hz ${r.channels}ch` : 'no audio');
       out(`${r.file}: ${parts.join(', ')}`);
+      for (const n of r.notes ?? []) out(`  note: ${n}`);
     }
   return failed ? EXIT.INVALID : EXIT.OK;
 }

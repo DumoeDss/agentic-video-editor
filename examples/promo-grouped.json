@@ -1,0 +1,154 @@
+{
+  // The 25.5 s promo (promo/promo.json) rewritten with scenes (groups), styles, constants and rich text.
+  // Media comes from ../promo/assets. Scenes sit back to back on a "sequence" track: change one
+  // scene's duration and every later scene, transition and whoosh moves with it.
+  "schemaVersion": 1,
+  "name": "Agent Video Editor promo (grouped)",
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#070b16" },
+  "audio": { "loudness": -14 },
+  "fonts": [{ "family": "Mono", "src": "assets/fonts/CascadiaCode.ttf", "weight": "200 900" }],
+
+  "constants": {
+    "accent": "#5eead4",
+    "pink": "#f0abfc",
+    "muted": "#9fb3d1",
+    "left": 160,
+    "headY": 190
+  },
+
+  "styles": {
+    // every element of a scene leaves 0.2 s before its scene ends; texts fade out
+    "item": { "end": "end-0.2" },
+    "textItem": { "style": "item", "animOut": { "type": "fade", "duration": 0.3 } },
+    "heading": {
+      "style": "textItem", "fontSize": 68, "fontWeight": 800, "align": "left", "anchor": [0, 0.5], "position": ["$left", "$headY"],
+      "animIn": { "type": "slide", "direction": "right", "distance": 60 }
+    },
+    "num": { "fontFamily": "Mono", "fontSize": 56, "fontWeight": 700, "color": "$accent" },
+    "note": { "style": "textItem", "fontSize": 36, "fontWeight": 500, "color": "$accent", "align": "left", "anchor": [0, 0.5], "animIn": { "type": "slideUp" } },
+    "shot": { "style": "item", "radius": 14, "fadeIn": 0.5, "fadeOut": 0.3, "filters": [{ "type": "dropShadow", "color": "rgba(0,0,0,0.6)", "blur": 50, "offsetY": 20 }] },
+    "big": { "style": "textItem", "fontSize": 80, "fontWeight": 800 },
+    "sub": { "style": "textItem", "fontSize": 46, "fontWeight": 500, "color": "$muted", "animIn": { "type": "slideUp" } },
+    "whoosh": { "type": "audio", "src": "../promo/assets/whoosh.wav", "start": "end-0.45", "volume": 0.5 },
+    // syntax colours for the code card
+    "k": { "color": "#7dd3fc" },
+    "s": { "color": "#a7f3d0" },
+    "n": { "color": "#fbbf24" }
+  },
+
+  "tracks": [
+    {
+      "id": "scenes", "type": "visual", "sequence": true,
+      "clips": [
+        {
+          "id": "scene1", "type": "group", "duration": 4,
+          "clips": [
+            { "type": "gradient", "end": "end",
+              "gradient": { "type": "linear", "angle": [{ "t": 0, "v": 120 }, { "t": "end", "v": 150 }],
+                "stops": [{ "offset": 0, "color": "#0b1020" }, { "offset": 1, "color": "#12314a" }] } },
+            { "id": "s1-title", "type": "text", "style": "textItem", "end": "end-0.1", "text": "剪片子，\n改一份 JSON 就够了", "start": 0.4,
+              "fontSize": 124, "fontWeight": 800, "lineHeight": 1.3, "position": [960, 470],
+              "color": { "type": "linear", "angle": 90, "stops": [{ "offset": 0, "color": "#ffffff" }, { "offset": 1, "color": "#7dd3fc" }] },
+              "animIn": { "type": "chars", "duration": 1.1 }, "animOut": { "type": "fade", "duration": 0.35 } },
+            { "id": "s1-sub", "type": "text", "style": "sub", "end": "end-0.1", "start": 1.6, "fontSize": 40, "position": [960, 720],
+              "text": "Agent Video Editor · 为 AI agent 设计的视频剪辑工具", "animOut": { "type": "fade", "duration": 0.35 } },
+            { "style": "whoosh" }
+          ]
+        },
+        {
+          "id": "scene2", "type": "group", "duration": 5.5,
+          "transitionIn": { "type": "wipe", "duration": 0.7, "direction": "right", "softness": 240 },
+          "clips": [
+            { "type": "gradient", "end": "end",
+              "gradient": { "type": "linear", "angle": 160, "stops": [{ "offset": 0, "color": "#0d1326" }, { "offset": 1, "color": "#1c1f4a" }] } },
+            { "id": "code-card", "type": "shape", "style": "item", "start": 0.3, "size": [920, 560], "position": ["$left", 640], "anchor": [0, 0.5],
+              "radius": 24, "fill": "#0a0f1e", "stroke": { "color": "#2b3a67", "width": 2 }, "fadeIn": 0.4, "fadeOut": 0.3,
+              "filters": [{ "type": "dropShadow", "color": "rgba(0,0,0,0.55)", "blur": 40, "offsetY": 18 }] },
+            { "id": "s2-head", "type": "text", "style": "heading", "start": 0.4, "text": [{ "text": "01 ", "style": "num" }, "工程文件是唯一真相"] },
+            { "id": "s2-code", "type": "text", "style": "textItem", "start": 0.8, "fontFamily": "Mono", "fontSize": 40, "fontWeight": 500, "lineHeight": 1.55,
+              "color": "#94a3b8", "align": "left", "anchor": [0, 0.5], "position": [220, 640], "animIn": { "type": "typewriter", "cps": 40 },
+              "text": [
+                "{\n  ", { "text": "\"type\"", "style": "k" }, ": ", { "text": "\"text\"", "style": "s" }, ",\n  ",
+                { "text": "\"text\"", "style": "k" }, ": ", { "text": "\"Hello 你好\"", "style": "s" }, ",\n  ",
+                { "text": "\"start\"", "style": "k" }, ": ", { "text": "0.5", "style": "n" }, ",\n  ",
+                { "text": "\"duration\"", "style": "k" }, ": ", { "text": "2.5", "style": "n" }, ",\n  ",
+                { "text": "\"animIn\"", "style": "k" }, ": { ", { "text": "\"type\"", "style": "k" }, ": ", { "text": "\"chars\"", "style": "s" }, " }\n}"
+              ] },
+            { "id": "s2-side", "type": "text", "style": "textItem", "start": 2, "text": "轨道、片段、转场\n文字、音频\n全写在一份 JSON 里",
+              "fontSize": 60, "fontWeight": 700, "lineHeight": 1.5, "align": "left", "anchor": [0, 0.5], "position": [1200, 600],
+              "animIn": { "type": "lines", "duration": 1.0 } },
+            { "id": "s2-note", "type": "text", "style": "note", "start": 3.2, "text": "校验报错直指字段路径", "position": [1200, 800] },
+            { "style": "whoosh" }
+          ]
+        },
+        {
+          "id": "scene3", "type": "group", "duration": 5,
+          "transitionIn": { "type": "slide", "duration": 0.7, "direction": "left", "mode": "push" },
+          "clips": [
+            { "type": "gradient", "end": "end",
+              "gradient": { "type": "linear", "angle": 200, "stops": [{ "offset": 0, "color": "#0a1a1f" }, { "offset": 1, "color": "#0f3a3a" }] } },
+            { "id": "sheet", "type": "image", "style": "shot", "src": "../promo/assets/sheet.png", "start": 0.4,
+              "size": [1000, "auto"], "position": [960, 690], "radius": 16,
+              "scale": [{ "t": 0, "v": 0.94 }, { "t": 0.7, "v": 1, "ease": "easeOutCubic" }, { "t": "end", "v": 1.04 }] },
+            { "id": "s3-head", "type": "text", "style": "heading", "start": 0.4, "position": ["$left", 150], "text": [{ "text": "02 ", "style": "num" }, "先看，再改"] },
+            { "id": "s3-cmd", "type": "text", "style": "textItem", "start": 0.8, "text": "$$ ave frame promo.json --sheet auto", "fontFamily": "Mono",
+              "fontSize": 34, "fontWeight": 500, "color": "#a7f3d0", "align": "left", "anchor": [0, 0.5], "position": ["$left", 270],
+              "background": { "color": "rgba(4,10,14,0.85)", "padding": [14, 26], "radius": 12 }, "animIn": { "type": "typewriter", "cps": 30 } },
+            { "id": "s3-cap", "type": "text", "style": "textItem", "start": 1.9, "text": "一条命令，整片一目了然", "fontSize": 44, "fontWeight": 700,
+              "align": "right", "anchor": [1, 0.5], "position": [1760, 270], "animIn": { "type": "slideUp" } },
+            { "style": "whoosh" }
+          ]
+        },
+        {
+          "id": "scene4", "type": "group", "duration": 5.5,
+          "transitionIn": { "type": "iris", "duration": 0.8, "mode": "open", "softness": 120 },
+          "clips": [
+            { "type": "gradient", "end": "end",
+              "gradient": { "type": "linear", "angle": 140, "stops": [{ "offset": 0, "color": "#150f2a" }, { "offset": 1, "color": "#3a1d55" }] } },
+            { "id": "preview-ui", "type": "image", "style": "shot", "src": "../promo/assets/preview-ui.png", "start": 0.4, "size": [1040, 585], "position": [660, 650] },
+            { "id": "result-video", "type": "video", "style": "shot", "src": "../promo/assets/demo.mp4", "start": 1.1, "in": 4, "muted": true,
+              "size": [520, 292], "position": [1500, 520], "fadeIn": 0.3,
+              "scale": [{ "t": 0, "v": 0.8 }, { "t": 0.5, "v": 1, "ease": "easeOutBack" }],
+              "filters": [{ "type": "dropShadow", "color": "rgba(0,0,0,0.6)", "blur": 40, "offsetY": 16 }] },
+            { "id": "s4-head", "type": "text", "style": "heading", "start": 0.4, "text": [{ "text": "03 ", "style": "num", "color": "$pink" }, "预览即成片"] },
+            { "id": "s4-cap", "type": "text", "style": "textItem", "start": 1.8, "text": "预览与导出\n同一套渲染代码\n逐帧一致", "fontSize": 52, "fontWeight": 700,
+              "lineHeight": 1.5, "position": [1500, 830], "animIn": { "type": "lines", "duration": 0.9 } },
+            { "style": "whoosh" }
+          ]
+        },
+        {
+          "id": "scene5", "type": "group", "duration": 2.5,
+          "transitionIn": { "type": "zoom", "duration": 0.6, "mode": "in" },
+          "clips": [
+            { "type": "gradient", "end": "end",
+              "gradient": { "type": "radial", "center": [0.5, 0.5], "radius": 1, "stops": [{ "offset": 0, "color": "#16324a" }, { "offset": 1, "color": "#070b16" }] } },
+            { "id": "s5-a", "type": "text", "style": "big", "end": "end-0.1", "start": 0.2, "position": [960, 440], "animIn": { "type": "words", "duration": 0.8 },
+              "text": "6 种转场 · 9 种文字动效 · 10 种滤镜" },
+            { "id": "s5-b", "type": "text", "style": "sub", "end": "end-0.1", "start": 0.7, "position": [960, 580], "text": "关键帧 · 多轨音频 · 变速 · 中文排版" },
+            { "id": "s5-c", "type": "text", "style": "sub", "end": "end-0.1", "start": 1.1, "position": [960, 680], "fontWeight": 700, "color": "$accent",
+              "animIn": { "type": "pop" }, "text": ["新增一个效果 = ", { "text": "新增一个文件", "fontWeight": 900, "color": "#ffffff" }] },
+            { "style": "whoosh" }
+          ]
+        },
+        {
+          "id": "scene6", "type": "group", "duration": 3, "fadeOut": 0.8,
+          "transitionIn": { "type": "crossfade", "duration": 0.8 },
+          "clips": [
+            { "type": "gradient", "end": "end",
+              "gradient": { "type": "radial", "center": [0.5, 0.45], "radius": 0.9, "stops": [{ "offset": 0, "color": "#1a2550" }, { "offset": 1, "color": "#05070c" }] } },
+            { "id": "s6-name", "type": "text", "end": "end", "start": 0.4, "text": "Agent Video Editor", "fontFamily": "Mono", "fontSize": 120, "fontWeight": 700,
+              "position": [960, 480], "color": { "type": "linear", "angle": 90, "stops": [{ "offset": 0, "color": "#7dd3fc" }, { "offset": 1, "color": "#c4b5fd" }] },
+              "animIn": { "type": "blurIn", "duration": 0.8 }, "animOut": { "type": "fade", "duration": 0.7 } },
+            { "id": "s6-tag", "type": "text", "end": "end", "start": 1.0, "fontFamily": "Mono", "fontSize": 48, "fontWeight": 400, "color": "$muted",
+              "position": [960, 630], "animIn": { "type": "slideUp" }, "animOut": { "type": "fade", "duration": 0.7 },
+              "text": [{ "text": "JSON in", "color": "#e2e8f0" }, ", ", { "text": "video out", "color": "$accent" }, "."] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "music", "type": "audio",
+      "clips": [{ "id": "bgm", "type": "audio", "src": "../promo/assets/music.wav", "start": 0, "duration": 25.5, "volume": 0.7, "fadeIn": 0.5, "fadeOut": 2 }]
+    }
+  ]
+}

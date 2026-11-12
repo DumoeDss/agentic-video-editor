@@ -4,6 +4,9 @@ import { createFrameRenderer, ctx2d, newCanvas, outputSize, renderFrame, type Fr
 import { PageMedia } from './page-media.ts';
 import { formatTime } from '../core/time.ts';
 import { rgbaToI420 } from '../render/yuv.ts';
+import { collectLayout, drawLayoutOverlay } from '../render/layout.ts';
+import { checkLayout, type LayoutItem } from '../core/layout-check.ts';
+import { drawSheetStrip, drawWaveImage, type WaveImageOpts, type WaveLane } from '../render/wave-draw.ts';
 import type { RProject } from '../core/types.ts';
 
 let project: RProject | null = null;
@@ -17,6 +20,13 @@ function rendererFor(scale: number): FrameRenderer {
     renderers.set(scale, r);
   }
   return r;
+}
+
+function overlayBoxes(ctx: CanvasRenderingContext2D, frame: number, scale: number): void {
+  const p = project!;
+  const items = collectLayout(rendererFor(1), frame);
+  const hot = new Set(checkLayout(items, p.width, p.height).flatMap((w) => w.ids));
+  drawLayoutOverlay(ctx, items, scale, hot);
 }
 
 async function post(url: string, body: BodyInit): Promise<void> {
@@ -50,7 +60,25 @@ const api = {
    * Render frames and POST each to `${sink}/${name}`.
    * format "rgba": raw RGBA bytes; "yuv420": raw I420 BT.709 limited range (for ffmpeg); "png"/"jpeg": encoded image.
    */
-  async renderFrames(opts: { frames: number[]; names?: string[]; scale: number; sink: string; format: 'rgba' | 'yuv420' | 'png' | 'jpeg'; quality?: number; hash?: boolean }): Promise<Record<string, string>> {
+  /** Boxes of every visible clip at each frame (canvas pixels), for `ave layout`. */
+  async layout(opts: { frames: number[] }): Promise<Record<string, LayoutItem[]>> {
+    const r = rendererFor(1);
+    const out: Record<string, LayoutItem[]> = {};
+    for (const f of opts.frames) out[f] = collectLayout(r, f);
+    return out;
+  },
+
+  async renderFrames(opts: {
+    frames: number[];
+    names?: string[];
+    scale: number;
+    sink: string;
+    format: 'rgba' | 'yuv420' | 'png' | 'jpeg';
+    quality?: number;
+    hash?: boolean;
+    /** draw every clip's box and id over the frame (debug) */
+    boxes?: boolean;
+  }): Promise<Record<string, string>> {
     const r = rendererFor(opts.scale);
     const { width, height } = outputSize(project!, opts.scale);
     const canvas = newCanvas(width, height);
@@ -70,6 +98,7 @@ const api = {
       prof.prepare += performance.now() - tp;
       tp = performance.now();
       renderFrame(r, ctx, f);
+      if (opts.boxes) overlayBoxes(ctx, f, opts.scale);
       prof.draw += performance.now() - tp;
       tp = performance.now();
       const name = opts.names?.[i] ?? String(f);
@@ -92,8 +121,24 @@ const api = {
     return hashes;
   },
 
+  /** Render a standalone waveform image and POST it as PNG to `sink`. */
+  async waveform(opts: { sink: string; image: WaveImageOpts }): Promise<void> {
+    await post(opts.sink, await toBlob(drawWaveImage(opts.image), 'image/png'));
+  },
+
   /** Render a contact sheet (grid of frames with timestamps) and POST it as PNG to `sink`. */
-  async contactSheet(opts: { frames: number[]; thumbWidth: number; cols: number; sink: string; title: string }): Promise<void> {
+  async contactSheet(opts: {
+    frames: number[];
+    thumbWidth: number;
+    cols: number;
+    sink: string;
+    title: string;
+    /** extra label per thumbnail (why it was picked) */
+    labels?: string[];
+    boxes?: boolean;
+    /** audio strip: per-column data for the strip width, over [from, to] seconds */
+    wave?: { from: number; to: number; lane: WaveLane };
+  }): Promise<void> {
     const p = project!;
     const scale = opts.thumbWidth / p.width;
     const { width: tw, height: th } = outputSize(p, scale);
@@ -101,9 +146,10 @@ const api = {
     const cols = Math.max(1, Math.min(opts.cols, opts.frames.length));
     const rows = Math.ceil(opts.frames.length / cols);
     const pad = 10;
-    const labelH = 24;
+    const labelH = opts.labels ? 40 : 24;
     const headerH = 34;
-    const sheet = newCanvas(pad + cols * (tw + pad), headerH + rows * (th + labelH + pad) + pad);
+    const stripH = opts.wave ? 96 : 0;
+    const sheet = newCanvas(pad + cols * (tw + pad), headerH + rows * (th + labelH + pad) + pad + (stripH ? stripH + pad : 0));
     const sctx = ctx2d(sheet);
     sctx.fillStyle = '#16181d';
     sctx.fillRect(0, 0, sheet.width, sheet.height);
@@ -119,6 +165,7 @@ const api = {
       if (nf !== undefined) media!.prepare(nf).catch(() => {});
       await media!.prepare(f);
       renderFrame(r, tctx, f);
+      if (opts.boxes) overlayBoxes(tctx, f, scale);
       const cx = pad + (i % cols) * (tw + pad);
       const cy = headerH + Math.floor(i / cols) * (th + labelH + pad);
       sctx.drawImage(thumb, cx, cy);
@@ -127,7 +174,23 @@ const api = {
       sctx.strokeRect(cx - 0.5, cy - 0.5, tw + 1, th + 1);
       sctx.fillStyle = '#cfd3dc';
       sctx.font = '13px Consolas, "Cascadia Mono", monospace';
-      sctx.fillText(`${formatTime(f / p.fps)}  f${f}`, cx + 2, cy + th + labelH / 2 + 1);
+      const num = opts.wave || opts.labels ? `#${i + 1}  ` : '';
+      sctx.fillText(`${num}${formatTime(f / p.fps)}  f${f}`, cx + 2, cy + th + 12 + 1);
+      if (opts.labels?.[i]) {
+        sctx.save();
+        sctx.beginPath();
+        sctx.rect(cx, cy + th + 20, tw, 20);
+        sctx.clip();
+        sctx.fillStyle = '#8fa3c0';
+        sctx.font = '12px Consolas, "Cascadia Mono", monospace';
+        sctx.fillText(opts.labels[i], cx + 2, cy + th + 30);
+        sctx.restore();
+      }
+    }
+    if (opts.wave) {
+      const y = headerH + rows * (th + labelH + pad);
+      const markers = opts.frames.map((f, i) => ({ t: f / p.fps, label: `#${i + 1}` }));
+      drawSheetStrip(sctx, pad, y, sheet.width - 2 * pad, stripH, opts.wave.from, opts.wave.to, opts.wave.lane, markers);
     }
     await post(opts.sink, await toBlob(sheet, 'image/png'));
   },

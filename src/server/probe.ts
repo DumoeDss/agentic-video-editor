@@ -28,6 +28,17 @@ export interface ProbeInfo {
   channels?: number;
   rotation?: number;
   format?: string;
+  /** "pq" (HDR10 / SMPTE 2084) or "hlg" (ARIB STD-B67): HDR video, tone-mapped to SDR on extraction */
+  hdr?: 'pq' | 'hlg';
+  colorTransfer?: string;
+  colorPrimaries?: string;
+  bitDepth?: number;
+  /** VP8/VP9 with an alpha channel (WebM alpha_mode=1): needs the libvpx decoder to keep alpha */
+  alphaDecoder?: string;
+  /** r_frame_rate differs from avg_frame_rate: likely variable frame rate */
+  variableFrameRate?: boolean;
+  /** stream / container start time (s) when not 0 */
+  startTime?: number;
 }
 
 const FONT_EXT = new Set(['.ttf', '.otf', '.woff', '.woff2', '.ttc']);
@@ -77,7 +88,7 @@ export function svgSize(text: string): { width: number; height: number } | null 
 export async function probe(absPath: string): Promise<ProbeInfo> {
   const st = fs.statSync(absPath);
   if (!st.isFile()) throw new Error(`not a file: ${absPath}`);
-  const key = `${absPath}|${st.size}|${st.mtimeMs}`;
+  const key = `p2|${absPath}|${st.size}|${st.mtimeMs}`;
   const m = memo.get(key);
   if (m) return m;
   const cacheFile = path.join(cacheSubdir('probe'), sha1(key) + '.json');
@@ -130,11 +141,20 @@ async function probeUncached(absPath: string, st: fs.Stats): Promise<ProbeInfo> 
   let height = num(v?.height);
   if (Math.abs(rotation) % 180 === 90 && width && height) [width, height] = [height, width];
   const pixFmt: string | undefined = v?.pix_fmt;
-  const hasAlpha = pixFmt ? /^(rgba|bgra|argb|abgr|yuva|ya8|ya16|gbrap|pal8|rgba64|bgra64)/.test(pixFmt) : undefined;
+  const tags: Record<string, string> = Object.fromEntries(Object.entries(v?.tags ?? {}).map(([k, x]) => [k.toLowerCase(), String(x)]));
+  // VP8/VP9 in WebM store alpha separately (alpha_mode=1); ffprobe reports a plain yuv420p
+  const vpxAlpha = !!v && /^vp[89]$/.test(v.codec_name ?? '') && tags.alpha_mode === '1';
+  const hasAlpha = vpxAlpha || (pixFmt ? /^(rgba|bgra|argb|abgr|yuva|ya8|ya16|gbrap|pal8|rgba64|bgra64)/.test(pixFmt) : undefined);
   if (!v && !a) throw new Error(`no audio or video streams: ${absPath}`);
   const vDur = num(v?.duration);
   const fDur = num(fmt.duration);
   const aDur = num(a?.duration);
+  const trc: string | undefined = v?.color_transfer;
+  const hdr = trc === 'smpte2084' ? 'pq' : trc === 'arib-std-b67' ? 'hlg' : undefined;
+  const bitDepth = num(v?.bits_per_raw_sample) ?? (pixFmt ? (/p(9|10|12|14|16)(le|be)$/.exec(pixFmt) ? parseInt(/p(9|10|12|14|16)(le|be)$/.exec(pixFmt)![1], 10) : 8) : undefined);
+  const rRate = parseRate(v?.r_frame_rate);
+  const aRate = parseRate(v?.avg_frame_rate);
+  const start = num(v?.start_time) ?? num(fmt.start_time) ?? 0;
   return {
     ...base,
     kind: isImage ? 'image' : v ? 'video' : 'audio',
@@ -154,6 +174,13 @@ async function probeUncached(absPath: string, st: fs.Stats): Promise<ProbeInfo> 
     channels: num(a?.channels),
     rotation: rotation || undefined,
     format: formatName,
+    hdr: isImage ? undefined : hdr,
+    colorTransfer: trc,
+    colorPrimaries: v?.color_primaries,
+    bitDepth,
+    alphaDecoder: vpxAlpha ? (v.codec_name === 'vp8' ? 'libvpx' : 'libvpx-vp9') : undefined,
+    variableFrameRate: !!v && !isImage && !!rRate && !!aRate && Math.abs(rRate - aRate) / rRate > 0.01 ? true : undefined,
+    startTime: !isImage && Math.abs(start) > 1e-6 ? start : undefined,
   };
 }
 
@@ -177,5 +204,7 @@ export function assetFromProbe(p: ProbeInfo): AssetInfo {
     videoStart: p.videoStart,
     formatStart: p.formatStart,
     codec: p.codec,
+    hdr: p.hdr,
+    alphaDecoder: p.alphaDecoder,
   };
 }

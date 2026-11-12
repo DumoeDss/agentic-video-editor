@@ -7,6 +7,8 @@ import { loadProject, type LoadResult } from './project-loader.ts';
 import { getBundle } from './bundle.ts';
 import { ensureFrames, framePath, frameExt, getPtsIndex } from './vframes.ts';
 import { mixToWavFile } from './audio.ts';
+import { maintainCache } from './cache.ts';
+import { probe } from './probe.ts';
 import { PREVIEW_HTML, RENDER_HTML } from './pages.ts';
 import type { AssetInfo, RProject } from '../core/types.ts';
 
@@ -30,7 +32,7 @@ export interface AveServer {
   setLoad(load: LoadResult): void;
   addSink(id: string, h: SinkHandler): void;
   removeSink(id: string): void;
-  reload(): Promise<void>;
+  reload(reason?: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -98,12 +100,22 @@ function sendFile(req: http.IncomingMessage, res: http.ServerResponse, file: str
       }
       end = Math.min(end, st.size - 1);
       res.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${st.size}`, 'content-length': String(end - start + 1) });
-      fs.createReadStream(file, { start, end }).pipe(res);
+      pipeFile(fs.createReadStream(file, { start, end }), res);
       return;
     }
   }
   res.writeHead(200, { ...headers, 'content-length': String(st.size) });
-  fs.createReadStream(file).pipe(res);
+  pipeFile(fs.createReadStream(file), res);
+}
+
+/**
+ * A file can change or vanish while it is streamed (a render rewriting a media file the preview is
+ * playing): end the response instead of letting the stream error take down the server process.
+ */
+function pipeFile(stream: fs.ReadStream, res: http.ServerResponse) {
+  stream.on('error', () => res.destroy());
+  res.on('close', () => stream.destroy());
+  stream.pipe(res);
 }
 
 /** SVGs without explicit width/height get them from the viewBox, scaled up so they rasterize crisply. */
@@ -130,7 +142,7 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
 
   const assetById = (id: string): AssetInfo | undefined => state.good?.assets[id];
 
-  async function reload(): Promise<void> {
+  async function reload(reason = ''): Promise<void> {
     if (reloading) return reloading;
     reloading = (async () => {
       try {
@@ -139,9 +151,10 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
         if (load.project) state.good = load.project;
         state.rev++;
         const errs = load.issues.filter((i) => i.severity === 'error').length;
-        log(`project reloaded (rev ${state.rev}): ${errs ? `${errs} error(s)` : 'ok'}`);
-        for (const r of sse) r.write(`event: project\ndata: ${JSON.stringify({ rev: state.rev })}\n\n`);
+        log(`project reloaded (rev ${state.rev})${reason ? ` — ${reason}` : ''}: ${errs ? `${errs} error(s)` : 'ok'}`);
+        for (const r of sse) r.write(`event: project\ndata: ${JSON.stringify({ rev: state.rev, reason })}\n\n`);
         refreshWatches();
+        snapshot();
       } finally {
         reloading = null;
       }
@@ -150,13 +163,74 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
   }
 
   // ---------------------------------------------------------------- watching
+  // The project file and the media it references are watched. Events are verified against the
+  // file's size+mtime (Windows also reports reads / attribute changes, and every other file written
+  // into the same folder), and a changed MEDIA file is only picked up once it has stopped changing
+  // (a render or download still writing it would otherwise be probed half-written).
   const watchers = new Map<string, fs.FSWatcher>();
-  let debounce: NodeJS.Timeout | null = null;
+  const projectKey = projectFile.toLowerCase();
+  const known = new Map<string, string>();
+  const reasons = new Set<string>();
+  let checkTimer: NodeJS.Timeout | null = null;
+  const sig = (f: string) => {
+    try {
+      const st = fs.statSync(f);
+      return `${st.size}:${st.mtimeMs}`;
+    } catch {
+      return 'missing';
+    }
+  };
   const watchedFiles = () => {
-    const files = new Set<string>([projectFile.toLowerCase()]);
+    const files = new Set<string>([projectKey]);
     for (const a of Object.values(state.good?.assets ?? {})) files.add(a.path.toLowerCase());
     return files;
   };
+  function snapshot() {
+    known.clear();
+    for (const f of watchedFiles()) known.set(f, sig(f));
+  }
+  function schedule(ms: number) {
+    if (checkTimer) clearTimeout(checkTimer);
+    checkTimer = setTimeout(() => void check(), ms);
+  }
+  async function check() {
+    const changed = [...watchedFiles()].filter((f) => sig(f) !== known.get(f));
+    if (!changed.length) {
+      reasons.clear();
+      return;
+    }
+    const media = changed.filter((f) => f !== projectKey);
+    if (media.length) {
+      const a = media.map(sig);
+      await new Promise((r) => setTimeout(r, 500));
+      const b = media.map(sig);
+      if (a.some((s, i) => s !== b[i])) {
+        schedule(500); // still being written
+        return;
+      }
+      // a writer may pause (e.g. a render waiting for its browser): wait until the file is readable
+      // media again, for up to a minute, before showing an error
+      const unreadable: string[] = [];
+      for (const f of media) {
+        if (!fs.existsSync(f)) continue;
+        try {
+          await probe(f);
+        } catch {
+          unreadable.push(f);
+        }
+      }
+      if (unreadable.length && waitedForMedia < 60) {
+        waitedForMedia++;
+        schedule(1000);
+        return;
+      }
+    }
+    waitedForMedia = 0;
+    const reason = [...reasons].join('; ');
+    reasons.clear();
+    await reload(reason);
+  }
+  let waitedForMedia = 0;
   function refreshWatches() {
     if (!opts.watch) return;
     const dirs = new Set([...watchedFiles()].map((f) => path.dirname(f)));
@@ -167,9 +241,11 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
         const w = fs.watch(d, (_ev, name) => {
           if (!name) return;
           const full = path.join(d, name.toString()).toLowerCase();
-          if (!watchedFiles().has(full)) return;
-          if (debounce) clearTimeout(debounce);
-          debounce = setTimeout(() => void reload(), 120);
+          if (!watchedFiles().has(full)) return; // another file in the same folder
+          if (sig(full) === known.get(full)) return; // touched/read, not changed
+          const rel = path.relative(path.dirname(projectFile), full).replace(/\\/g, '/');
+          reasons.add(full === projectKey ? 'project file saved' : `media file changed: ${rel}`);
+          schedule(full === projectKey ? 120 : 400);
         });
         watchers.set(d, w);
       } catch {
@@ -178,6 +254,7 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
     }
   }
   refreshWatches();
+  snapshot();
 
   // ---------------------------------------------------------------- routes
   const server = http.createServer(async (req, res) => {
@@ -258,6 +335,9 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
     }
   });
   server.keepAliveTimeout = 60000;
+  // a long-running preview extracts frames as you scrub: keep the frame cache under its limit
+  const maint = opts.watch ? setInterval(() => void maintainCache().catch(() => {}), 5 * 60_000) : null;
+  maint?.unref();
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(opts.port ?? 0, opts.host ?? '127.0.0.1', () => resolve());
@@ -277,6 +357,8 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
     removeSink: (id) => sinks.delete(id),
     reload,
     close: async () => {
+      if (maint) clearInterval(maint);
+      if (checkTimer) clearTimeout(checkTimer);
       for (const w of watchers.values()) w.close();
       for (const r of sse) r.end();
       const closed = new Promise<void>((r) => server.close(() => r()));

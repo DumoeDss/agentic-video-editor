@@ -10,7 +10,31 @@ The project file is the single source of truth. Rendering is a pure function of
 - Media paths (`src`) are relative to the folder of the project file (absolute paths also work; Windows paths with spaces or Chinese characters are fine).
 - Run `node ave.mjs list` to see every registered transition, filter, text animation, easing and clip type **with their parameters and defaults** — that list is generated from the code and is always current.
 
-Contents: [minimal example](#minimal-annotated-example) · [project](#project) · [tracks](#tracks) · [common clip fields](#common-fields-of-visual-clips) · [animatable values & keyframes](#animatable-values-and-keyframes) · [clip types](#clip-types) · [text](#text) · [transitions](#transitions) · [filters](#filters--effects) · [audio](#audio) · [complete example](#complete-example) · [validation rules](#validation-rules-checked-beyond-field-types)
+Contents: [minimal example](#minimal-annotated-example) · [project](#project) · [tracks](#tracks) · [common clip fields](#common-fields-of-visual-clips) · [animatable values & keyframes](#animatable-values-and-keyframes) · [**groups (scenes) & sequences**](#groups-scenes-and-sequences) · [**styles & constants**](#styles-and-constants) · [clip types](#clip-types) · [text](#text) · [**rich text**](#rich-text-runs) · [transitions](#transitions) · [filters](#filters--effects) · [audio](#audio) · [**master: loudness & limiter**](#master-audio-loudness-normalization-and-limiter) · [complete example](#complete-example) · [**worked example: the promo with scenes**](#worked-example-the-promo-rewritten-with-scenes) · [validation rules](#validation-rules-checked-beyond-field-types)
+
+New fields at a glance (all optional; existing projects are unchanged):
+
+```jsonc
+{
+  "constants": { "accent": "#5eead4", "left": 160 },                 // "$accent" anywhere = the value
+  "styles": { "title": { "fontSize": 68, "fontWeight": 800, "color": "$accent" } },
+  "audio": { "loudness": -14 },                                       // normalize + true-peak limiter
+  "tracks": [
+    { "id": "scenes", "type": "visual", "sequence": true,             // clips follow each other
+      "clips": [
+        { "id": "intro", "type": "group", "duration": 4,                // a scene: child times are relative
+          "clips": [
+            { "type": "color", "color": "#101820" },                  // start 0, lasts until the group ends
+            { "type": "text", "style": "title", "start": 0.5, "end": "end-0.2",
+              "text": [{ "text": "01 ", "fontFamily": "Mono", "color": "#fff" }, "工程文件是唯一真相"] },
+            { "type": "audio", "src": "whoosh.wav", "start": "end-0.45" }   // 0.45 s before the scene ends
+          ] },
+        { "id": "next", "type": "group", "duration": 3, "transitionIn": { "type": "wipe", "duration": 0.6 },
+          "clips": [ … ] }
+      ] }
+  ]
+}
+```
 
 ---
 
@@ -65,6 +89,9 @@ Contents: [minimal example](#minimal-annotated-example) · [project](#project) �
 | `duration` | seconds > 0 | end of last visual clip | project length; audio beyond it is cut |
 | `fonts` | array | `[]` | local font files, see below |
 | `tracks` | array (≥ 1) | **required** | visual and audio tracks |
+| `constants` | object | – | named values, used as `"$name"`, see [styles & constants](#styles-and-constants) |
+| `styles` | object | – | named bundles of clip fields, used with `"style"` |
+| `audio` | object | – | master audio: `loudness`, `truePeak`, `limiter`, see [master](#master-audio-loudness-normalization-and-limiter) |
 | `name`, `notes`, `$schema` | string | – | free text, ignored by the renderer |
 
 ### fonts
@@ -82,8 +109,9 @@ Contents: [minimal example](#minimal-annotated-example) · [project](#project) �
 | `id` | **required** | **required** | unique track id |
 | `type` | `"visual"` | `"audio"` | |
 | `clips` | visual clips | audio clips | see below |
-| `hidden` | bool | – | skip the track (also silences its videos) |
+| `hidden` | bool | – | skip the track (also silences its videos and the audio clips in its groups) |
 | `muted` | – | bool | silence the track |
+| `sequence` | bool | bool | clips without `start` begin where the previous clip ends (see [sequences](#sequences)) |
 | `volume` | – | animatable ≥ 0, default 1 | track gain; keyframe `t` is **project time** |
 | `label`, `notes` | string | string | free text |
 
@@ -96,9 +124,10 @@ Every visual clip (`video`, `image`, `color`, `gradient`, `shape`, `text`) accep
 | field | type | default | meaning |
 |---|---|---|---|
 | `type` | string | **required** | clip type |
-| `id` | string | `"<trackId>[<index>]"` | unique id, used in messages, `info`, the preview |
-| `start` | seconds ≥ 0 | **required** | when the clip appears |
-| `duration` *or* `end` | seconds | **required** (video/audio: rest of the media) | give one of them, not both |
+| `id` | string | `"<trackId>[<index>]"` (in a group: `"<groupId>[<index>]"`) | unique id, used in messages, `info`, the preview |
+| `start` | seconds ≥ 0 | **required** on tracks; `0` in a group; end of the previous clip in a sequence | when the clip appears. In a group also `"end-0.5"` = 0.5 s before the group ends |
+| `duration` *or* `end` | seconds | **required** on tracks (video/audio: rest of the media); in a group: until the group ends | give one of them, not both. In a group `end` may be `"end"` / `"end-0.5"` (relative to the group's end) |
+| `style` | name or [names] | – | merge named [styles](#styles-and-constants) into this clip |
 | `position` | animatable `[x, y]` | canvas center | where the anchor point is placed |
 | `anchor` | animatable `[ax, ay]` | `[0.5, 0.5]` | point of the clip box that sits at `position`, as fractions of the box (`[0,0]` top-left, `[0,0.5]` left-middle). Rotation and scale pivot here. |
 | `size` | `[w, h]` | full canvas (video/image/color/gradient); **required** for shape; measured for text | box size; either value may be `"auto"` = keep the media's aspect ratio (`[400, "auto"]`) |
@@ -129,6 +158,74 @@ Any field marked *animatable* takes either a plain value or a keyframe array:
 - `ease`: easing of the segment **arriving at this key** (from the previous key to this one). Default `linear`. The first key's ease is unused.
 - Before the first key the first value holds; after the last key the last value holds. Keys must be in ascending `t`.
 - Easings: `linear hold easeIn easeOut easeInOut` (cubic), `ease{In,Out,InOut}{Sine,Quad,Cubic,Quart,Quint,Expo,Circ,Back,Elastic,Bounce}`, `spring`, or `"cubic-bezier(x1,y1,x2,y2)"`. `hold` jumps at the key. Back/Elastic/spring overshoot.
+
+## Groups (scenes) and sequences
+
+A `group` is a clip that contains clips. Use one per scene: moving, stretching, fading or
+transitioning a scene is then **one number**.
+
+```jsonc
+{ "id": "scene2", "type": "group", "start": 4, "duration": 5.5,          // the only absolute times
+  "fadeIn": 0.3, "transitionIn": { "type": "wipe", "duration": 0.7 },     // whole-scene transition
+  "clips": [                                                              // drawn in array order (later = on top)
+    { "type": "gradient", "gradient": { … } },                            // start 0, until the group ends
+    { "id": "card", "type": "shape", "start": 0.3, "end": "end-0.2", … },  // 0.3 s after the scene starts, 0.2 s before it ends
+    { "id": "head", "type": "text", "start": 0.4, "end": "end-0.2", … },
+    { "type": "audio", "src": "whoosh.wav", "start": "end-0.45" }          // sound effects travel with their scene
+  ] }
+```
+
+| field | default | meaning |
+|---|---|---|
+| `clips` | **required** | child clips: any visual clip type, nested groups, and `audio` clips |
+| `start` | **required** on a track (0 inside another group) | |
+| `duration` / `end` | the latest explicit end among the children | group length; children are cut at the group end |
+| `sequence` | `false` | children without `start` follow one another (see below) |
+| `size` | the canvas | the group box: children use its coordinates. With the default, children use canvas coordinates and the group sits exactly on the canvas |
+| `position`, `anchor`, `scale`, `rotation`, `opacity`, `fadeIn`, `fadeOut`, `flipX/Y`, `filters`, `blend`, `transitionIn` | as for clips | apply to the whole group. With opacity < 1, fades, filters or a blend mode the group is drawn as **one layer** (overlapping children do not show through each other while it fades) |
+
+Children's times:
+- `start` is relative to the group start, default `0`; `"start": "end-0.45"` = 0.45 s before the group ends (useful for a whoosh that leads into the next scene).
+- `end` may be seconds (relative to the group start), `"end"` or `"end-0.2"` (relative to the group end). A clip with neither `duration` nor `end` lasts until the group ends. So a scene whose children use `"end": "end-0.2"` can be lengthened by changing only the group's `duration`.
+- A group without `duration`/`end` is as long as its latest explicit child end.
+- Keyframe times inside children are clip-local as always.
+- Children are evaluated at the group's time: while a group takes part in a transition (before its start / after its end) its content holds its first / last frame.
+- Audio clips inside a group play at their place in the group (they are not cut at the group end and are not affected by the group's opacity). A hidden track also silences them.
+- Transitions between children work like on a track: a child's `transitionIn` blends from the sibling ending where it starts.
+
+Ids must be unique across the whole project. Issues name the enclosing groups: `[clip "title" (text) in group "scene2" on track "content"]`.
+
+### Sequences
+
+`"sequence": true` on a track or a group places clips back to back: a clip without `start` begins
+where the previous clip ends. Put scene groups on a sequence track and connect them with
+`transitionIn`: stretching one scene moves every later scene, transition and sound effect with it.
+In a sequence every clip except the last needs a length (`duration`, `end` in seconds, media length, or
+a group's own length); a clip may still set an explicit `start` to pin itself.
+
+## Styles and constants
+
+```jsonc
+"constants": { "accent": "#5eead4", "left": 160, "headY": 190 },
+"styles": {
+  "item":    { "end": "end-0.2" },
+  "heading": { "style": "item", "fontSize": 68, "fontWeight": 800, "align": "left", "anchor": [0, 0.5],
+               "position": ["$left", "$headY"], "animIn": { "type": "slide", "direction": "right" } },
+  "num":     { "fontFamily": "Mono", "fontSize": 56, "color": "$accent" }
+}
+…
+{ "type": "text", "style": "heading", "text": "先看，再改", "position": ["$left", 150] }   // own fields win
+{ "type": "text", "style": ["heading", "big"], … }                                    // later styles win
+```
+
+- **Styles** are named sets of clip fields (any fields, even `type`/`src`, e.g. a `"whoosh"` style that is a complete audio clip). A clip or a [text run](#rich-text-runs) uses them with `"style": "name"` or `"style": ["a", "b"]`. Merging is **shallow**: a field the clip sets replaces the style's field of the same name entirely (an `animIn` object is not merged key by key). A style can extend others with its own `"style"`.
+- **Constants** are named JSON values. A string that is exactly `"$name"` is replaced by the value — in numbers, colors, arrays, inside styles, anywhere except `notes`. `"$$x"` is a literal `"$x"`. (`"$ ave frame …"` is not a reference: only `$` + an identifier.)
+- Styles and constants are expanded **before** validation. An invalid value is reported **where you wrote it**, with the clip that uses it as context:
+  ```
+  error: styles.heading.fontSize: must be > 0, got -5 (used at tracks[0].clips[1].clips[2].fontSize)  [clip "s2-head" (text) in group "scene2" on track "scenes"]
+  error: constants.accent: invalid color "blurple"; … (via styles.num.color; used at tracks[0].clips[1].clips[2].text[0].color)  [clip "s2-head" …]
+  ```
+  Unknown style/constant names are errors with a did-you-mean; unused styles/constants are warnings.
 
 ## Clip types
 
@@ -195,6 +292,29 @@ Text animations (`node ave.mjs list text-animations` for all params):
 
 `animIn` runs from clip start for its `duration` (default per type); `animOut` ends exactly at clip end. As `animOut`, staggered animations remove units last-first (typewriter deletes from the end).
 
+### Rich text (runs)
+
+`text` may be an array of **runs** instead of a string. A run is a string (it uses the clip's style)
+or an object whose unset fields inherit the clip's:
+
+```jsonc
+"text": [{ "text": "01 ", "fontFamily": "Mono", "color": "#5eead4", "fontWeight": 700 }, "工程文件是唯一真相"]
+"text": [{ "text": "\"type\"", "style": "key" }, ": ", { "text": "\"text\"", "style": "str" }, ",\n…"]   // syntax colouring
+```
+
+| run field | meaning |
+|---|---|
+| `text` | **required**; may contain `\n` |
+| `color` | animatable color (gradients only at clip level) |
+| `fontFamily`, `fontSize`, `fontWeight`, `fontStyle` | as for the clip |
+| `style` | named [styles](#styles-and-constants) (only these run fields may come from it) |
+
+- Runs share a baseline per line; a line is as tall as its largest run (`lineHeight` × its font size).
+- Wrapping (`maxWidth`), alignment, background plate, stroke, shadow and **all text animations** work
+  across runs: `chars`/`typewriter` count characters over the whole text, `words`/`lines` likewise.
+- `letterSpacing` is per clip. The clip's `color` (incl. gradients) applies to runs without a color.
+- Plain string `text` uses exactly the same code path as before (pixel-identical).
+
 ## Transitions
 
 `transitionIn` on clip **B** creates a transition from clip **A** = the clip on the same track that **ends exactly where B starts** (place clips back to back; same frame after snapping).
@@ -249,7 +369,28 @@ Audio clips live on audio tracks:
 | `volume` | animatable ≥ 0 | 1 | gain (0.5 ≈ −6 dB, 0.25 ≈ −12 dB); keyframe `t` is clip-local |
 | `fadeIn`, `fadeOut` | seconds | 0 | linear fades |
 
-Video clips contribute their own audio (`volume`, `muted`). The mix is 48 kHz stereo; overlapping clips add up; samples above 0 dBFS are clipped (keep the sum of gains sensible). Every clip edge gets a 3 ms de-click ramp. Ducking: put volume keyframes on the music clip (or its track) around the voice-over.
+Video clips contribute their own audio (`volume`, `muted`). Audio clips may also sit inside a [group](#groups-scenes-and-sequences) on a visual track (they then move with the scene). The mix is 48 kHz stereo; overlapping clips add up; then the [master stage](#master-audio-loudness-normalization-and-limiter) applies. Every clip edge gets a 3 ms de-click ramp. Ducking: put volume keyframes on the music clip (or its track) around the voice-over.
+
+### Master audio: loudness normalization and limiter
+
+```json
+"audio": { "loudness": -14, "truePeak": -1 }
+```
+
+| field | default | meaning |
+|---|---|---|
+| `loudness` | – (no normalization) | target **integrated loudness** in LUFS (ITU-R BS.1770 / EBU R128 gating), −40…−5. `-14` suits online video (YouTube/Bilibili/streaming normalize to about −14), `-23` is EBU broadcast |
+| `truePeak` | `-1` when `loudness` is set | limiter ceiling in **dBTP** (true peak, 4× oversampled) |
+| `limiter` | `true` | `false` = no limiter: samples above 0 dBFS are hard-clipped |
+
+- Without `"audio"` the master stage is a **0 dBFS sample-peak safety limiter** that only acts where the
+  mix would clip; audio that never exceeds 0 dBFS is output bit-for-bit as before.
+- With `loudness`, the gain is measured on the **whole program** (so `render --from/--to` and the
+  preview get the same gain) and raised until the limited result meets the target (≤ 12 dB extra).
+- The limiter is a look-ahead peak limiter (≈2 ms attack, 80 ms release) that never lets a peak through.
+- `validate` and `render` warn when the mix is quiet (< −20 LUFS) or very loud (> −9 LUFS) without a
+  target, when it goes above 0 dBFS (clips), when the target is missed or the limiter works hard
+  (> 8 dB), and when the true peak exceeds 0 dBTP. `ave audio` prints the full measurement.
 
 ## Complete example
 
@@ -261,12 +402,62 @@ node ave.mjs frame examples/demo.json --sheet 16 -o out/demo-sheet.png
 node ave.mjs render examples/demo.json -o out/demo.mp4
 ```
 
+## Worked example: the promo rewritten with scenes
+
+`examples/promo-grouped.json` is the 25.5 s promo (`promo/promo.json`, 5 tracks, 35 clips, every time
+absolute) rewritten with the new features. Structure:
+
+```jsonc
+"tracks": [
+  { "id": "scenes", "type": "visual", "sequence": true, "clips": [        // scenes follow each other
+      { "id": "scene2", "type": "group", "duration": 5.5,                // the only time of the scene
+        "transitionIn": { "type": "wipe", "duration": 0.7, … },          // whole scene wipes over scene 1
+        "clips": [
+          { "type": "gradient", "end": "end", … },                        // background = the scene's length
+          { "id": "s2-head", "type": "text", "style": "heading", "start": 0.4,
+            "text": [{ "text": "01 ", "style": "num" }, "工程文件是唯一真相"] },   // number + title: one clip
+          { "id": "s2-code", "type": "text", "style": "textItem", "start": 0.8, …,
+            "text": ["{\n  ", { "text": "\"type\"", "style": "k" }, ": ", { "text": "\"text\"", "style": "s" }, …] },
+          { "style": "whoosh" }                                           // = audio clip at "start": "end-0.45"
+        ] },
+      …
+  ] },
+  { "id": "music", "type": "audio", "clips": [{ "id": "bgm", … "duration": 25.5 }] }
+]
+```
+
+| change | `promo/promo.json` (flat) | `examples/promo-grouped.json` |
+|---|---|---|
+| make scene 2 half a second longer (everything after moves) | **32 numbers**: bg2 duration, 4 later backgrounds, 6 scene-2 durations, 15 later starts, 4 whoosh starts, project + music duration | **2**: `scene2.duration`, `bgm.duration` |
+| move a scene's whoosh with its scene | 1 per scene, recomputed by hand | automatic (`"start": "end-0.45"` inside the scene) |
+| bigger section titles | 3 `fontSize` + re-place 3 titles next to their numbers (x was hand-computed) | **1**: `styles.heading.fontSize` |
+| other accent colour | 4 places | **1**: `constants.accent` |
+| "01" in mono + accent next to the title | 2 clips, title x computed by hand | 1 clip with 2 runs |
+| colour the JSON on the code card | impossible | runs with styles `k` / `s` / `n` |
+| whole-scene transition (cards and texts move with the background) | impossible (only the background track transitions) | `transitionIn` on the scene group |
+
+The rewrite renders the same scenes (`node ave.mjs frame examples/promo-grouped.json --sheet auto -o
+out/sheet.png`); differences are intended: number+title are one text, the code is coloured, scene
+transitions move the whole scene, and `"audio": {"loudness": -14}` brings the mix from −24.8 to −14 LUFS.
+
+Groups at their default (canvas-sized box, opacity 1, no filters) are drawn straight into the frame, so
+wrapping existing clips in such a group changes no pixel — the acceptance test renders the demo flat and
+wrapped in groups and compares SHA-256 frame hashes.
+
 ## Validation rules checked beyond field types
 
+Every node (track, clip, group child, text run) is checked on its own, so **one run reports all
+field-level errors and all semantic errors** (an end before its start, keyframes out of order, a
+transition without a neighbour …) — also of the same clip. A clip with an invalid optional field is still
+checked without that field; timing checks are skipped only for a clip whose timing fields are themselves
+invalid or possibly misspelled (`durration`), so one typo does not cause a cascade of follow-up errors.
+
 - media files exist (with a did-you-mean on the file name) and are of the right kind (video has a video stream, audio has an audio stream, image is an image, font is a font file)
-- `duration` xor `end`; `end > start`; a clip is at least one frame long; `in` is inside the media
-- clip and track ids are unique
+- `start` present at track level; `duration` xor `end`; `end > start`; a clip is at least one frame long; `in` is inside the media
+- relative times (`"end-0.5"`) only inside groups; a group without `duration` has a child with an explicit end; in a sequence every clip but the last has a length
+- clip and track ids are unique (across groups too)
 - keyframes are in ascending time order
-- `transitionIn` has an adjacent previous clip on the same track, fits inside both clips, does not overlap the previous transition, and a clip transitions out only once
-- clip types are on the right kind of track
-- warnings (validation still passes): media shorter than the clip needs, `fadeIn + fadeOut` longer than the clip, clips that start after the project ends
+- `transitionIn` has an adjacent previous clip in the same track/group, fits inside both clips, does not overlap the previous transition, and a clip transitions out only once
+- clip types are on the right kind of track (groups on visual tracks; audio clips on audio tracks or in groups)
+- styles/constants exist (did-you-mean), have no cycles; style fields are valid for the clip type that uses them
+- warnings (validation still passes): media shorter than the clip needs, `fadeIn + fadeOut` longer than the clip, clips that start after the project ends, visual clips running past their group's end (cut), unused styles/constants, HDR video (tone-mapped to SDR), and the [audio level checks](#master-audio-loudness-normalization-and-limiter) (`--no-audio-check` skips them)

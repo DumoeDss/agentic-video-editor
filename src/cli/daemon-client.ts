@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { TOOL_ROOT, cacheSubdir } from '../server/paths.ts';
 import { sourceFingerprint } from '../server/fingerprint.ts';
-import type { FrameJob, Written } from './frame-job.ts';
+import type { FrameJob, JobResult } from './frame-job.ts';
 import type { Issue } from '../core/errors.ts';
 
 export interface DaemonState {
@@ -16,7 +16,7 @@ export interface DaemonState {
 }
 
 export interface DaemonResult {
-  written?: Written[];
+  result?: JobResult;
   pageErrors?: string[];
   invalid?: Issue[];
   error?: string;

@@ -16,30 +16,37 @@ redirectTempDir();
 const lazy = (file: string, fn: string) => async (argv: string[]) => (await import(`./commands/${file}.ts`))[fn](argv) as Promise<number>;
 
 const USAGE = {
-  validate: 'ave validate <project.json> [--json]',
+  validate: 'ave validate <project.json> [--no-audio-check] [--json]',
   info: 'ave info <project.json> [--json]',
   probe: 'ave probe <media...> [--json]',
   frame:
-    'ave frame <project.json> --time <t> [--time <t> ...] -o <out.png> [--scale s] [--hash] [--json]\n' +
-    '       ave frame <project.json> --sheet <N> | --every <sec>  -o <sheet.png> [--from t] [--to t] [--cols c] [--width px] [--json]\n' +
+    'ave frame <project.json> --time <t> [--time <t> ...] -o <out.png> [--scale s] [--boxes] [--hash] [--json]\n' +
+    '       ave frame <project.json> --sheet <N|auto> | --every <sec> | --at <t,t,…>  -o <sheet.png>\n' +
+    '                 [--from t] [--to t] [--cols c] [--width px] [--boxes] [--waveform] [--json]\n' +
     '   time formats: 2.5 | 2.5s | 75f | 0:02.5',
+  layout: 'ave layout <project.json> --time <t> [--time <t> ...] [--all] [--json]',
+  audio: 'ave audio <project.json> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]',
   render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--json]',
   preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',
   list: 'ave list [transitions|effects|text-animations|easings|clip-types] [--json]',
   init: 'ave init <new-project.json> [--width 1920] [--height 1080] [--fps 30] [--force]',
   daemon: 'ave daemon [status|stop] [--json]',
+  cache: 'ave cache [status | clear [vframes|vindex|probe|audio|bundle|tmp|all] | prune | limit [size]] [--json]',
 };
 
 const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage: string; about: string }> = {
   validate: { run: lazy('validate', 'validateCmd'), usage: USAGE.validate, about: 'check a project file; errors name the JSON path, the value found and what is expected' },
   info: { run: lazy('info', 'infoCmd'), usage: USAGE.info, about: 'timeline summary: every clip with start/end, type and source' },
   probe: { run: lazy('probe', 'probeCmd'), usage: USAGE.probe, about: 'media facts: duration, size, fps, audio' },
-  frame: { run: lazy('frame', 'frameCmd'), usage: USAGE.frame, about: 'export still frames, or a contact sheet with timestamps' },
+  frame: { run: lazy('frame', 'frameCmd'), usage: USAGE.frame, about: 'export still frames, or a contact sheet (even / auto / chosen times, optional audio strip, debug boxes)' },
+  layout: { run: lazy('layout', 'layoutCmd'), usage: USAGE.layout, about: 'boxes of every visible clip at a time (text measured), with off-canvas / overlap warnings' },
+  audio: { run: lazy('audio', 'audioCmd'), usage: USAGE.audio, about: 'loudness (LUFS), true peak, clipping, per-track/clip levels; export the mix (wav) and a waveform' },
   render: { run: lazy('render', 'renderCmd'), usage: USAGE.render, about: 'export an mp4 (use --preview for a fast low-res draft)' },
   preview: { run: lazy('preview', 'previewCmd'), usage: USAGE.preview, about: 'start the read-only web preview (hot reload)' },
   list: { run: lazy('list', 'listCmd'), usage: USAGE.list, about: 'list registered transitions, effects, text animations, easings, clip types' },
   init: { run: lazy('init', 'initCmd'), usage: USAGE.init, about: 'write a minimal starter project' },
   daemon: { run: lazy('daemon', 'daemonCmd'), usage: USAGE.daemon, about: 'status / stop of the warm render daemon that `frame` keeps for 10 idle minutes' },
+  cache: { run: lazy('cache', 'cacheCmd'), usage: USAGE.cache, about: 'cache size per kind, clear it, or set the size limit of extracted video frames (LRU eviction)' },
 };
 
 function help(): void {

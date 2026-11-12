@@ -8,6 +8,8 @@ import { PageMedia } from './page-media.ts';
 import { formatTime } from '../core/time.ts';
 import { formatIssue, type Issue } from '../core/errors.ts';
 import type { RClip, RProject } from '../core/types.ts';
+import { allClips } from '../core/resolve.ts';
+import { plainText } from '../plugins/clip-types/text.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('canvas');
@@ -94,30 +96,110 @@ function sizeCanvas(scale: number) {
   }
 }
 
+// ------------------------------------------------------------------ loading veil
+let veilTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Cover the (stale) picture while the exact frame is being extracted; shown after 80 ms to avoid flicker. */
+function showLoading(f: number | null) {
+  const el = $('loading');
+  clearTimeout(veilTimer);
+  if (f === null) {
+    el.classList.remove('show');
+    return;
+  }
+  veilTimer = setTimeout(() => {
+    const r = canvas.getBoundingClientRect();
+    const v = viewer.getBoundingClientRect();
+    Object.assign(el.style, { left: `${r.left - v.left}px`, top: `${r.top - v.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+    $('loadingtext').textContent = `extracting exact video frame for f${f}…`;
+    el.classList.add('show');
+  }, 80);
+}
+
 /** Draw the current frame exactly (full resolution, exact video frames). */
 async function drawExact() {
   if (!project || !media) return;
   const seq = ++exactSeq;
   const f = frame;
-  if (!media.isReady(f)) setStatus('loading frame…');
+  const ready = media.isReady(f);
+  if (!ready) {
+    setStatus(`loading f${f}…`, 'warn');
+    showLoading(f);
+  }
   try {
     await media.prepare(f);
   } catch (e) {
-    setStatus('media error', 'err');
+    if (seq === exactSeq) {
+      showLoading(null);
+      setStatus('media error', 'err');
+    }
     console.error(e);
     return;
   }
   if (seq !== exactSeq || playing) return;
   sizeCanvas(1);
   renderFrame(rendererFor(1), ctx, f);
+  showLoading(null);
   setStatus('exact frame', 'ok');
   (window as any).__avePreview.lastExact = f;
+  schedulePrefetch(f);
 }
+
+// ------------------------------------------------------------------ prefetch around the playhead (paused)
+let prefetchTimer: ReturnType<typeof setTimeout> | undefined;
+function schedulePrefetch(f: number) {
+  clearTimeout(prefetchTimer);
+  prefetchTimer = setTimeout(() => {
+    if (!project || !media || playing || f !== frame) return;
+    const m = media;
+    const near: number[] = [];
+    for (let d = -15; d <= 45; d++) if (f + d >= 0 && f + d < project.frameCount) near.push(f + d);
+    // server side: extract a window of exact frames in one batch; client side: decode the next few
+    void m.warm(near).catch(() => {});
+    for (const g of [f + 1, f + 2, f - 1, f + 3, f + 4, f + 5]) if (g >= 0 && g < project.frameCount) void m.prepare(g).catch(() => {});
+  }, 150);
+}
+
+// ------------------------------------------------------------------ position in the URL (#f=185 / #t=6.5)
+function frameFromHash(): number | null {
+  if (!project) return null;
+  const h = decodeURIComponent(location.hash.replace(/^#/, ''));
+  const params = new URLSearchParams(h.includes('=') ? h : '');
+  let m: RegExpExecArray | null;
+  if (params.has('f') && /^\d+$/.test(params.get('f')!)) return parseInt(params.get('f')!, 10);
+  if (params.has('t')) {
+    const t = params.get('t')!;
+    if ((m = /^(?:(\d+):)?(\d+(?:\.\d+)?)s?$/.exec(t))) return Math.floor(((m[1] ? parseInt(m[1], 10) * 60 : 0) + parseFloat(m[2])) * project.fps + 1e-6);
+  }
+  if ((m = /^(\d+)f$/.exec(h))) return parseInt(m[1], 10);
+  return null;
+}
+
+let hashTimer: ReturnType<typeof setTimeout> | undefined;
+let lastHash = '';
+function writeHash(immediate = false) {
+  if (!project) return;
+  const run = () => {
+    const h = `#f=${frame}&t=${(frame / project!.fps).toFixed(3)}`;
+    if (h === lastHash) return;
+    lastHash = h;
+    history.replaceState(null, '', h);
+  };
+  clearTimeout(hashTimer);
+  if (immediate) run();
+  else hashTimer = setTimeout(run, playing ? 400 : 60);
+}
+
+window.addEventListener('hashchange', () => {
+  const f = frameFromHash();
+  if (f !== null && f !== frame && location.hash !== lastHash) seek(f);
+});
 
 function seek(f: number) {
   if (!project) return;
   frame = Math.max(0, Math.min(project.frameCount - 1, Math.round(f)));
   updateTimeUi();
+  writeHash();
   if (playing) startPlayback();
   else void drawExact();
 }
@@ -188,6 +270,7 @@ function startPlayback() {
     clockStart = performance.now();
   }
   playing = true;
+  showLoading(null);
   $('bplay').textContent = '❚❚';
   setStatus('playing (approx. video frames)', 'warn');
   media!.videoOverride = (clip, asset, time) => {
@@ -213,10 +296,12 @@ function startPlayback() {
       frame = Math.max(0, f);
       const scale = displayScale();
       sizeCanvas(scale);
-      media!.prepare(frame).catch(() => {}); // images; exact video frames are not awaited while playing
+      // still images only: while playing, video clips come from <video> elements (no per-frame extraction requests)
+      media!.prepareImages(frame).catch(() => {});
       renderFrame(rendererFor(scale), ctx, frame);
       (tick as any).drawn = true;
       updateTimeUi();
+      writeHash();
       // pause <video> elements whose clips are no longer on screen
       for (const [id, v] of videos) {
         const c = findClip(id);
@@ -237,7 +322,8 @@ function startPlayback() {
 }
 
 function findClip(id: string): RClip | undefined {
-  for (const t of project?.tracks ?? []) for (const c of t.clips) if (c.id === id) return c;
+  if (!project) return undefined;
+  for (const { clip } of allClips(project)) if (clip.id === id) return clip;
   return undefined;
 }
 
@@ -264,6 +350,7 @@ function pause(reason = 'user') {
   if (media) media.videoOverride = null;
   $('bplay').textContent = '▶';
   updateTimeUi();
+  writeHash(true);
   void drawExact();
 }
 
@@ -307,13 +394,14 @@ function buildTimeline() {
     track.className = 'track';
     for (const c of t.clips) {
       const el = document.createElement('div');
-      const known = ['video', 'image', 'text', 'color', 'gradient', 'shape', 'audio'];
+      const known = ['video', 'image', 'text', 'color', 'gradient', 'shape', 'audio', 'group'];
       el.className = `clip ${known.includes(c.type) ? c.type : 'other'}`;
       el.style.left = `${(c.startFrame / p.frameCount) * 100}%`;
       el.style.width = `${((c.endFrame - c.startFrame) / p.frameCount) * 100}%`;
-      const text = c.type === 'text' ? `“${String(c.props.text).replace(/\n/g, ' ')}”` : c.label ?? c.id;
-      el.textContent = c.label ?? (c.type === 'text' ? text : c.id);
-      el.title = `${c.id} (${c.type}) ${formatTime(c.start)} – ${formatTime(c.end)}  [f${c.startFrame}–${c.endFrame}]${c.type === 'text' ? '\n' + text : ''}`;
+      const text = c.type === 'text' ? `“${plainText(c.props.text).replace(/\n/g, ' ')}”` : c.label ?? c.id;
+      el.textContent = c.label ?? (c.type === 'text' ? text : c.children ? `▣ ${c.id} · ${c.children.length}` : c.id);
+      const kids = c.children ? '\n' + c.children.map((k) => `  ${k.id} (${k.type}) ${formatTime(k.start)} – ${formatTime(k.end)}`).join('\n') : '';
+      el.title = `${c.id} (${c.type}) ${formatTime(c.start)} – ${formatTime(c.end)}  [f${c.startFrame}–${c.endFrame}]${c.type === 'text' ? '\n' + text : ''}${kids}`;
       track.appendChild(el);
       if (c.transitionIn) {
         const tr = document.createElement('div');
@@ -384,6 +472,8 @@ function showIssues(issues: Issue[]) {
   box.classList.toggle('show', errors.length + warnings.length > 0);
 }
 
+let firstLoad = true;
+
 async function loadProject() {
   const r = await fetch('/api/project');
   const j = await r.json();
@@ -397,6 +487,12 @@ async function loadProject() {
   const wasPlaying = playing;
   if (playing) pause('reload');
   project = j.project as RProject;
+  if (firstLoad) {
+    // open at the position in the URL (#f=185 / #t=6.5); hot reloads keep the current position
+    firstLoad = false;
+    const hf = frameFromHash();
+    if (hf !== null) frame = Math.max(0, Math.min(project.frameCount - 1, hf));
+  }
   $('pname').textContent = project.name ?? 'ave preview';
   media?.dispose();
   for (const v of videos.values()) v.removeAttribute('src');
@@ -408,17 +504,48 @@ async function loadProject() {
   frame = Math.min(frame, project.frameCount - 1);
   buildTimeline();
   fitCanvas();
+  writeHash(true);
   await drawExact();
   void loadAudio();
   if (wasPlaying) void togglePlay();
 }
 
+/**
+ * Server events. On a lost connection the stream is closed and reopened with backoff (1 s … 30 s)
+ * instead of the browser's fixed 3 s retry, playback stops (no more media requests to a dead
+ * server), and the project is reloaded when the server is back.
+ */
 function connectEvents() {
-  const es = new EventSource('/api/events');
-  es.addEventListener('project', () => {
-    void loadProject().then(() => toast('project reloaded'));
-  });
-  es.onerror = () => setStatus('server disconnected', 'err');
+  let delay = 1000;
+  let down = false;
+  const open = () => {
+    const es = new EventSource('/api/events');
+    es.addEventListener('hello', () => {
+      delay = 1000;
+      if (down) {
+        down = false;
+        void loadProject().then(() => toast('reconnected to the preview server'));
+      }
+    });
+    es.addEventListener('project', (e) => {
+      let reason = '';
+      try {
+        reason = JSON.parse((e as MessageEvent).data).reason ?? '';
+      } catch {
+        /* older server */
+      }
+      void loadProject().then(() => toast(reason ? `reloaded: ${reason}` : 'project reloaded'));
+    });
+    es.onerror = () => {
+      es.close();
+      if (!down && playing) pause('server disconnected');
+      down = true;
+      setStatus(`server disconnected — retrying in ${Math.round(delay / 1000)} s`, 'err');
+      setTimeout(open, delay);
+      delay = Math.min(delay * 2, 8000);
+    };
+  };
+  open();
 }
 
 // ------------------------------------------------------------------ wiring
@@ -462,8 +589,12 @@ window.addEventListener('keydown', (e) => {
     if (playing) pause('seekExact');
     frame = f;
     updateTimeUi();
+    writeHash(true);
     await drawExact();
     return frame;
+  },
+  get loadingShown() {
+    return $('loading').classList.contains('show');
   },
   async hash(): Promise<string> {
     const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;

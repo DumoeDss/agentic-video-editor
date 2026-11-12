@@ -1,0 +1,21 @@
+{
+  // errors inside styles and constants are reported where they are written, naming the clip that uses them
+  "schemaVersion": 1,
+  "canvas": { "width": 1280, "height": 720, "fps": 30 },
+  "constants": { "accent": "blurple" },
+  "styles": {
+    "heading": { "fontSize": -5, "fontWieght": 800, "color": "$accent" }
+  },
+  "tracks": [
+    {
+      "id": "main", "type": "visual",
+      "clips": [
+        { "id": "scene", "type": "group", "start": 0, "duration": 3,
+          "clips": [
+            { "id": "title", "type": "text", "style": "heading", "text": "Hello" },
+            { "id": "sub", "type": "text", "style": "headnig", "text": "World" }
+          ] }
+      ]
+    }
+  ]
+}

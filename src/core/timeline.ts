@@ -17,15 +17,15 @@ export function transitionProgress(t: RTransition, frame: number): number {
   return (frame - t.startFrame + 1) / (t.durationFrames + 1);
 }
 
-/** Items to draw for one visual track at a frame, in draw order. */
-export function trackItemsAt(track: RVisualTrack, frame: number, fps: number): DrawItem[] {
+/** Items to draw for one list of clips (a track, or a group's children) at a frame, in draw order. */
+export function itemsAt(clips: RClip[], frame: number, fps: number): DrawItem[] {
   const items: DrawItem[] = [];
-  for (const clip of track.clips) {
+  for (const clip of clips) {
     const tin = clip.transitionIn;
     const tout = clip.transitionOut;
     // inside the incoming transition window: drawn by the transition item (emitted once, for B)
     if (tin && frame >= tin.startFrame && frame < tin.endFrame) {
-      const a = track.clips[tin.from];
+      const a = clips[tin.from];
       const lin = transitionProgress(tin, frame);
       items.push({
         kind: 'transition',
@@ -44,13 +44,33 @@ export function trackItemsAt(track: RVisualTrack, frame: number, fps: number): D
   return items;
 }
 
+/** Items to draw for one visual track at a frame, in draw order. */
+export function trackItemsAt(track: RVisualTrack, frame: number, fps: number): DrawItem[] {
+  return itemsAt(track.clips, frame, fps);
+}
+
+/**
+ * The frame at which a group's children are evaluated when the group is drawn at group-local time
+ * `local`. Outside the group's own range (while it takes part in a transition) the content holds its
+ * first / last frame.
+ */
+export function groupContentFrame(group: RClip, local: number, fps: number): number {
+  const f = group.startFrame + Math.round(local * fps);
+  return Math.max(group.startFrame, Math.min(group.endFrame - 1, f));
+}
+
 /** Media that must be decoded to draw `frame`. */
 export function frameNeeds(project: RProject, frame: number): MediaNeed[] {
   const out: MediaNeed[] = [];
   const seen = new Set<string>();
   const add = (clip: RClip, local: number) => {
+    if (clip.children) {
+      const f = groupContentFrame(clip, local, project.fps);
+      visit(itemsAt(clip.children, f, project.fps));
+      return;
+    }
     const def = reg().clipTypes.get(clip.type);
-    if (!def?.needs) return;
+    if (!def?.needs || def.track !== 'visual') return;
     for (const n of def.needs(clip, local, project)) {
       const k = n.kind === 'image' ? `i:${n.asset}` : `v:${n.asset}:${n.time}`;
       if (seen.has(k)) continue;
@@ -58,15 +78,18 @@ export function frameNeeds(project: RProject, frame: number): MediaNeed[] {
       out.push(n);
     }
   };
-  for (const t of project.tracks) {
-    if (t.type !== 'visual' || t.hidden) continue;
-    for (const it of trackItemsAt(t, frame, project.fps)) {
+  const visit = (items: DrawItem[]) => {
+    for (const it of items) {
       if (it.kind === 'clip') add(it.clip, it.local);
       else {
         add(it.a, it.localA);
         add(it.b, it.localB);
       }
     }
+  };
+  for (const t of project.tracks) {
+    if (t.type !== 'visual' || t.hidden) continue;
+    visit(trackItemsAt(t, frame, project.fps));
   }
   return out;
 }
@@ -86,18 +109,4 @@ export function frameIndexAt(pts: ArrayLike<number>, t: number): number {
     else hi = mid;
   }
   return lo;
-}
-
-/** Visual clips that are visible at some point in [from, to). */
-export function clipsInRange(project: RProject, from: number, to: number): RClip[] {
-  const out: RClip[] = [];
-  for (const t of project.tracks) {
-    if (t.type !== 'visual') continue;
-    for (const c of t.clips) {
-      const s = Math.min(c.startFrame, c.transitionIn?.startFrame ?? Infinity);
-      const e = Math.max(c.endFrame, c.transitionOut?.endFrame ?? -Infinity);
-      if (s < to && e > from) out.push(c);
-    }
-  }
-  return out;
 }

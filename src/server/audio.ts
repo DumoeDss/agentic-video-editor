@@ -1,18 +1,38 @@
 // Audio mixing. ffmpeg decodes (and time-stretches) each source segment to float PCM; the mix,
 // volume keyframes and fades are computed here with the SAME keyframe/easing code the renderer
 // uses, so a volume curve and a visual curve with the same keys line up exactly.
+//
+// Then the master stage (project field "audio"): optional loudness normalization to a target
+// (measured on the whole program, so partial renders match) and a look-ahead limiter. Without an
+// "audio" field the limiter is a 0 dBFS sample-peak safety limiter that only touches samples that
+// would otherwise clip: audio that never exceeds 0 dBFS comes out bit-for-bit as before.
 import fs from 'node:fs';
 import path from 'node:path';
 import { FFMPEG, ffmpegLimiter, runOk } from './ffmpeg.ts';
 import { cacheSubdir } from './paths.ts';
 import { sha1 } from './probe.ts';
 import { evalAnim } from '../core/anim.ts';
+import { allClips } from '../core/resolve.ts';
+import {
+  dB,
+  fromDb,
+  integratedFromPrefix,
+  kPowerPrefix,
+  limit,
+  loudnessRangeFromPrefix,
+  loudnessSeries,
+  maxWindowLoudness,
+  samplePeak,
+  truePeak,
+  type LimiterResult,
+} from '../core/loudness.ts';
 import type { AnimV, AssetInfo, RClip, RProject } from '../core/types.ts';
 
 export const SAMPLE_RATE = 48000;
 
 interface Contribution {
   clip: RClip;
+  trackId: string;
   asset: AssetInfo;
   /** seconds to seek in the file (container-relative, for ffmpeg -ss) */
   seek: number;
@@ -25,38 +45,39 @@ interface Contribution {
 
 function contributions(p: RProject): Contribution[] {
   const out: Contribution[] = [];
-  for (const t of p.tracks) {
-    for (const c of t.clips) {
-      if (!c.asset) continue;
-      const a = p.assets[c.asset];
-      if (!a?.hasAudio) continue;
-      if (t.type === 'audio') {
-        if (t.muted) continue;
-        out.push({
-          clip: c,
-          asset: a,
-          seek: c.props.in ?? 0,
-          speed: c.props.speed ?? 1,
-          volume: c.props.volume ?? 1,
-          trackVolume: t.volume,
-          fadeIn: c.props.fadeIn ?? 0,
-          fadeOut: c.props.fadeOut ?? 0,
-        });
-      } else if (c.type === 'video') {
-        if (t.hidden || c.props.muted) continue;
-        // video source time 0 = first video frame; audio is taken from the same absolute time
-        const seek = (a.videoStart ?? 0) - (a.formatStart ?? 0) + (c.props.in ?? 0);
-        out.push({
-          clip: c,
-          asset: a,
-          seek,
-          speed: c.props.speed ?? 1,
-          volume: c.props.volume ?? 1,
-          trackVolume: 1,
-          fadeIn: c.props.fadeIn ?? 0,
-          fadeOut: c.props.fadeOut ?? 0,
-        });
-      }
+  for (const { clip: c, track: t } of allClips(p)) {
+    if (!c.asset) continue;
+    const a = p.assets[c.asset];
+    if (!a?.hasAudio) continue;
+    if (t.type === 'audio' || c.type === 'audio') {
+      // audio clips: on audio tracks, or inside a group on a visual track
+      if (t.type === 'audio' ? t.muted : t.hidden) continue;
+      out.push({
+        clip: c,
+        trackId: t.id,
+        asset: a,
+        seek: c.props.in ?? 0,
+        speed: c.props.speed ?? 1,
+        volume: c.props.volume ?? 1,
+        trackVolume: t.type === 'audio' ? t.volume : 1,
+        fadeIn: c.props.fadeIn ?? 0,
+        fadeOut: c.props.fadeOut ?? 0,
+      });
+    } else if (c.type === 'video') {
+      if (t.hidden || c.props.muted) continue;
+      // video source time 0 = first video frame; audio is taken from the same absolute time
+      const seek = (a.videoStart ?? 0) - (a.formatStart ?? 0) + (c.props.in ?? 0);
+      out.push({
+        clip: c,
+        trackId: t.id,
+        asset: a,
+        seek,
+        speed: c.props.speed ?? 1,
+        volume: c.props.volume ?? 1,
+        trackVolume: 1,
+        fadeIn: c.props.fadeIn ?? 0,
+        fadeOut: c.props.fadeOut ?? 0,
+      });
     }
   }
   return out;
@@ -102,23 +123,27 @@ function decode(c: Contribution, dur: number): Promise<Float32Array> {
   return p;
 }
 
-export interface MixResult {
-  /** interleaved stereo float samples */
+interface RawMix {
   samples: Float32Array;
   frames: number;
-  peak: number;
-  clippedSamples: number;
   sources: number;
+  list: Contribution[];
+  /** per-track sums (only with `detail`) */
+  tracks?: Map<string, Float32Array>;
+  /** per-clip loudness / peak of its own contribution (only with `detail`) */
+  clips?: Array<{ c: Contribution; integrated: number; peakDb: number }>;
 }
 
-/** Mix the project's audio for timeline frames [fromFrame, toFrame). */
-export async function mixAudio(p: RProject, fromFrame = 0, toFrame = p.frameCount): Promise<MixResult> {
+/** Sum the contributions for timeline frames [fromFrame, toFrame) (no master stage). */
+async function mixRaw(p: RProject, fromFrame: number, toFrame: number, detail = false): Promise<RawMix> {
   const fps = p.fps;
   const t0 = fromFrame / fps;
   const total = Math.max(0, Math.round(((toFrame - fromFrame) / fps) * SAMPLE_RATE));
   const out = new Float32Array(total * 2);
   const list = contributions(p).filter((c) => c.clip.startFrame < toFrame && c.clip.endFrame > fromFrame);
   const pcms = await Promise.all(list.map((c) => decode(c, c.clip.duration)));
+  const tracks = detail ? new Map<string, Float32Array>() : undefined;
+  const clips: RawMix['clips'] = detail ? [] : undefined;
   const BLOCK = 64;
   const declick = 0.003;
   list.forEach((c, ci) => {
@@ -138,6 +163,13 @@ export async function mixAudio(p: RProject, fromFrame = 0, toFrame = p.frameCoun
     };
     const iStart = Math.max(0, -clipStart);
     const iEnd = Math.min(len, total - clipStart, avail);
+    let tbuf: Float32Array | undefined;
+    let own: Float32Array | undefined;
+    if (detail) {
+      tbuf = tracks!.get(c.trackId);
+      if (!tbuf) tracks!.set(c.trackId, (tbuf = new Float32Array(total * 2)));
+      own = new Float32Array(Math.max(0, iEnd - iStart) * 2);
+    }
     for (let b = iStart; b < iEnd; b += BLOCK) {
       const e = Math.min(iEnd, b + BLOCK);
       const g0 = gainAt(b);
@@ -146,23 +178,103 @@ export async function mixAudio(p: RProject, fromFrame = 0, toFrame = p.frameCoun
       for (let i = b; i < e; i++) {
         const g = g0 + ((g1 - g0) * (i - b)) / n;
         const o = (clipStart + i) * 2;
-        out[o] += pcm[i * 2] * g;
-        out[o + 1] += pcm[i * 2 + 1] * g;
+        const l = pcm[i * 2] * g;
+        const r = pcm[i * 2 + 1] * g;
+        out[o] += l;
+        out[o + 1] += r;
+        if (tbuf) {
+          tbuf[o] += l;
+          tbuf[o + 1] += r;
+          own![(i - iStart) * 2] = l;
+          own![(i - iStart) * 2 + 1] = r;
+        }
       }
     }
+    if (own) clips!.push({ c, integrated: integratedFromPrefix(kPowerPrefix(own)), peakDb: samplePeak(own).db });
   });
-  let peak = 0;
-  let clipped = 0;
-  for (let i = 0; i < out.length; i++) {
-    const v = out[i];
-    const a = Math.abs(v);
-    if (a > peak) peak = a;
-    if (a > 1) {
-      clipped++;
-      out[i] = v > 0 ? 1 : -1;
-    }
+  return { samples: out, frames: total, sources: list.length, list, tracks, clips };
+}
+
+// ------------------------------------------------------------------ master stage
+const gainMemo = new Map<string, Promise<number>>();
+
+/**
+ * Gain (linear) that brings the whole program to the target loudness; 1 without a target.
+ * Measured on the full program (so partial renders get the same gain) and iterated through the
+ * limiter: limiting peaky material lowers the loudness, so the gain is raised until the limited
+ * result meets the target (within 0.2 LU, at most 12 dB beyond the plain gain). Cached on disk.
+ */
+function normalizationGain(p: RProject): Promise<number> {
+  const target = p.master.loudness;
+  if (target === undefined) return Promise.resolve(1);
+  const key = audioKey(p, 0, p.frameCount, 'gain');
+  let pr = gainMemo.get(key);
+  if (!pr) {
+    pr = (async () => {
+      const file = path.join(cacheSubdir('audio'), key + '.gain.json');
+      try {
+        const g = JSON.parse(fs.readFileSync(file, 'utf8')).gainDb;
+        if (typeof g === 'number') return fromDb(g);
+      } catch {
+        /* measure */
+      }
+      const raw = await mixRaw(p, 0, p.frameCount);
+      const l0 = integratedFromPrefix(kPowerPrefix(raw.samples));
+      let gDb = Number.isFinite(l0) ? target - l0 : 0;
+      if (Number.isFinite(l0) && p.master.limiter) {
+        const ceil = fromDb(p.master.ceilingDb);
+        for (let it = 0; it < 4; it++) {
+          const s = Float32Array.from(raw.samples);
+          const g = fromDb(gDb);
+          for (let i = 0; i < s.length; i++) s[i] *= g;
+          limit(s, ceil, p.master.truePeakMode);
+          const d = target - integratedFromPrefix(kPowerPrefix(s));
+          if (Math.abs(d) < 0.2 || gDb + d - (target - l0) > 12) break;
+          gDb += d;
+        }
+      }
+      fs.writeFileSync(file, JSON.stringify({ gainDb: gDb, measuredLufs: Number.isFinite(l0) ? l0 : null }));
+      return fromDb(gDb);
+    })();
+    gainMemo.set(key, pr);
   }
-  return { samples: out, frames: total, peak, clippedSamples: clipped, sources: list.length };
+  return pr;
+}
+
+export interface MixResult {
+  /** interleaved stereo float samples (after the master stage) */
+  samples: Float32Array;
+  frames: number;
+  /** sample peak before the master stage (linear) */
+  peak: number;
+  /** samples above 0 dBFS entering the limiter (after normalization) */
+  clippedSamples: number;
+  sources: number;
+  /** normalization gain applied (dB) */
+  gainDb: number;
+  limiter: LimiterResult | null;
+}
+
+async function master(p: RProject, raw: RawMix): Promise<MixResult> {
+  const s = raw.samples;
+  const pre = samplePeak(s);
+  const gain = await normalizationGain(p);
+  if (gain !== 1) for (let i = 0; i < s.length; i++) s[i] *= gain;
+  let overs = 0;
+  for (let i = 0; i < s.length; i++) if (Math.abs(s[i]) > 1) overs++;
+  let lim: LimiterResult | null = null;
+  if (p.master.limiter) lim = limit(s, fromDb(p.master.ceilingDb), p.master.truePeakMode);
+  else
+    for (let i = 0; i < s.length; i++) {
+      const v = s[i];
+      if (Math.abs(v) > 1) s[i] = v > 0 ? 1 : -1;
+    }
+  return { samples: s, frames: raw.frames, peak: pre.peak, clippedSamples: overs, sources: raw.sources, gainDb: dB(gain), limiter: lim };
+}
+
+/** Mix the project's audio for timeline frames [fromFrame, toFrame), including the master stage. */
+export async function mixAudio(p: RProject, fromFrame = 0, toFrame = p.frameCount): Promise<MixResult> {
+  return master(p, await mixRaw(p, fromFrame, toFrame));
 }
 
 export function wavFromFloat(samples: Float32Array, channels = 2, rate = SAMPLE_RATE): Buffer {
@@ -185,10 +297,10 @@ export function wavFromFloat(samples: Float32Array, channels = 2, rate = SAMPLE_
   return b;
 }
 
-/** Audio-relevant fingerprint of a project (for caching the preview mix). */
-export function audioKey(p: RProject, fromFrame = 0, toFrame = p.frameCount): string {
-  const parts = contributions(p).map((c) => [c.asset.id, c.asset.version, c.seek, c.speed, c.volume, c.trackVolume, c.fadeIn, c.fadeOut, c.clip.startFrame, c.clip.endFrame]);
-  return sha1(JSON.stringify([p.fps, fromFrame, toFrame, parts]));
+/** Audio-relevant fingerprint of a project (for caching mixes and analyses). */
+export function audioKey(p: RProject, fromFrame = 0, toFrame = p.frameCount, what = 'mix'): string {
+  const parts = contributions(p).map((c) => [c.asset.id, c.asset.version, c.seek, c.speed, c.volume, c.trackVolume, c.fadeIn, c.fadeOut, c.clip.startFrame, c.clip.endFrame, c.trackId]);
+  return sha1(JSON.stringify(['m4', what, p.fps, p.frameCount, fromFrame, toFrame, what === 'raw' ? null : p.master, parts]));
 }
 
 /** Write the mix to a cached WAV file and return its path (or null when the project is silent). */
@@ -203,4 +315,181 @@ export async function mixToWavFile(p: RProject, fromFrame = 0, toFrame = p.frame
   fs.writeFileSync(tmp, wavFromFloat(mix.samples));
   fs.renameSync(tmp, file);
   return { file, mix };
+}
+
+// ------------------------------------------------------------------ analysis (ave audio, warnings)
+export interface LevelSeries {
+  /** seconds per value */
+  step: number;
+  /** project time of the first value's window start */
+  start: number;
+  /** loudness (LUFS) per window; null = silence */
+  mix: Array<number | null>;
+  tracks: Record<string, Array<number | null>>;
+}
+
+export interface AudioReport {
+  from: number;
+  to: number;
+  sources: number;
+  master: { loudnessTarget: number | null; ceilingDb: number; ceilingKind: 'dBTP' | 'dBFS'; limiter: boolean; gainDb: number; limiterMaxReductionDb: number; limiterAt: number | null; limitedSeconds: number };
+  /** the summed clips before the master stage */
+  input: { integrated: number | null; samplePeakDb: number | null; samplePeakAt: number | null; oversBeforeLimiter: number };
+  /** what is rendered */
+  output: { integrated: number | null; loudnessRange: number; momentaryMax: number | null; shortTermMax: number | null; samplePeakDb: number | null; truePeakDb: number | null; truePeakAt: number | null };
+  tracks: Array<{ id: string; integrated: number | null; samplePeakDb: number | null }>;
+  clips: Array<{ id: string; track: string; start: number; end: number; integrated: number | null; samplePeakDb: number | null }>;
+  levels: LevelSeries;
+  warnings: string[];
+}
+
+const num = (v: number, d = 1): number | null => (Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : null);
+
+function chooseStep(seconds: number, maxCols: number): number {
+  for (const s of [0.1, 0.25, 0.5, 1, 2, 5, 10, 30]) if (seconds / s <= maxCols) return s;
+  return 60;
+}
+
+export interface Analysis {
+  report: AudioReport;
+  /** the processed (rendered) mix */
+  samples: Float32Array;
+  /** per-track pre-master sums */
+  tracks: Map<string, Float32Array>;
+}
+
+/** Full analysis of [fromFrame, toFrame) (default the whole project); null when there is no audio. */
+export async function analyzeAudio(p: RProject, fromFrame = 0, toFrame = p.frameCount, levelColumns = 100): Promise<Analysis | null> {
+  const raw = await mixRaw(p, fromFrame, toFrame, true);
+  if (!raw.sources) return null;
+  const t0 = fromFrame / p.fps;
+  const prePeak = samplePeak(raw.samples);
+  const preInt = integratedFromPrefix(kPowerPrefix(raw.samples));
+  const trackBufs = raw.tracks!;
+  const trackStats = [...trackBufs].map(([id, buf]) => ({ id, pre: kPowerPrefix(buf), peak: samplePeak(buf).db }));
+  const mixed = await master(p, { ...raw, samples: raw.samples });
+  const s = mixed.samples;
+  const outPre = kPowerPrefix(s);
+  const tp = truePeak(s);
+  const sp = samplePeak(s);
+  const seconds = (toFrame - fromFrame) / p.fps;
+  const step = chooseStep(seconds, levelColumns);
+  const count = Math.max(1, Math.ceil(seconds / step - 1e-9));
+  const series = (pre: Float64Array) => loudnessSeries(pre, step, 0, count).map((v) => num(v));
+  const m = p.master;
+  const report: AudioReport = {
+    from: t0,
+    to: toFrame / p.fps,
+    sources: raw.sources,
+    master: {
+      loudnessTarget: m.loudness ?? null,
+      ceilingDb: m.ceilingDb,
+      ceilingKind: m.truePeakMode ? 'dBTP' : 'dBFS',
+      limiter: m.limiter,
+      gainDb: num(mixed.gainDb, 2) ?? 0,
+      limiterMaxReductionDb: num(mixed.limiter?.maxReductionDb ?? 0, 2) ?? 0,
+      limiterAt: mixed.limiter && mixed.limiter.maxReductionDb > 0 ? num(t0 + mixed.limiter.at / SAMPLE_RATE, 3) : null,
+      limitedSeconds: num((mixed.limiter?.limitedFrames ?? 0) / SAMPLE_RATE, 3) ?? 0,
+    },
+    input: { integrated: num(preInt), samplePeakDb: num(prePeak.db, 2), samplePeakAt: prePeak.peak > 0 ? num(t0 + prePeak.at / SAMPLE_RATE, 3) : null, oversBeforeLimiter: mixed.clippedSamples },
+    output: {
+      integrated: num(integratedFromPrefix(outPre)),
+      loudnessRange: num(loudnessRangeFromPrefix(outPre)) ?? 0,
+      momentaryMax: num(maxWindowLoudness(outPre, 0.4)),
+      shortTermMax: num(maxWindowLoudness(outPre, 3)),
+      samplePeakDb: num(sp.db, 2),
+      truePeakDb: num(tp.db, 2),
+      truePeakAt: tp.peak > 0 ? num(t0 + tp.at / SAMPLE_RATE, 3) : null,
+    },
+    tracks: trackStats.map((t) => ({ id: t.id, integrated: num(integratedFromPrefix(t.pre)), samplePeakDb: num(t.peak, 2) })),
+    clips: raw.clips!.map(({ c, integrated, peakDb }) => ({ id: c.clip.id, track: c.trackId, start: c.clip.start, end: c.clip.end, integrated: num(integrated), samplePeakDb: num(peakDb, 2) })),
+    levels: { step, start: t0, mix: series(outPre), tracks: Object.fromEntries(trackStats.map((t) => [t.id, series(t.pre)])) },
+    warnings: [],
+  };
+  report.warnings = audioWarnings(report);
+  return { report, samples: s, tracks: trackBufs };
+}
+
+const fmtDb = (v: number | null, unit: string) => (v === null ? `-inf ${unit}` : `${v > 0 ? '+' : ''}${v.toFixed(1)} ${unit}`);
+
+/** Problems worth a warning in validate / render / audio. */
+export function audioWarnings(r: AudioReport): string[] {
+  const w: string[] = [];
+  const target = r.master.loudnessTarget;
+  const L = r.output.integrated;
+  // with a loudness target, peaks above 0 dBFS after the gain are the limiter's job (reported below if it works hard)
+  if (r.input.oversBeforeLimiter > 0 && target === null) {
+    const where = r.input.samplePeakAt !== null ? ` at ${r.input.samplePeakAt.toFixed(2)}s` : '';
+    if (r.master.limiter)
+      w.push(
+        `the mix goes above 0 dBFS (peak ${fmtDb(r.input.samplePeakDb, 'dBFS')}${where}, ${r.input.oversBeforeLimiter} samples); the limiter reduces it by up to ${r.master.limiterMaxReductionDb.toFixed(1)} dB — lower clip/track volumes, or set "audio": {"loudness": -14} to have the level managed`,
+      );
+    else w.push(`the mix clips: ${r.input.oversBeforeLimiter} samples above 0 dBFS are hard-clipped (peak ${fmtDb(r.input.samplePeakDb, 'dBFS')}${where}); remove "limiter": false or lower volumes`);
+  }
+  if (target === null && L !== null && L < -20)
+    w.push(
+      `the mix is quiet: ${L.toFixed(1)} LUFS integrated, true peak ${fmtDb(r.output.truePeakDb, 'dBTP')} (online video plays at about -14 LUFS); add "audio": {"loudness": -14} to normalize it`,
+    );
+  if (target === null && L !== null && L > -9) w.push(`the mix is very loud: ${L.toFixed(1)} LUFS integrated; add "audio": {"loudness": -14} to normalize it`);
+  if (target !== null && L !== null && Math.abs(L - target) > 1)
+    w.push(
+      `loudness ${L.toFixed(1)} LUFS misses the target ${target} LUFS: the limiter (ceiling ${r.master.ceilingDb} ${r.master.ceilingKind}) had to reduce peaks by up to ${r.master.limiterMaxReductionDb.toFixed(1)} dB; the mix is very peaky — lower the loudest short sounds`,
+    );
+  else if (target !== null && r.master.limiterMaxReductionDb > 8)
+    w.push(`to reach ${target} LUFS the limiter reduces peaks by up to ${r.master.limiterMaxReductionDb.toFixed(1)} dB (at ${r.master.limiterAt}s); transients may sound squashed — lower the loudest short sounds`);
+  if (r.output.truePeakDb !== null && r.output.truePeakDb > 0)
+    w.push(`true peak ${fmtDb(r.output.truePeakDb, 'dBTP')}: lossy encoding (AAC) may clip between samples; set "audio": {"truePeak": -1}`);
+  return w;
+}
+
+/** Min/max/RMS per pixel column of [0, samples) for waveform drawing. */
+export function waveColumns(samples: Float32Array, width: number): { min: number[]; max: number[]; rms: number[] } {
+  const n = samples.length >> 1;
+  const min: number[] = [];
+  const max: number[] = [];
+  const rms: number[] = [];
+  for (let x = 0; x < width; x++) {
+    const a = Math.floor((x * n) / width);
+    const b = Math.max(a + 1, Math.floor(((x + 1) * n) / width));
+    let lo = 0;
+    let hi = 0;
+    let sq = 0;
+    for (let i = a; i < b && i < n; i++) {
+      const l = samples[2 * i];
+      const r = samples[2 * i + 1];
+      if (l < lo) lo = l;
+      if (r < lo) lo = r;
+      if (l > hi) hi = l;
+      if (r > hi) hi = r;
+      sq += (l * l + r * r) / 2;
+    }
+    min.push(Math.round(lo * 1000) / 1000);
+    max.push(Math.round(hi * 1000) / 1000);
+    rms.push(Math.round(Math.sqrt(sq / Math.max(1, b - a)) * 1000) / 1000);
+  }
+  return { min, max, rms };
+}
+
+const reportMemo = new Map<string, Promise<AudioReport | null>>();
+
+/** Whole-project report, cached on disk (used by validate/render warnings). */
+export function cachedReport(p: RProject): Promise<AudioReport | null> {
+  if (!contributions(p).length) return Promise.resolve(null);
+  const key = audioKey(p, 0, p.frameCount, 'report');
+  let pr = reportMemo.get(key);
+  if (!pr) {
+    pr = (async () => {
+      const file = path.join(cacheSubdir('audio'), key + '.report.json');
+      try {
+        return JSON.parse(fs.readFileSync(file, 'utf8')) as AudioReport;
+      } catch {
+        /* analyze */
+      }
+      const a = await analyzeAudio(p);
+      if (a) fs.writeFileSync(file, JSON.stringify(a.report));
+      return a?.report ?? null;
+    })();
+    reportMemo.set(key, pr);
+  }
+  return pr;
 }

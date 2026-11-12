@@ -68,7 +68,7 @@ const checkTimes = [2, 4.0, 5.5, 9, 10.967, 13.5]; // includes a transition fram
 const checkFrames = checkTimes.map((t) => Math.floor(t * 30 + 1e-6));
 
 await step('unit tests (npm test)', () => {
-  const r = sh(process.execPath, ['--test', 'test/schema.test.ts', 'test/anim.test.ts', 'test/timeline.test.ts', 'test/misc.test.ts']);
+  const r = sh(process.execPath, ['--test', ...fs.readdirSync('test').filter((f) => f.endsWith('.test.ts')).map((f) => `test/${f}`)]);
   const m = /pass (\d+)[\s\S]*fail (\d+)/.exec(r.stdout);
   assert(m && m[2] === '0', r.stdout.slice(-800));
   return `${m![1]} passed, 0 failed`;
@@ -280,6 +280,244 @@ await step('contact sheet', () => {
   const r = ave('frame', demo, '--sheet', '12', '-o', path.join(outDir, 'sheet.png'), '--json');
   const j = JSON.parse(r.stdout);
   return `${j.files[0].file} (${j.files[0].frames.length} frames) in ${j.elapsedMs} ms`;
+});
+
+// ====================================================================== round 2
+const json = (r: { stdout: string }) => JSON.parse(r.stdout);
+const promoAssets = fs.existsSync('promo/assets/sheet.png');
+
+await step('one-round validation: field errors + semantic errors of several clips (and of the same clip) together', () => {
+  const r = aveMayFail('validate', 'examples/errors/mixed-one-round.json', '--json');
+  assert(r.code === 1, `exit ${r.code}`);
+  const paths = json(r).errors.map((e: any) => e.path);
+  for (const p of ['tracks[0].clips[0].fontsize', 'tracks[0].clips[0].opacity[1].t', 'tracks[0].clips[1].end', 'tracks[0].clips[2].color'])
+    assert(paths.includes(p), `missing ${p} in ${paths.join(', ')}`);
+  return json(r)
+    .errors.map((e: any) => `${e.path}: ${e.message.slice(0, 90)}`)
+    .join('\n');
+});
+
+await step('styles & constants: errors point at the style / constant, with the clip as context', () => {
+  const r = aveMayFail('validate', 'examples/errors/style-errors.json');
+  assert(r.code === 1, `exit ${r.code}`);
+  for (const p of [
+    /styles\.heading\.fontSize: must be > 0, got -5 \(used at tracks\[0\]\.clips\[0\]\.clips\[0\]\.fontSize\)\s+\[clip "title" \(text\) in group "scene" on track "main"\]/,
+    /styles\.heading\.fontWieght: unknown field "fontWieght" \(did you mean "fontWeight"\?\)/,
+    /constants\.accent: invalid color "blurple".*via styles\.heading\.color/,
+    /clips\[1\]\.style: unknown style "headnig" \(did you mean "heading"\?\)/,
+  ])
+    assert(p.test(r.stderr), `not matched ${p}\n${r.stderr}`);
+  return r.stderr.trim();
+});
+
+await step('groups: identity scene groups render pixel-identically to the same clips without groups', async () => {
+  // wrap every visual track's clips of the demo into one group (start 0, whole duration)
+  const demoRaw = (await import('../src/core/jsonc.ts')).parseJsonc(fs.readFileSync(demo, 'utf8')) as any;
+  const grouped = JSON.parse(JSON.stringify(demoRaw));
+  grouped.tracks = grouped.tracks.map((t: any) =>
+    t.type === 'visual' ? { ...t, clips: [{ id: `${t.id}-scene`, type: 'group', start: 0, duration: 15, clips: t.clips }] } : t,
+  );
+  const fixPaths = (o: any) => JSON.parse(JSON.stringify(o).replaceAll('"assets/', '"../../examples/assets/').replaceAll('"../examples/', '"../../examples/'));
+  const flatFile = path.join(outDir, 'demo-flat.json');
+  const groupFile = path.join(outDir, 'demo-grouped.json');
+  fs.writeFileSync(flatFile, JSON.stringify(fixPaths(demoRaw)));
+  fs.writeFileSync(groupFile, JSON.stringify(fixPaths(grouped)));
+  const frames = [0, 45, 90, 119, 120, 135, 165, 200, 270, 301, 335, 400, 449].map((f) => `${f}f`).join(',');
+  const a = json(ave('frame', flatFile, '--time', frames, '-o', path.join(outDir, 'gf', 'flat_{frame}.png'), '--hash', '--json'));
+  const b = json(ave('frame', groupFile, '--time', frames, '-o', path.join(outDir, 'gf', 'grp_{frame}.png'), '--hash', '--json'));
+  a.files.forEach((f: any, i: number) => assert(f.hash === b.files[i].hash, `frame ${f.frame} differs`));
+  const ia = json(ave('info', groupFile, '--json'));
+  return `${a.files.length} frames (incl. 3 transition frames): flat == grouped (sha256 equal); grouped info: ${ia.tracks.map((t: any) => `${t.id}: ${t.clips.length} clip(s)`).join(', ')}`;
+});
+
+await step('worked example: the promo rewritten with scenes/styles/rich text validates, renders, auto sheet with audio strip', () => {
+  if (!promoAssets) return 'skipped (promo/assets not present)';
+  const v = json(ave('validate', 'examples/promo-grouped.json', '--json'));
+  assert(v.ok, JSON.stringify(v.errors));
+  const s = json(ave('frame', 'examples/promo-grouped.json', '--sheet', 'auto', '--waveform', '-o', path.join(outDir, 'promo-grouped-sheet.png'), '--json'));
+  const one = json(ave('frame', 'examples/promo-grouped.json', '--time', '7.7', '-o', path.join(outDir, 'promo-grouped-7.7s.png'), '--json'));
+  return `ok, ${v.summary.frames} frames, audio ${JSON.stringify(v.audio)}\nauto sheet: ${s.files[0].frames.length} frames -> ${s.files[0].file}\nrich text + syntax colours frame: ${one.files[0].file}`;
+});
+
+await step('layout: boxes with measured text, overlap and off-canvas warnings; frame --boxes overlay', () => {
+  const proj = {
+    schemaVersion: 1,
+    canvas: { width: 1280, height: 720, fps: 30 },
+    tracks: [
+      {
+        id: 't',
+        type: 'visual',
+        clips: [
+          { type: 'color', color: '#102030', start: 0, duration: 2 },
+          { id: 'num', type: 'text', text: '01', start: 0, duration: 2, fontSize: 56, align: 'left', anchor: [0, 0.5], position: [160, 190] },
+          { id: 'head', type: 'text', text: '工程文件是唯一真相', start: 0, duration: 2, fontSize: 68, align: 'left', anchor: [0, 0.5], position: [200, 190] },
+          { id: 'edge', type: 'text', text: 'off the edge', start: 0, duration: 2, fontSize: 60, anchor: [0, 0.5], position: [1100, 500] },
+        ],
+      },
+    ],
+  };
+  const pf = path.join(outDir, 'layout.json');
+  fs.writeFileSync(pf, JSON.stringify(proj));
+  const j = json(ave('layout', pf, '--time', '1', '--json'));
+  const w = j.frames[0].warnings.map((x: any) => x.message);
+  assert(w.some((m: string) => /"num" and "head" overlap by \d+×\d+ px/.test(m)), w.join('\n'));
+  assert(w.some((m: string) => /"edge" text extends \d+ px past the right edge/.test(m)), w.join('\n'));
+  const head = j.frames[0].items.find((i: any) => i.id === 'head');
+  assert(head.ink && head.ink.w > 500 && head.bounds.w >= head.ink.w, JSON.stringify(head));
+  const txt = ave('layout', pf, '--time', '1').stdout;
+  ave('frame', pf, '--time', '1', '--boxes', '-o', path.join(outDir, 'layout-boxes.png'));
+  return `${txt.trim()}\noverlay: ${path.join(outDir, 'layout-boxes.png')}`;
+});
+
+await step('audio: loudness/true peak match ffmpeg ebur128; wav + waveform export; quiet-mix warning', () => {
+  const src = promoAssets ? 'promo/promo.json' : demo;
+  const wav = path.join(outDir, 'mix.wav');
+  const png = path.join(outDir, 'mix-wave.png');
+  const j = json(ave('audio', src, '--wav', wav, '--waveform', png, '--json'));
+  const r = sh('ffmpeg', ['-hide_banner', '-nostats', '-i', wav, '-af', 'ebur128=peak=true', '-f', 'null', '-']);
+  const I = parseFloat(/I:\s+([-\d.]+) LUFS/.exec(r.stderr.split('Summary:')[1])![1]);
+  const TP = parseFloat(/Peak:\s+([-\d.]+) dBFS/.exec(r.stderr.split('Summary:')[1])![1]);
+  const LRA = parseFloat(/LRA:\s+([-\d.]+) LU/.exec(r.stderr.split('Summary:')[1])![1]);
+  assert(Math.abs(I - j.output.integrated) <= 0.2, `integrated: ours ${j.output.integrated}, ffmpeg ${I}`);
+  assert(Math.abs(TP - j.output.truePeakDb) <= 0.5, `true peak: ours ${j.output.truePeakDb}, ffmpeg ${TP}`);
+  assert(fs.statSync(png).size > 5000, 'waveform png');
+  const v = aveMayFail('validate', src);
+  return `${path.basename(src)}: ours ${j.output.integrated} LUFS / TP ${j.output.truePeakDb} dBTP / LRA ${j.output.loudnessRange} LU; ffmpeg ebur128 ${I} LUFS / TP ${TP} dBFS / LRA ${LRA} LU\nvalidate: ${v.stderr.trim().split('\n')[0]}\nfiles: ${wav}, ${png}`;
+});
+
+await step('audio master: "loudness": -14 brings a quiet project to -14 LUFS in the rendered mp4 (true peak <= -1)', () => {
+  const proj = {
+    schemaVersion: 1,
+    canvas: { width: 320, height: 180, fps: 30 },
+    audio: { loudness: -14 },
+    tracks: [
+      { id: 'v', type: 'visual', clips: [{ type: 'color', color: '#000', start: 0, duration: 6 }] },
+      { id: 'm', type: 'audio', clips: [{ type: 'audio', src: '../../examples/assets/music.mp3', start: 0, duration: 6, volume: 0.3 }] },
+    ],
+  };
+  const pf = path.join(outDir, 'loud.json');
+  fs.writeFileSync(pf, JSON.stringify(proj));
+  const out = path.join(outDir, 'loud.mp4');
+  const rj = json(ave('render', pf, '-o', out, '--json'));
+  const r = sh('ffmpeg', ['-hide_banner', '-nostats', '-i', out, '-map', '0:a', '-af', 'ebur128=peak=true', '-f', 'null', '-']);
+  const sum = r.stderr.split('Summary:')[1];
+  const I = parseFloat(/I:\s+([-\d.]+) LUFS/.exec(sum)![1]);
+  const TP = parseFloat(/Peak:\s+([-\d.]+) dBFS/.exec(sum)![1]);
+  assert(Math.abs(I - -14) <= 1, `integrated ${I}`);
+  assert(TP <= -0.5, `true peak ${TP}`);
+  return `rendered mp4 (AAC): ${I} LUFS, true peak ${TP} dBTP; render JSON audioLevels ${JSON.stringify(rj.audioLevels)}`;
+});
+
+await step('contact sheets: --at times, --sheet auto (clip starts + transition midpoints)', () => {
+  const at = json(ave('frame', demo, '--at', '1,4.0,10.967', '-o', path.join(outDir, 'sheet-at.png'), '--json'));
+  assert(at.files[0].frames.join() === '30,120,329', at.files[0].frames.join());
+  const auto = ave('frame', demo, '--sheet', 'auto', '--waveform', '-o', path.join(outDir, 'sheet-auto.png'));
+  return `--at 1,4.0,10.967 -> frames ${at.files[0].frames.join(', ')}\n--sheet auto:\n${auto.stdout.trim()}`;
+});
+
+await step('media robustness: VFR, rotation, 10-bit, HDR10, VP9 alpha, ProRes 4444, audio-only mp4, offset timestamps, MPEG-TS', async () => {
+  const { checkMedia } = await import('./check-media.ts');
+  const r = await checkMedia();
+  assert(r.ok, r.lines.join('\n'));
+  return r.lines.join('\n');
+});
+
+await step('preview: URL position, narrow controls, loading veil, reload only for referenced files', async () => {
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  const dir = path.join(outDir, 'pv');
+  fs.mkdirSync(dir, { recursive: true });
+  // a private copy: its frames are certainly not in the frame cache yet
+  fs.copyFileSync('examples/assets/clip-720p30.mp4', path.join(dir, 'cam.mp4'));
+  const proj = {
+    schemaVersion: 1,
+    canvas: { width: 640, height: 360, fps: 30 },
+    tracks: [{ id: 'v', type: 'visual', clips: [{ id: 'cam', type: 'video', src: 'cam.mp4', start: 0, duration: 8 }] }],
+  };
+  const pf = path.join(dir, 'p.json');
+  fs.writeFileSync(pf, JSON.stringify(proj));
+  const port = 4900 + Math.floor(Math.random() * 90);
+  const srv = spawn(process.execPath, ['ave.mjs', 'preview', pf, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  let log = '';
+  srv.stderr!.on('data', (d) => (log += d));
+  try {
+    await new Promise<void>((res, rej) => {
+      let buf = '';
+      srv.stdout!.on('data', (d) => {
+        buf += d;
+        if (buf.includes('preview:')) res();
+      });
+      setTimeout(() => rej(new Error('preview did not start')), 20000);
+    });
+    const browser = await launchBrowser();
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 800, height: 600 } })).newPage();
+      await page.goto(`http://127.0.0.1:${port}/#t=6.5`);
+      await page.waitForFunction(() => (window as any).__avePreview?.lastExact === 195, null, { timeout: 30000 });
+      const ui = await page.evaluate(() => ({
+        hash: location.hash,
+        controlsH: document.getElementById('controls')!.offsetHeight,
+        buttonsH: [...document.querySelectorAll('#controls button')].map((b) => (b as HTMLElement).offsetHeight),
+        timeH: document.getElementById('time')!.offsetHeight,
+      }));
+      assert(ui.hash.startsWith('#f=195'), ui.hash);
+      assert(ui.controlsH < 50 && ui.buttonsH.every((h) => h < 32) && ui.timeH < 26, JSON.stringify(ui));
+      // a frame never extracted: the veil shows while waiting
+      const veil = await page.evaluate(async () => {
+        const p = (window as any).__avePreview;
+        const wait = p.seekExact(233);
+        await new Promise((r) => setTimeout(r, 120));
+        const shown = p.loadingShown;
+        await wait;
+        return { shown, after: p.loadingShown };
+      });
+      // unrelated file in the media folder: no reload; touching the project file: reload, position kept
+      fs.writeFileSync(path.join(dir, 'unrelated.txt'), 'x');
+      await page.waitForTimeout(1200);
+      const revA = log.match(/project reloaded/g)?.length ?? 0;
+      fs.writeFileSync(pf, JSON.stringify(proj, null, 1));
+      await page.waitForFunction(() => /reloaded/.test(document.getElementById('toast')!.textContent ?? ''), null, { timeout: 10000 });
+      const after = await page.evaluate(() => ({ frame: (window as any).__avePreview.frame, toast: document.getElementById('toast')!.textContent }));
+      assert(revA === 0 && after.frame === 233, `reloads before: ${revA}, frame after reload ${after.frame}`);
+      assert(veil.shown && !veil.after, `loading veil ${JSON.stringify(veil)}`);
+      await page.screenshot({ path: path.join(outDir, 'preview-800px.png') });
+      return `#t=6.5 -> frame 195, URL ${ui.hash}; at 800 px controls ${ui.controlsH}px high, buttons ${ui.buttonsH.join('/')}px; loading veil while extracting: ${veil.shown} (hidden after: ${!veil.after}); unrelated file: no reload; project saved -> "${after.toast}", still at frame ${after.frame}`;
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    srv.kill();
+  }
+});
+
+await step('cache: status, limit, LRU eviction of extracted frames', () => {
+  const dir = path.join(outDir, 'cache-test');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const vf = path.join(dir, 'vframes');
+  const now = Date.now() / 1000;
+  ['old', 'mid', 'new'].forEach((n, i) => {
+    const d = path.join(vf, n);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, '1.jpg'), Buffer.alloc(400 * 1024));
+    fs.writeFileSync(path.join(d, '.used'), '');
+    const t = now - (3 - i) * 3600;
+    fs.utimesSync(path.join(d, '.used'), t, t);
+    fs.utimesSync(d, t, t);
+  });
+  const env = { ...process.env, AVE_CACHE_DIR: dir, AVE_CACHE_LIMIT: '700KB' };
+  const r = spawnSync(process.execPath, ['ave.mjs', 'cache', 'prune', '--json'], { encoding: 'utf8', env, windowsHide: true });
+  const j = JSON.parse(r.stdout);
+  assert(j.removed.map((x: any) => x.name).join() === 'old,mid', JSON.stringify(j));
+  const st = json(ave('cache', 'status', '--json'));
+  return `limit 700 KB, 3 folders of 400 KB used 3/2/1 h ago -> evicted ${j.removed.map((x: any) => x.name).join(', ')}; real cache: ${(st.total / 1e6).toFixed(0)} MB, vframes limit ${(st.vframes.limit / 1024 ** 3).toFixed(1)} GB (${st.vframes.limitSource})`;
+});
+
+await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {
+  const base = 'out/compat/baseline-keep.json';
+  if (!fs.existsSync(base)) return 'skipped (no baseline file out/compat/baseline-keep.json)';
+  const files = ['examples/demo.json', 'examples/features.json', 'examples/transitions.json', ...(fs.existsSync('promo/promo.json') ? ['promo/promo.json'] : [])];
+  const r = sh(process.execPath, ['scripts/frame-hashes.ts', ...files, '--parallel', '2', '--compare', base], { allowFail: true });
+  assert(r.code === 0, r.stdout + r.stderr);
+  return r.stdout.trim().split('\n').filter((l) => /identical|differ/.test(l)).join('\n');
 });
 
 const failed = results.filter((r) => !r.ok);

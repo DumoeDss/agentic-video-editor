@@ -158,6 +158,11 @@ export class PageMedia implements MediaAccess {
     return p;
   }
 
+  /** Load only the still images needed for `frame` (used while playing: videos come from <video>). */
+  async prepareImages(frame: number): Promise<void> {
+    await Promise.all(frameNeeds(this.project, frame).filter((n) => n.kind === 'image').map((n) => this.loadImageAsset(n.asset)));
+  }
+
   /** Load everything needed to draw `frame` exactly. */
   async prepare(frame: number): Promise<void> {
     const jobs: Promise<void>[] = [];

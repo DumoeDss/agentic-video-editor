@@ -42,5 +42,20 @@ async function build(name: BundleName, key: string): Promise<string> {
   });
   const code = r.outputFiles[0].text;
   fs.writeFileSync(file, code);
+  pruneBundles(path.dirname(file));
   return code;
+}
+
+/** Keep only the newest bundles (one per source state is written whenever the tool's code changes). */
+function pruneBundles(dir: string): void {
+  try {
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
+    for (const { f } of files.slice(6)) fs.rmSync(path.join(dir, f), { force: true });
+  } catch {
+    /* best effort */
+  }
 }

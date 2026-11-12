@@ -136,16 +136,28 @@ paints into the box `(0,0)-(box.w, box.h)` with the transform and opacity alread
 Media it needs must be declared in `needs()` so the exact frames/images are loaded before drawing
 (see `video.ts`, `image.ts`). `shape.ts` is the smallest complete example.
 
+New clip types work inside groups, with styles/constants and in `ave layout` without extra code:
+timing (`start`/`end` incl. the group-relative forms) comes from `clipBase()`/`visualBase()` and is
+resolved centrally, and styles/constants are expanded before your schema sees the clip. Optional:
+`ink(clip, env)` returns the area actually painted (box coordinates) when it is much smaller than the box
+(text does this), so `ave layout` checks overlaps on what is visible. `group.ts` is a registered clip
+type too, but its children are handled by `src/core/validate.ts`, `resolve.ts` and the renderer.
+
 ## Where things live
 
 ```
 ave.mjs                     CLI entry (node ave.mjs …)
-src/core/                   isomorphic: schema, validation, resolve, timeline, keyframes, time, color
+src/core/                   isomorphic: expand (styles/constants), validate (per node), schema, resolve
+                            (groups, sequences), timeline, keyframes, loudness (BS.1770, limiter),
+                            layout checks, contact-sheet picks, time, color
 src/plugins/<registry>/     plugins (one file each) + index.ts registration lines
-src/render/                 canvas renderer (renderFrame), text layout, I420 conversion
+src/render/                 canvas renderer (renderFrame, groups), text layout (plain + rich), layout
+                            boxes + debug overlay, waveform drawing, I420 conversion
 src/web/                    browser entries: headless render page API, preview UI, media loading
-src/server/                 local HTTP server, ffprobe, frame extraction, audio mix, bundling, Chrome
+src/server/                 local HTTP server, ffprobe, frame extraction (HDR tone mapping, VP9 alpha,
+                            seek fallback), audio mix + master stage + analysis, cache, bundling, Chrome
 src/cli/                    commands
 test/                       node:test unit tests (npm test)
-scripts/                    test asset generator, acceptance checks
+scripts/                    asset generators (make-test-assets, make-edge-assets), acceptance checks,
+                            check-media (media robustness), frame-hashes (backward-compatibility proof)
 ```

@@ -6,9 +6,14 @@ Rendering is a pure function of (project file, frame number) — the same input 
 pixels, in the preview and in the export.
 
 ```
-edit project.json  ──►  ave validate  ──►  ave frame --sheet / --time  (look)  ──►  ave render --preview  ──►  ave render
-                         precise errors      PNGs in ~1 s (warm)                     draft mp4                  final mp4
+edit project.json  ──►  ave validate  ──►  ave frame --sheet auto / --time  (look)  ──►  ave layout / ave audio  ──►  ave render
+                         all errors in      PNGs in ~1 s (warm)                         boxes, overlaps,            final mp4
+                         one run            (+ --boxes, --waveform)                     LUFS, true peak
 ```
+
+Projects are written with **scenes** (groups whose children use relative times, placed back to back
+on a `sequence` track), **named styles and constants**, and **rich text runs**; see
+[docs/schema.md](docs/schema.md) and the worked example `examples/promo-grouped.json`.
 
 ## Install
 
@@ -36,6 +41,11 @@ node ave.mjs frame examples/demo.json --time 2.5 -o out/f.png                 # 
 node ave.mjs frame examples/demo.json --time 1,4.5,90f -o out/f.png           # several -> out/f_f00030.png …
 node ave.mjs frame examples/demo.json --sheet 16 -o out/sheet.png             # contact sheet with timestamps
 node ave.mjs frame examples/demo.json --every 0.5 --from 4 --to 8 -o out/s.png
+node ave.mjs frame examples/demo.json --sheet auto --waveform -o out/s.png    # clip starts + transition midpoints + audio strip
+node ave.mjs frame examples/demo.json --at 1,4,10.9 -o out/s.png              # chosen times on one sheet
+node ave.mjs frame examples/demo.json --time 5.5 --boxes -o out/b.png         # debug: every clip's box and id
+node ave.mjs layout examples/demo.json --time 5.5                             # boxes as numbers + overlap/off-canvas warnings
+node ave.mjs audio examples/demo.json --wav out/mix.wav --waveform out/w.png  # LUFS, true peak, per-track levels
 node ave.mjs render examples/demo.json -o out/demo.mp4                        # final 1080p mp4
 node ave.mjs render examples/demo.json -o out/draft.mp4 --preview             # half-size fast draft
 node ave.mjs render examples/demo.json -o out/part.mp4 --from 10 --to 12      # just a range
@@ -43,8 +53,11 @@ node ave.mjs preview examples/demo.json                  # http://127.0.0.1:4870
 node ave.mjs list                                        # registered transitions/effects/text animations/easings/clip types
 node ave.mjs init my/project.json                        # starter project
 node ave.mjs daemon stop                                 # stop the warm render daemon that `frame` keeps (10 idle min)
-npm test                                                 # unit tests (schema, keyframes, timeline, …)
-node scripts/acceptance.ts                               # end-to-end acceptance checks (~3 min), report in out/acceptance/
+node ave.mjs cache                                       # cache sizes; `cache clear`, `cache limit 5GB`
+npm test                                                 # unit tests (schema, groups, styles, loudness, layout, …)
+node scripts/acceptance.ts                               # end-to-end acceptance checks (~8 min), report in out/acceptance/
+node scripts/check-media.ts                              # VFR / rotation / HDR / alpha / offset-timestamp media checks
+node scripts/frame-hashes.ts a.json --out h.json         # SHA-256 of every frame (use --compare h.json after a change)
 ```
 
 Every command accepts `--json` for machine-readable output. Exit codes: `0` ok, `1` invalid
@@ -81,9 +94,14 @@ project/media, `2` usage error, `3` runtime failure (ffmpeg/Chrome).
   I420 (BT.709) in the page, upload raw frames to the local server, which feeds ffmpeg/x264 in order.
 - **Audio** (`src/server/audio.ts`): ffmpeg decodes (and time-stretches) every clip's audio to
   float PCM; the mix with volume keyframes and fades is computed in TypeScript with the same keyframe
-  code as the visuals, written as a 48 kHz WAV, muxed as AAC. The preview plays the same WAV.
+  code as the visuals, then the master stage (optional loudness normalization measured on the whole
+  program, look-ahead true-peak limiter; BS.1770 metering in `src/core/loudness.ts`), written as a
+  48 kHz WAV, muxed as AAC. The preview plays the same WAV.
 - **Preview** (`src/web/preview-entry.ts`): paused frames are exact; while playing, `<video>` elements
-  stand in for video clips and the audio clock drives the playhead.
+  stand in for video clips and the audio clock drives the playhead. The position lives in the URL.
+- **Project expansion and validation** (`src/core/expand.ts`, `validate.ts`): styles and constants are
+  expanded first (with a map back to where each value was written), then every node is validated on its
+  own and the valid ones go through the semantic checks, so one run reports everything.
 
 ## Files the tool writes
 
@@ -97,7 +115,8 @@ Nothing goes to the system temp folder or the user profile:
 | warm render daemon state + log | `.cache/daemon/` (the daemon is a background `node ave.mjs __daemon` process with one headless Chrome; it exits after 10 idle minutes; `node ave.mjs daemon stop`) |
 | npm cache (only when running npm in this folder) | `.cache/npm/` via `.npmrc` |
 
-Extracted frames take roughly 100–400 KB per 1080p frame of every video frame used.
+Extracted frames take roughly 100–400 KB per 1080p frame of every video frame used; the least recently
+used videos' frames are evicted above 5 GB (`ave cache limit`, `AVE_CACHE_LIMIT`).
 
 ## Performance (this machine: 24 threads, Chrome 157, ffmpeg 8.0)
 
@@ -126,10 +145,14 @@ few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the
   Intermediate font weights (e.g. 500) depend on which faces the font family really has.
 - **Pixel-identical output is per machine**: it relies on the same installed fonts and the same Chrome
   build. Different machines give visually equal, not bit-equal, frames.
-- **Media coverage**: tested with ffmpeg-generated H.264/AAC/MP3/WAV/PNG/JPG/SVG. VFR phone footage,
-  rotation metadata, HDR/10-bit (converted to 8-bit without tone mapping), alpha video (PNG frame cache)
-  and odd edit lists are implemented but not tested with real-world files. GIF/animated WebP are stills.
-- **Audio**: plain sum with hard clipping above 0 dBFS (no limiter/normalization); linear fades only;
-  no automatic ducking (use volume keyframes).
-- **Disk**: the frame cache keeps every extracted frame (≈100–400 KB per 1080p frame) until `.cache` is deleted.
+- **Media coverage**: verified (`scripts/check-media.ts`, frame-exact) with ffmpeg-made files in real-world
+  shapes: variable frame rate, rotation metadata, timestamps not starting at 0 (MP4 offset, MPEG-TS),
+  10-bit, HDR10 (tone-mapped to SDR with a fixed Hable curve — not a grading tool), VP9 alpha WebM,
+  ProRes 4444 alpha, audio-only MP4. Not verified with footage from actual phones/cameras; GIF and
+  animated WebP are stills.
+- **Audio**: linear fades only; no automatic ducking (use volume keyframes); the limiter is a single-band
+  peak limiter (heavy limiting of very peaky material is warned about, not hidden); group opacity/fades
+  do not affect the audio inside a group.
+- **Layout check**: boxes follow keyframes and whole-block text animations; per-character offsets and
+  transition motion are not included; ink boxes cover all glyphs even while a typewriter is mid-way.
 - **Platform**: developed and verified on Windows 11 only.

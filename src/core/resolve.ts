@@ -1,11 +1,13 @@
-// Turn a schema-valid project (plus probed media info) into an RProject, running all semantic checks
-// that need more than one field: timing, overlaps, transition adjacency, media kinds, keyframe order.
-// Pure: media probing happens beforehand (src/server/project-loader.ts) and is passed in.
+// Turn a validated project (plus probed media info) into an RProject, running all semantic checks
+// that need more than one field: timing (incl. groups and sequences), transition adjacency, media
+// kinds, keyframe order. Pure: media probing happens beforehand (src/server/project-loader.ts).
 import { reg } from './hub.ts';
-import { issue, type Issue } from './errors.ts';
+import { pathToString, type JsonPath, type Reporter } from './errors.ts';
 import { fmtSec } from './time.ts';
 import { isKeyframed } from './anim.ts';
-import type { AssetInfo, RAudioTrack, RClip, RFont, RProject, RTrack, RTransition, RVisualTrack, Vec2 } from './types.ts';
+import { REL_END_RE } from './schema-parts.ts';
+import { walkInputClips, type ClipMeta } from './validate.ts';
+import type { AssetInfo, RAudioTrack, RClip, RFont, RMaster, RProject, RTrack, RTransition, RVisualTrack, Vec2 } from './types.ts';
 
 export interface MediaRef {
   /** the src string as written in the project */
@@ -22,22 +24,20 @@ export interface MediaLookup {
   error?: string;
 }
 
-/** All media references in a (schema-valid) project input. */
+/** All media references in a validated project input (fonts, and clips at any group depth). */
 export function collectMediaRefs(input: any): MediaRef[] {
   const refs: MediaRef[] = [];
-  (input.fonts ?? []).forEach((f: any, i: number) => refs.push({ src: f.src, path: ['fonts', i, 'src'], kind: 'font' }));
-  (input.tracks ?? []).forEach((t: any, ti: number) =>
-    (t.clips ?? []).forEach((c: any, ci: number) => {
-      if (typeof c.src !== 'string') return;
-      const def = reg().clipTypes.get(c.type);
-      refs.push({ src: c.src, path: ['tracks', ti, 'clips', ci, 'src'], kind: def?.media ?? 'image' });
-    }),
-  );
+  (input.fonts ?? []).forEach((f: any, i: number) => f && refs.push({ src: f.src, path: ['fonts', i, 'src'], kind: 'font' }));
+  for (const { clip, path } of walkInputClips(input)) {
+    if (typeof clip.src !== 'string') continue;
+    const def = reg().clipTypes.get(clip.type);
+    refs.push({ src: clip.src, path: [...path, 'src'], kind: def?.media ?? 'image' });
+  }
   return refs;
 }
 
 /** Resolve "end"/"end-0.5" keyframe times and check ordering, in place. */
-function resolveKeyframes(value: any, duration: number, raw: unknown, path: PropertyKey[], issues: Issue[]): any {
+function resolveKeyframes(value: any, duration: number, path: PropertyKey[], rep: Reporter): any {
   if (isKeyframed(value)) {
     const keys = value.kf.map((k: any, i: number) => {
       let t = k.t;
@@ -49,35 +49,64 @@ function resolveKeyframes(value: any, duration: number, raw: unknown, path: Prop
     });
     for (let i = 1; i < keys.length; i++) {
       if (keys[i].t < keys[i - 1].t) {
-        issues.push(
-          issue('error', raw, [...path, i, 't'], `keyframes must be in ascending time order: t=${fmtSec(keys[i].t)} comes after t=${fmtSec(keys[i - 1].t)}`),
-        );
+        rep.error([...path, i, 't'], `keyframes must be in ascending time order: t=${fmtSec(keys[i].t)} comes after t=${fmtSec(keys[i - 1].t)}`);
       }
     }
     return { kf: keys.map(({ _i, ...k }: any) => k) };
   }
-  if (Array.isArray(value)) return value.map((v, i) => resolveKeyframes(v, duration, raw, [...path, i], issues));
+  if (Array.isArray(value)) return value.map((v, i) => resolveKeyframes(v, duration, [...path, i], rep));
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[k] = resolveKeyframes(v, duration, raw, [...path, k], issues);
+    for (const [k, v] of Object.entries(value)) out[k] = resolveKeyframes(v, duration, [...path, k], rep);
     return out;
   }
   return value;
 }
 
-export interface ResolveResult {
-  project?: RProject;
-  issues: Issue[];
+export interface ResolveOptions {
+  /** container paths (tracks / groups) that lost a child during validation */
+  partial?: Set<string>;
+  clipMeta?: Map<string, ClipMeta>;
+  /** validation dropped or degraded something: report issues, but produce no project */
+  incomplete?: boolean;
 }
 
-export function resolveProject(input: any, raw: unknown, file: string, media: Map<string, MediaLookup>): ResolveResult {
-  const issues: Issue[] = [];
-  const err = (path: PropertyKey[], msg: string) => issues.push(issue('error', raw, path, msg));
-  const warn = (path: PropertyKey[], msg: string) => issues.push(issue('warning', raw, path, msg));
+export interface ResolveResult {
+  project?: RProject;
+}
+
+/**
+ * Relative end of a clip: seconds from the container start, "end-x" of the enclosing group (also
+ * "until the group ends"), or a length after a start that is itself relative to the group end.
+ */
+type RelEnd = { sec: number } | { fromGroupEnd: number } | { afterStart: number } | null;
+
+interface Plan {
+  c: any;
+  path: Array<string | number>;
+  /** seconds relative to the container start; undefined = unknown (an error was reported) */
+  start?: number;
+  /** "start": "end-x": x seconds before the group ends */
+  startFromEnd?: number;
+  end: RelEnd;
+  asset?: AssetInfo;
+  /** groups */
+  children?: Plan[];
+  /** timing is unknown: run keyframe checks only */
+  skip: boolean;
+}
+
+export function resolveProject(input: any, rep: Reporter, file: string, media: Map<string, MediaLookup>, opts: ResolveOptions = {}): ResolveResult {
+  const partial = opts.partial ?? new Set<string>();
+  const meta = opts.clipMeta ?? new Map<string, ClipMeta>();
+  const err = (path: JsonPath, msg: string) => rep.error(path, msg);
+  const warn = (path: JsonPath, msg: string) => rep.warn(path, msg);
   const fps: number = input.canvas.fps;
   const W: number = input.canvas.width;
   const H: number = input.canvas.height;
   const assets: Record<string, AssetInfo> = {};
+  /** containers whose clip list is unreliable (dropped or untimed children): no adjacency errors there */
+  const unreliable = new Set<string>(partial);
 
   const lookup = (src: string, path: PropertyKey[], kind: MediaRef['kind']): AssetInfo | undefined => {
     const m = media.get(src);
@@ -106,6 +135,8 @@ export function resolveProject(input: any, raw: unknown, file: string, media: Ma
       err(path, `"${src}" is not a font file (.ttf, .otf, .woff, .woff2)`);
       return undefined;
     }
+    if (kind === 'video' && a.hdr)
+      warn(path, `"${src}" is HDR (${a.hdr === 'pq' ? 'PQ/HDR10' : 'HLG'}); its frames are tone-mapped to SDR BT.709, so colors differ from an HDR display`);
     assets[a.id] = a;
     return a;
   };
@@ -113,86 +144,222 @@ export function resolveProject(input: any, raw: unknown, file: string, media: Ma
   // ---------------------------------------------------------------- fonts
   const fonts: RFont[] = [];
   (input.fonts ?? []).forEach((f: any, i: number) => {
+    if (!f) return;
     const a = lookup(f.src, ['fonts', i, 'src'], 'font');
     if (a) fonts.push({ family: f.family, asset: a.id, weight: String(f.weight ?? 'normal'), style: f.style ?? 'normal' });
   });
 
-  // ---------------------------------------------------------------- tracks & clips
-  const trackIds = new Map<string, number>();
-  const clipIds = new Map<string, string>();
-  const tracks: RTrack[] = [];
-
-  input.tracks.forEach((t: any, ti: number) => {
-    const tpath = ['tracks', ti];
-    if (trackIds.has(t.id)) err([...tpath, 'id'], `duplicate track id "${t.id}" (also used by tracks[${trackIds.get(t.id)}])`);
-    trackIds.set(t.id, ti);
-    const clips: RClip[] = [];
-    t.clips.forEach((c: any, ci: number) => {
-      const path = [...tpath, 'clips', ci];
-      const pathStr = `tracks[${ti}].clips[${ci}]`;
-      const def = reg().clipTypes.get(c.type)!;
-      const id: string = c.id ?? `${t.id}[${ci}]`;
-      if (clipIds.has(id)) err([...path, 'id'], `duplicate clip id "${id}" (also used by ${clipIds.get(id)})`);
-      clipIds.set(id, pathStr);
-
+  // ---------------------------------------------------------------- timing plan (seconds, relative)
+  /**
+   * Plan the clips of one list: start (relative to the container) and end for each clip.
+   * `inGroup`: clips may omit start (0) / duration (until the group ends) and use "end-x".
+   */
+  function planList(items: any[], listPath: Array<string | number>, inGroup: boolean, sequence: boolean, untimed: boolean): Plan[] {
+    const plans: Plan[] = [];
+    let prevEnd: number | undefined = 0;
+    let prevOk = true;
+    const containerKey = pathToString(listPath.slice(0, -1));
+    items.forEach((c, i) => {
+      const path = [...listPath, i];
+      if (!c) {
+        prevOk = false;
+        return;
+      }
+      const m = meta.get(pathToString(path));
+      const def = reg().clipTypes.get(c.type);
+      const isGroup = c.type === 'group';
       let asset: AssetInfo | undefined;
       let mediaOk = true;
       if (typeof c.src === 'string') {
-        asset = lookup(c.src, [...path, 'src'], def.media ?? 'image');
+        asset = lookup(c.src, [...path, 'src'], def?.media ?? 'image');
         mediaOk = !!asset;
       }
+      const plan: Plan = { c, path, end: null, asset, skip: untimed || !!m?.noTiming };
+      plans.push(plan);
+      if (plan.skip) {
+        unreliable.add(containerKey);
+        if (isGroup) plan.children = planList(c.clips ?? [], [...path, 'clips'], true, !!c.sequence, true);
+        prevOk = false;
+        return;
+      }
 
-      // ---- timing
-      const start: number = c.start;
+      // ---- start
+      let start: number | undefined;
+      let startFromEnd: number | undefined;
+      if (typeof c.start === 'string') {
+        if (!inGroup || sequence) {
+          err([...path, 'start'], `"start": "${c.start}" (relative to the end of the enclosing group) is only allowed inside a group that is not a sequence`);
+          plan.skip = true;
+        } else {
+          const mm = REL_END_RE.exec(c.start);
+          startFromEnd = mm && mm[1] ? parseFloat(mm[1]) : 0;
+          if (typeof c.end === 'number') {
+            err([...path, 'end'], `with a relative "start" ("${c.start}") give "duration" (or a relative "end"), not end in seconds`);
+            plan.skip = true;
+          }
+        }
+      } else if (c.start !== undefined) start = c.start;
+      else if (sequence) {
+        if (prevOk && prevEnd !== undefined) start = prevEnd;
+        else {
+          prevOk = false;
+          plan.skip = true;
+          unreliable.add(containerKey);
+        }
+      } else if (inGroup) start = 0;
+      else {
+        err(
+          [...path, 'start'],
+          `required field is missing (expected seconds >= 0); only clips inside a group, or on a track with "sequence": true, may leave out "start"`,
+        );
+        plan.skip = true;
+      }
+
+      // ---- end
       const speed: number = c.speed ?? 1;
       const inPt: number = c.in ?? 0;
-      let duration: number | undefined;
+      let end: RelEnd = null;
       if (c.duration !== undefined && c.end !== undefined) {
-        err([...path, 'end'], `give either "duration" or "end", not both (duration=${c.duration}, end=${c.end})`);
-        return;
-      }
-      if (c.duration !== undefined) duration = c.duration;
-      else if (c.end !== undefined) {
-        if (c.end <= start) {
+        err([...path, 'end'], `give either "duration" or "end", not both (duration=${c.duration}, end=${JSON.stringify(c.end)})`);
+        plan.skip = true;
+      } else if (c.duration !== undefined) {
+        if (start !== undefined) end = { sec: start + c.duration };
+        else if (startFromEnd !== undefined) end = { afterStart: c.duration };
+      } else if (startFromEnd !== undefined && typeof c.end === 'number') {
+        // reported above
+      } else if (typeof c.end === 'number') {
+        if (start !== undefined && c.end <= start) {
           err([...path, 'end'], `end (${c.end}) must be greater than start (${start})`);
-          return;
+          plan.skip = true;
+        } else end = { sec: c.end };
+      } else if (typeof c.end === 'string') {
+        if (!inGroup) {
+          err([...path, 'end'], `"end": "${c.end}" is relative to the end of the enclosing group; this clip is not inside a group — give seconds`);
+          plan.skip = true;
+        } else {
+          const mm = REL_END_RE.exec(c.end);
+          end = { fromGroupEnd: mm && mm[1] ? parseFloat(mm[1]) : 0 };
         }
-        duration = c.end - start;
-      } else if (def.media === 'video' || def.media === 'audio') {
-        if (!mediaOk) return;
-        const srcDur = asset!.duration ?? 0;
-        if (inPt >= srcDur) {
-          err([...path, 'in'], `in-point ${inPt}s is at/after the end of the media (${fmtSec(srcDur)}s)`);
-          return;
+      } else if (def?.media === 'video' || def?.media === 'audio') {
+        if (!mediaOk) plan.skip = true;
+        else {
+          const srcDur = asset!.duration ?? 0;
+          if (inPt >= srcDur) {
+            err([...path, 'in'], `in-point ${inPt}s is at/after the end of the media (${fmtSec(srcDur)}s)`);
+            plan.skip = true;
+          } else if (start !== undefined) end = { sec: start + (srcDur - inPt) / speed };
+          else if (startFromEnd !== undefined) end = { afterStart: (srcDur - inPt) / speed };
         }
-        duration = (srcDur - inPt) / speed;
-      } else {
+      } else if (isGroup) {
+        // derived from the children below
+      } else if (inGroup) end = { fromGroupEnd: 0 };
+      else {
         err(path, `"duration" (or "end") is required for ${c.type} clips`);
-        return;
+        plan.skip = true;
       }
-      if (duration === undefined) return;
-      const startFrame = Math.round(start * fps);
-      const endFrame = Math.round((start + duration) * fps);
+
+      // ---- groups: plan the children; a group without duration lasts until its last explicit child end
+      if (isGroup) {
+        plan.children = planList(c.clips ?? [], [...path, 'clips'], true, !!c.sequence, plan.skip);
+        if (!plan.skip && !end && c.duration === undefined && c.end === undefined && start !== undefined) {
+          const ends = plan.children.filter((p) => !p.skip && p.end && 'sec' in p.end).map((p) => (p.end as { sec: number }).sec);
+          if (ends.length) end = { sec: start + Math.max(...ends) };
+          else if (!unreliable.has(pathToString(path))) {
+            err(
+              path,
+              `a group needs "duration" (or "end") when none of its clips has an explicit end (clips without a duration last until the group ends)`,
+            );
+            plan.skip = true;
+          } else plan.skip = true;
+        }
+      }
+      plan.start = start;
+      plan.startFromEnd = startFromEnd;
+      plan.end = end;
+      if (plan.skip) unreliable.add(containerKey);
+      if (sequence) {
+        if (plan.skip || !end) {
+          prevOk = false;
+        } else if ('sec' in end) {
+          prevEnd = end.sec;
+          prevOk = true;
+        } else {
+          // "until the group ends" inside a sequence: only meaningful for the last clip
+          prevOk = false;
+          if (items.slice(i + 1).some(Boolean)) err([...path, c.end !== undefined ? 'end' : 'duration'], `in a sequence every clip except the last needs a duration (the next clip starts where this one ends)`);
+        }
+      }
+    });
+    return plans;
+  }
+
+  // ---------------------------------------------------------------- materialize (frames, props, size)
+  const clipIds = new Map<string, string>();
+
+  function keyframesOnly(plan: Plan) {
+    const { clips: _c, ...rest } = plan.c;
+    resolveKeyframes(rest, NaN, plan.path, rep);
+    for (const ch of plan.children ?? []) keyframesOnly(ch);
+  }
+
+  /**
+   * Turn plans into RClips. `baseFrame` = absolute frame of the container start; `groupFrames` =
+   * container length in frames (groups) for "end"-relative times.
+   */
+  function materialize(plans: Plan[], trackIndex: number, trackId: string, parent: string | undefined, baseFrame: number, groupFrames: number | undefined): RClip[] {
+    const out: RClip[] = [];
+    for (const plan of plans) {
+      const { c, path } = plan;
+      const pathStr = pathToString(path);
+      const id: string = c.id ?? (parent ? `${parent}[${path[path.length - 1]}]` : `${trackId}[${path[path.length - 1]}]`);
+      if (clipIds.has(id)) err([...path, 'id'], `duplicate clip id "${id}" (also used by ${clipIds.get(id)})`);
+      clipIds.set(id, pathStr);
+      if (plan.skip || (plan.start === undefined && plan.startFromEnd === undefined) || !plan.end) {
+        keyframesOnly(plan);
+        continue;
+      }
+      const def = reg().clipTypes.get(c.type)!;
+      const gEndFrame = baseFrame + (groupFrames ?? 0);
+      const startFrame = plan.startFromEnd !== undefined ? gEndFrame - Math.round(plan.startFromEnd * fps) : baseFrame + Math.round(plan.start! * fps);
+      let endFrame: number;
+      if ('sec' in plan.end) endFrame = baseFrame + Math.round(plan.end.sec * fps);
+      else if ('afterStart' in plan.end) endFrame = startFrame + Math.round(plan.end.afterStart * fps);
+      else endFrame = gEndFrame - Math.round(plan.end.fromGroupEnd * fps);
+      const endField = c.end !== undefined ? 'end' : 'duration';
       if (endFrame <= startFrame) {
-        err([...path, c.end !== undefined ? 'end' : 'duration'], `clip is shorter than one frame at ${fps} fps (duration ${fmtSec(duration)}s)`);
-        return;
+        const dur = 'sec' in plan.end && plan.start !== undefined ? plan.end.sec - plan.start : (endFrame - startFrame) / fps;
+        err([...path, endField], `clip is shorter than one frame at ${fps} fps (duration ${fmtSec(dur)}s)`);
+        unreliable.add(pathToString(path.slice(0, -2)));
+        keyframesOnly(plan);
+        continue;
+      }
+      if (groupFrames !== undefined) {
+        const gEnd = baseFrame + groupFrames;
+        if (startFrame >= gEnd) warn([...path, 'start'], `starts at ${fmtSec((startFrame - baseFrame) / fps)}s, at/after the end of its group (${fmtSec(groupFrames / fps)}s); it is never shown`);
+        else if (endFrame > gEnd && def.track === 'visual')
+          // (audio clips in a group are not cut: a whoosh may run across the scene change)
+          warn([...path, endField], `ends ${fmtSec((endFrame - gEnd) / fps)}s after its group ends; it is cut at the group end (use "end": "end" to end with the group)`);
       }
       const durSnapped = (endFrame - startFrame) / fps;
+      const asset = plan.asset;
+      const speed: number = c.speed ?? 1;
+      const inPt: number = c.in ?? 0;
       if (asset && (def.media === 'video' || def.media === 'audio') && asset.duration !== undefined) {
         if (inPt >= asset.duration) err([...path, 'in'], `in-point ${inPt}s is at/after the end of the media (${fmtSec(asset.duration)}s)`);
         const need = inPt + durSnapped * speed;
         if (need > asset.duration + 1 / fps + 1e-6) {
           warn(
-            [...path, c.end !== undefined ? 'end' : 'duration'],
+            [...path, endField],
             `media is only ${fmtSec(asset.duration)}s long but the clip needs up to ${fmtSec(need)}s (in + duration × speed); ${def.media === 'video' ? 'the last frame is held' : 'the rest is silent'} for ${fmtSec((need - asset.duration) / speed)}s`,
           );
         }
       }
 
       // ---- props
-      let props: Record<string, any> = { ...c };
+      const { clips: _children, ...own } = c;
+      let props: Record<string, any> = { ...own };
       if (def.normalize) props = def.normalize(props);
-      props = resolveKeyframes(props, durSnapped, raw, path, issues);
+      props = resolveKeyframes(props, durSnapped, path, rep);
       if ((props.fadeIn ?? 0) + (props.fadeOut ?? 0) > durSnapped + 1e-9) {
         warn([...path, 'fadeOut'], `fadeIn + fadeOut (${fmtSec((props.fadeIn ?? 0) + (props.fadeOut ?? 0))}s) is longer than the clip (${fmtSec(durSnapped)}s)`);
       }
@@ -204,7 +371,7 @@ export function resolveProject(input: any, raw: unknown, file: string, media: Ma
           const [sw, sh] = c.size as [number | 'auto', number | 'auto'];
           if (sw === 'auto' || sh === 'auto') {
             if (!asset?.width || !asset.height) {
-              if (mediaOk) err([...path, 'size'], `"auto" size needs a video/image source with known dimensions`);
+              if (!(typeof c.src === 'string' && !asset)) err([...path, 'size'], `"auto" size needs a video/image source with known dimensions`);
               size = [W, H];
             } else if (sw === 'auto' && sh === 'auto') size = [asset.width, asset.height];
             else if (sw === 'auto') size = [((sh as number) * asset.width) / asset.height, sh as number];
@@ -217,12 +384,14 @@ export function resolveProject(input: any, raw: unknown, file: string, media: Ma
         }
       }
 
-      clips.push({
+      const clip: RClip = {
         id,
         type: c.type,
         label: c.label,
         path: pathStr,
-        trackIndex: ti,
+        jsonPath: path,
+        trackIndex,
+        parent,
         index: -1,
         startFrame,
         endFrame,
@@ -232,74 +401,87 @@ export function resolveProject(input: any, raw: unknown, file: string, media: Ma
         props,
         asset: asset?.id,
         size,
-      });
-    });
+      };
+      if (c.type === 'group') clip.children = materialize(plan.children ?? [], trackIndex, trackId, id, startFrame, endFrame - startFrame);
+      out.push(clip);
+    }
+    out.forEach((c, i) => (c.index = i));
+    return out;
+  }
 
-    // ---- transitions (clips keep their array order: later clips in the array draw on top)
-    clips.forEach((c, i) => (c.index = i));
-    const sorted = clips;
-    const pathOf = (c: RClip) => c.path.replace(/^tracks\[(\d+)\]\.clips\[(\d+)\]$/, '$1 $2').split(' ').map(Number);
-    const cpath = (c: RClip, ...more: PropertyKey[]) => {
-      const [a, b] = pathOf(c);
-      return ['tracks', a, 'clips', b, ...more];
-    };
+  // ---------------------------------------------------------------- transitions (per list)
+  function linkTransitions(list: RClip[], containerKey: string) {
     const span = (c: RClip) => `${fmtSec(c.start)}–${fmtSec(c.end)}s`;
-
-    if (t.type === 'visual') {
-      for (const b of sorted) {
-        const tr = b.props.transitionIn;
-        if (!tr) continue;
-        const a = sorted.find((x) => x !== b && x.endFrame === b.startFrame);
-        if (!a) {
-          const prev = sorted.filter((x) => x.endFrame <= b.startFrame && x !== b).sort((x, y) => y.endFrame - x.endFrame)[0];
-          err(
-            cpath(b, 'transitionIn'),
-            `a transition needs a clip on the same track ending exactly where this clip starts (${fmtSec(b.start)}s, frame ${b.startFrame}); ` +
-              (prev ? `the closest earlier clip "${prev.id}" ends at ${fmtSec(prev.end)}s (frame ${prev.endFrame})` : 'there is no earlier clip on this track') +
-              `. For a fade from nothing use "fadeIn" instead`,
-          );
-          continue;
-        }
-        if (a.transitionOut) {
-          err(cpath(b, 'transitionIn'), `clip "${a.id}" already transitions into "${sorted[a.transitionOut.to].id}"; only one clip can transition out of it`);
-          continue;
-        }
-        const tdef = reg().transitions.get(tr.type)!;
-        const dF = Math.max(1, Math.round(tr.duration * fps));
-        const align = tr.align ?? 'center';
-        const offset = align === 'start' ? 0 : align === 'end' ? dF : Math.floor(dF / 2);
-        const startF = b.startFrame - offset;
-        const endF = startF + dF;
-        if (startF < a.startFrame || endF > b.endFrame) {
-          err(
-            cpath(b, 'transitionIn', 'duration'),
-            `transition of ${fmtSec(dF / fps)}s (align "${align}") spans frames ${startF}–${endF} but must fit inside "${a.id}" (${span(a)}) and this clip (${span(b)}); shorten it`,
-          );
-          continue;
-        }
-        if (a.transitionIn && startF < a.transitionIn.endFrame) {
-          err(cpath(b, 'transitionIn', 'duration'), `transition overlaps the transition into "${a.id}" (which ends at ${fmtSec(a.transitionIn.endFrame / fps)}s); shorten one of them`);
-          continue;
-        }
-        const { type, duration: _d, ease, align: _a, ...params } = tr;
-        const rt: RTransition = {
-          type,
-          params,
-          ease: ease ?? tdef.defaultEase,
-          startFrame: startF,
-          endFrame: endF,
-          durationFrames: dF,
-          from: a.index,
-          to: b.index,
-          path: `${b.path}.transitionIn`,
-        };
-        b.transitionIn = rt;
-        a.transitionOut = rt;
+    for (const b of list) {
+      if (b.children) linkTransitions(b.children, b.path);
+      const tr = b.props.transitionIn;
+      if (!tr) continue;
+      const a = list.find((x) => x !== b && x.endFrame === b.startFrame && reg().clipTypes.get(x.type)?.track === 'visual');
+      if (!a) {
+        if (unreliable.has(containerKey)) continue; // the missing neighbour may be a clip that failed validation
+        const prev = list.filter((x) => x.endFrame <= b.startFrame && x !== b).sort((x, y) => y.endFrame - x.endFrame)[0];
+        err(
+          [...b.jsonPath, 'transitionIn'],
+          `a transition needs a clip in the same ${b.parent ? 'group' : 'track'} ending exactly where this clip starts (${fmtSec(b.start)}s, frame ${b.startFrame}); ` +
+            (prev ? `the closest earlier clip "${prev.id}" ends at ${fmtSec(prev.end)}s (frame ${prev.endFrame})` : `there is no earlier clip in this ${b.parent ? 'group' : 'track'}`) +
+            `. For a fade from nothing use "fadeIn" instead`,
+        );
+        continue;
       }
-      const vt: RVisualTrack = { id: t.id, type: 'visual', index: ti, hidden: !!t.hidden, clips: sorted };
+      if (a.transitionOut) {
+        err([...b.jsonPath, 'transitionIn'], `clip "${a.id}" already transitions into "${list[a.transitionOut.to].id}"; only one clip can transition out of it`);
+        continue;
+      }
+      const tdef = reg().transitions.get(tr.type)!;
+      const dF = Math.max(1, Math.round(tr.duration * fps));
+      const align = tr.align ?? 'center';
+      const offset = align === 'start' ? 0 : align === 'end' ? dF : Math.floor(dF / 2);
+      const startF = b.startFrame - offset;
+      const endF = startF + dF;
+      if (startF < a.startFrame || endF > b.endFrame) {
+        err(
+          [...b.jsonPath, 'transitionIn', 'duration'],
+          `transition of ${fmtSec(dF / fps)}s (align "${align}") spans frames ${startF}–${endF} but must fit inside "${a.id}" (${span(a)}) and this clip (${span(b)}); shorten it`,
+        );
+        continue;
+      }
+      if (a.transitionIn && startF < a.transitionIn.endFrame) {
+        err([...b.jsonPath, 'transitionIn', 'duration'], `transition overlaps the transition into "${a.id}" (which ends at ${fmtSec(a.transitionIn.endFrame / fps)}s); shorten one of them`);
+        continue;
+      }
+      const { type, duration: _d, ease, align: _a, ...params } = tr;
+      const rt: RTransition = {
+        type,
+        params,
+        ease: ease ?? tdef.defaultEase,
+        startFrame: startF,
+        endFrame: endF,
+        durationFrames: dF,
+        from: a.index,
+        to: b.index,
+        path: `${b.path}.transitionIn`,
+      };
+      b.transitionIn = rt;
+      a.transitionOut = rt;
+    }
+  }
+
+  // ---------------------------------------------------------------- tracks
+  const trackIds = new Map<string, number>();
+  const tracks: RTrack[] = [];
+  input.tracks.forEach((t: any, ti: number) => {
+    if (!t) return;
+    const tpath = ['tracks', ti];
+    if (trackIds.has(t.id)) err([...tpath, 'id'], `duplicate track id "${t.id}" (also used by tracks[${trackIds.get(t.id)}])`);
+    trackIds.set(t.id, ti);
+    const plans = planList(t.clips, [...tpath, 'clips'], false, !!t.sequence, false);
+    const clips = materialize(plans, ti, t.id, undefined, 0, undefined);
+    if (t.type === 'visual') {
+      linkTransitions(clips, pathToString(tpath));
+      const vt: RVisualTrack = { id: t.id, type: 'visual', index: ti, hidden: !!t.hidden, clips };
       tracks.push(vt);
     } else {
-      const at: RAudioTrack = { id: t.id, type: 'audio', index: ti, muted: !!t.muted, volume: t.volume ?? 1, clips: sorted };
+      const at: RAudioTrack = { id: t.id, type: 'audio', index: ti, muted: !!t.muted, volume: t.volume ?? 1, clips };
       tracks.push(at);
     }
   });
@@ -315,24 +497,33 @@ export function resolveProject(input: any, raw: unknown, file: string, media: Ma
   let frameCount: number;
   if (input.duration !== undefined) frameCount = Math.max(1, Math.round(input.duration * fps));
   else frameCount = maxVisualEnd || maxAnyEnd;
+  const somethingMissing = unreliable.size > 0 || !!opts.incomplete;
   if (frameCount <= 0) {
-    err(['tracks'], 'project has no clips with a duration; add clips or set "duration"');
+    if (!somethingMissing) err(['tracks'], 'project has no clips with a duration; add clips or set "duration"');
     frameCount = 1;
   }
   const duration = frameCount / fps;
-  for (const t of tracks)
-    for (const c of t.clips) {
-      if (c.startFrame >= frameCount) {
-        const [a, b] = c.path.replace(/^tracks\[(\d+)\]\.clips\[(\d+)\]$/, '$1 $2').split(' ').map(Number);
-        warn(['tracks', a, 'clips', b, 'start'], `starts at ${fmtSec(c.start)}s, after the project ends (${fmtSec(duration)}s); it is never shown/heard`);
+  if (input.duration !== undefined || !somethingMissing) {
+    for (const t of tracks)
+      for (const c of t.clips) {
+        if (c.startFrame >= frameCount) warn([...c.jsonPath, 'start'], `starts at ${fmtSec(c.start)}s, after the project ends (${fmtSec(duration)}s); it is never shown/heard`);
       }
-    }
+  }
   // track volume keyframes are in project time
   for (const t of tracks) {
-    if (t.type === 'audio') t.volume = resolveKeyframes(t.volume, duration, raw, ['tracks', t.index, 'volume'], issues);
+    if (t.type === 'audio') t.volume = resolveKeyframes(t.volume, duration, ['tracks', t.index, 'volume'], rep);
   }
 
-  if (issues.some((i) => i.severity === 'error')) return { issues };
+  // ---------------------------------------------------------------- master audio
+  const a = input.audio ?? {};
+  const master: RMaster = {
+    loudness: a.loudness,
+    limiter: a.limiter !== false,
+    truePeakMode: a.truePeak !== undefined || a.loudness !== undefined,
+    ceilingDb: a.truePeak ?? (a.loudness !== undefined ? -1 : 0),
+  };
+
+  if (rep.errorCount > 0 || opts.incomplete) return {};
   const project: RProject = {
     schemaVersion: 1,
     name: input.name,
@@ -346,6 +537,18 @@ export function resolveProject(input: any, raw: unknown, file: string, media: Ma
     fonts,
     assets,
     tracks,
+    master,
   };
-  return { project, issues };
+  return { project };
+}
+
+/** Every clip of a resolved project, depth first (groups before their children). */
+export function* allClips(p: RProject): Generator<{ clip: RClip; track: RTrack; groups: RClip[] }> {
+  function* walk(list: RClip[], track: RTrack, groups: RClip[]): Generator<{ clip: RClip; track: RTrack; groups: RClip[] }> {
+    for (const c of list) {
+      yield { clip: c, track, groups };
+      if (c.children) yield* walk(c.children, track, [...groups, c]);
+    }
+  }
+  for (const t of p.tracks) yield* walk(t.clips, t, []);
 }

@@ -5,3 +5,4 @@ export { default as color } from './color.ts';
 export { default as shape } from './shape.ts';
 export { default as text } from './text.ts';
 export { default as audio } from './audio.ts';
+export { default as group } from './group.ts';

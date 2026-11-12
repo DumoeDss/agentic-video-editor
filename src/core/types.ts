@@ -35,6 +35,10 @@ export interface AssetInfo {
   /** container start_time (s) */
   formatStart?: number;
   codec?: string;
+  /** HDR transfer: frames are tone-mapped to SDR when extracted */
+  hdr?: 'pq' | 'hlg';
+  /** decoder to force so an alpha channel survives (VP8/VP9 alpha in WebM) */
+  alphaDecoder?: string;
 }
 
 export interface RFont {
@@ -62,10 +66,14 @@ export interface RClip {
   id: string;
   type: string;
   label?: string;
-  /** JSON path of this clip in the project file, e.g. "tracks[1].clips[0]" */
+  /** JSON path of this clip in the project file, e.g. "tracks[1].clips[0]" or "tracks[1].clips[2].clips[0]" */
   path: string;
+  /** the same path as an array */
+  jsonPath: Array<string | number>;
   trackIndex: number;
-  /** index in the (start-sorted) resolved track */
+  /** id of the enclosing group (undefined at track level) */
+  parent?: string;
+  /** index in its list (track.clips or the group's children) */
   index: number;
   startFrame: number;
   endFrame: number;
@@ -81,6 +89,18 @@ export interface RClip {
   transitionOut?: RTransition;
   /** box size in project pixels; for text it is measured at render time (null here) */
   size: Vec2 | null;
+  /** groups: resolved children (absolute frames), drawn in array order */
+  children?: RClip[];
+}
+
+/** Master audio processing (project field "audio"). */
+export interface RMaster {
+  /** target integrated loudness (LUFS); undefined = no normalization */
+  loudness?: number;
+  /** limiter ceiling in dB; true-peak (dBTP) when truePeakMode, else sample peak (dBFS) */
+  ceilingDb: number;
+  truePeakMode: boolean;
+  limiter: boolean;
 }
 
 export interface RVisualTrack {
@@ -117,6 +137,7 @@ export interface RProject {
   fonts: RFont[];
   assets: Record<string, AssetInfo>;
   tracks: RTrack[];
+  master: RMaster;
 }
 
 export type MediaNeed =

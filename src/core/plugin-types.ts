@@ -152,4 +152,9 @@ export interface ClipTypeDef extends EntryBase {
   blockStyle?(clip: RClip, local: number, env: DrawEnv): UnitStyle | null;
   /** adjust validated props once at resolve time (e.g. turn a shorthand into filters) */
   normalize?(props: Record<string, any>): Record<string, any>;
+  /**
+   * Optional: the area actually painted, in box coordinates (e.g. the glyphs of a text, without
+   * line-height slack). Used by `ave layout` / `frame --boxes` for overlap checks; default = the box.
+   */
+  ink?(clip: RClip, env: DrawEnv): { x: number; y: number; w: number; h: number } | null;
 }

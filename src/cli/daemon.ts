@@ -16,6 +16,19 @@ import { startServer, type AveServer } from '../server/server.ts';
 import { launchBrowser, openRenderPage } from '../server/browser.ts';
 import { prefetchVideoFrames } from './session.ts';
 import { runFrameJob, type FrameJob } from './frame-job.ts';
+import { maintainCache } from '../server/cache.ts';
+
+/** LRU eviction of extracted video frames, at most once a minute. */
+let lastMaintenance = 0;
+async function vcacheMaintenance(): Promise<void> {
+  if (Date.now() - lastMaintenance < 60_000) return;
+  lastMaintenance = Date.now();
+  try {
+    await maintainCache();
+  } catch {
+    /* best effort */
+  }
+}
 import { logFile, readState, stateFile, type DaemonResult, type DaemonState } from './daemon-client.ts';
 
 const IDLE_MS = 10 * 60 * 1000;
@@ -71,12 +84,12 @@ export async function daemonMain(): Promise<number> {
     const run = prev.then(async (): Promise<DaemonResult> => {
       const load = await loadProject(file);
       if (!load.ok || !load.project) return { invalid: load.issues };
-      const pre = prefetchVideoFrames(load.project!, job.frames);
+      const pre = job.mode === 'frames' || job.mode === 'sheet' ? prefetchVideoFrames(load.project!, job.frames) : Promise.resolve();
       const s = await sessionFor(file, load);
       await pre;
       s.lastUsed = Date.now();
-      const written = await runFrameJob(s.server, s.page, load.project!, job);
-      return { written, pageErrors: [...s.pageErrors] };
+      const result = await runFrameJob(s.server, s.page, load.project!, job);
+      return { result, pageErrors: [...s.pageErrors] };
     });
     queues.set(key, run.catch(() => {}));
     return run;
@@ -117,6 +130,7 @@ export async function daemonMain(): Promise<number> {
         const t = Date.now();
         const r = await handleJob(path.resolve(file), job);
         log(`job ${job.mode} ${job.frames.length} frame(s) of ${file}: ${r.invalid ? 'invalid project' : 'ok'} in ${Date.now() - t} ms`);
+        void vcacheMaintenance();
         lastActivity = Date.now();
         reply(r);
         return;

@@ -1,4 +1,6 @@
 // The project file schema (schemaVersion 1). Clip schemas come from the clip-type registry.
+// Validation walks the file node by node (src/core/validate.ts) so that one bad clip does not hide
+// the issues of the others; these are the per-node schemas it uses.
 import { z } from 'zod';
 import { reg } from './hub.ts';
 import { anim, colorSchema, obj, registryUnion } from './schema-parts.ts';
@@ -6,29 +8,42 @@ import { preview } from './strings.ts';
 
 export const SCHEMA_VERSION = 1;
 
-function clipUnion(track: 'visual' | 'audio') {
-  return registryUnion(
-    track === 'visual' ? 'visual clip' : 'audio clip',
-    () => reg().clipTypes,
-    (e) => e.schema,
-    (e) =>
-      e.track === track
-        ? null
-        : `clip type "${e.name}" belongs on ${e.track} tracks, not on a ${track} track (move it to a track with "type": "${e.track}")`,
-  );
+export type ClipContainer = 'visual' | 'audio' | 'group';
+
+const unions = new Map<ClipContainer, z.ZodType>();
+
+/** Clip schema for a container: visual track, audio track, or a group (visual and audio clips). */
+export function clipSchema(container: ClipContainer): z.ZodType {
+  let u = unions.get(container);
+  if (!u) {
+    u = registryUnion(
+      container === 'audio' ? 'audio clip' : container === 'visual' ? 'visual clip' : 'clip',
+      () => reg().clipTypes,
+      (e) => e.schema,
+      (e) =>
+        container === 'group' || e.track === container
+          ? null
+          : e.name === 'group'
+            ? `groups belong on visual tracks (a group may contain audio clips)`
+            : `clip type "${e.name}" belongs on ${e.track} tracks, not on a ${container} track (move it to a track with "type": "${e.track}", or into a group)`,
+    );
+    unions.set(container, u);
+  }
+  return u;
 }
 
-let cached: z.ZodType | null = null;
+let cache: { visualTrack: z.ZodType; audioTrack: z.ZodType; font: z.ZodType; shell: z.ZodType; master: z.ZodType } | null = null;
 
-export function projectSchema(): z.ZodType {
-  if (cached) return cached;
+export function schemas() {
+  if (cache) return cache;
   const visualTrack = obj({
     id: z.string().min(1),
     type: z.literal('visual'),
     label: z.string().optional(),
     notes: z.string().optional(),
     hidden: z.boolean().optional(),
-    clips: z.array(clipUnion('visual')),
+    sequence: z.boolean().optional(),
+    clips: z.array(z.unknown()),
   });
   const audioTrack = obj({
     id: z.string().min(1),
@@ -36,16 +51,9 @@ export function projectSchema(): z.ZodType {
     label: z.string().optional(),
     notes: z.string().optional(),
     muted: z.boolean().optional(),
+    sequence: z.boolean().optional(),
     volume: anim(z.number().min(0), 'a volume multiplier (1 = unchanged)').optional(),
-    clips: z.array(clipUnion('audio')),
-  });
-  const track = z.discriminatedUnion('type', [visualTrack, audioTrack], {
-    error: (iss: any) =>
-      iss.code === 'invalid_union'
-        ? iss.input?.type === undefined
-          ? `track needs "type": "visual" or "audio"`
-          : `track "type" must be "visual" or "audio", got ${preview(iss.input?.type)}`
-        : undefined,
+    clips: z.array(z.unknown()),
   });
   const font = obj({
     family: z.string().min(1),
@@ -53,7 +61,16 @@ export function projectSchema(): z.ZodType {
     weight: z.union([z.number().int().min(1).max(1000), z.string()]).optional(),
     style: z.enum(['normal', 'italic']).optional(),
   });
-  cached = obj({
+  const master = obj({
+    /** target integrated loudness in LUFS (e.g. -14 for online video, -23 for EBU R128 broadcast) */
+    loudness: z.number().min(-40).max(-5).optional(),
+    /** limiter ceiling in dBTP (true peak); default -1 when loudness is set, else a 0 dBFS sample-peak safety limiter */
+    truePeak: z.number().min(-12).max(0).optional(),
+    /** false = no limiter (samples above 0 dBFS are hard-clipped, as before) */
+    limiter: z.boolean().optional(),
+    notes: z.string().optional(),
+  });
+  const shell = obj({
     $schema: z.string().optional(),
     schemaVersion: z.literal(SCHEMA_VERSION),
     name: z.string().optional(),
@@ -65,8 +82,17 @@ export function projectSchema(): z.ZodType {
       background: colorSchema.optional(),
     }),
     duration: z.number().positive().optional(),
-    fonts: z.array(font).optional(),
-    tracks: z.array(track).min(1),
+    constants: z.unknown().optional(),
+    styles: z.unknown().optional(),
+    audio: master.optional(),
+    fonts: z.array(z.unknown()).optional(),
+    tracks: z.array(z.unknown()).min(1),
   });
-  return cached;
+  cache = { visualTrack, audioTrack, font, shell, master };
+  return cache;
+}
+
+export function trackTypeError(input: unknown): string {
+  const t = (input as any)?.type;
+  return t === undefined ? `track needs "type": "visual" or "audio"` : `track "type" must be "visual" or "audio", got ${preview(t)}`;
 }

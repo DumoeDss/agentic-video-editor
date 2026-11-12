@@ -1,0 +1,16 @@
+{
+  // field errors and semantic errors in one file: `validate` reports all of them in one run
+  "schemaVersion": 1,
+  "canvas": { "width": 1280, "height": 720, "fps": 30 },
+  "tracks": [
+    {
+      "id": "main", "type": "visual",
+      "clips": [
+        { "id": "title", "type": "text", "text": "Hello", "start": 0, "duration": 2, "fontsize": 64,
+          "opacity": [{ "t": 1, "v": 1 }, { "t": 0.5, "v": 0 }] },
+        { "id": "card", "type": "color", "color": "#223344", "start": 3, "end": 2 },
+        { "id": "logo", "type": "color", "color": "blurple", "start": 0, "duration": 1 }
+      ]
+    }
+  ]
+}

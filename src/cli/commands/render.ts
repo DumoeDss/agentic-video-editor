@@ -84,6 +84,10 @@ export async function renderCmd(argv: string[]): Promise<number> {
         if (!fs.existsSync(f)) fs.writeFileSync(f, wavFromFloat(new Float32Array(Math.round((total / p.fps) * SAMPLE_RATE) * 2)));
         return f;
       });
+  // loudness / clipping check of the whole program (cached), reported with the result
+  const audioCheck = values['no-audio']
+    ? Promise.resolve(null)
+    : import('./validate.ts').then((m) => m.audioIssues(p)).catch((e) => ({ issues: [{ severity: 'warning' as const, path: 'audio', message: `audio check failed: ${(e as Error).message}` }], summary: null }));
   const mark = (what: string) => process.env.AVE_PROFILE && err(`[profile] ${what} at ${Date.now() - t0}ms`);
   mark('loaded');
   const session = await openSession(load, Math.min(parallel, total));
@@ -187,6 +191,9 @@ export async function renderCmd(argv: string[]): Promise<number> {
     mark(`closed (${Date.now() - tc}ms)`);
   }
   for (const e of session.pageErrors) err(`warning: ${e}`);
+  const audioResult = await audioCheck;
+  for (const i of audioResult?.issues ?? []) err(`warning: audio: ${i.message}`);
+  await import('../../server/cache.ts').then((m) => m.maintainCache()).catch(() => {});
   const elapsed = Date.now() - t0;
   const size = fs.statSync(outFile).size;
   const seconds = total / p.fps;
@@ -205,7 +212,8 @@ export async function renderCmd(argv: string[]): Promise<number> {
     elapsedMs: elapsed,
     renderFps: Math.round((total / (elapsed / 1000)) * 10) / 10,
     secondsPerVideoSecond: Math.round((elapsed / 1000 / seconds) * 100) / 100,
-    warnings: splitIssues(load.issues).warnings,
+    audioLevels: audioResult?.summary ?? null,
+    warnings: [...splitIssues(load.issues).warnings, ...(audioResult?.issues ?? [])],
   };
   if (values.json) printJson(result);
   else

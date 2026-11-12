@@ -4,7 +4,7 @@
 import { reg } from '../core/hub.ts';
 import { clamp01, evalAnim, evalDeep } from '../core/anim.ts';
 import { IDENTITY, rotateDeg, scale as scaleM, transformRect, translate, type Mat } from '../core/affine.ts';
-import { trackItemsAt, type DrawItem } from '../core/timeline.ts';
+import { groupContentFrame, itemsAt, trackItemsAt, type DrawItem } from '../core/timeline.ts';
 import type { Ctx2D, DrawEnv, EffectDef, EffectEnv, MediaAccess, UnitStyle } from '../core/plugin-types.ts';
 import type { Box, RClip, RProject } from '../core/types.ts';
 import { roundRectPath } from './draw-utils.ts';
@@ -112,9 +112,9 @@ export function renderFrame(r: FrameRenderer, ctx: Ctx2D, frame: number): void {
   ctx.restore();
 }
 
-function drawItem(r: FrameRenderer, target: Ctx2D, it: DrawItem, env: DrawEnv): void {
+function drawItem(r: FrameRenderer, target: Ctx2D, it: DrawItem, env: DrawEnv, parent?: Mat): void {
   if (it.kind === 'clip') {
-    drawClip(r, target, it.clip, it.local, env);
+    drawClip(r, target, it.clip, it.local, env, parent);
     return;
   }
   const def = reg().transitions.require(it.transition.type);
@@ -122,8 +122,8 @@ function drawItem(r: FrameRenderer, target: Ctx2D, it: DrawItem, env: DrawEnv): 
   const B = r.pool.acquire();
   const O = r.pool.acquire();
   try {
-    drawClip(r, A.ctx, it.a, it.localA, env);
-    drawClip(r, B.ctx, it.b, it.localB, env);
+    drawClip(r, A.ctx, it.a, it.localA, env, parent);
+    drawClip(r, B.ctx, it.b, it.localB, env, parent);
     O.ctx.save();
     def.render({
       ctx: O.ctx,
@@ -158,8 +158,11 @@ export interface ClipGeometry {
   block: UnitStyle | null;
 }
 
-/** Transform + opacity of a clip at local time (also used by the preview for hit-testing). */
-export function clipGeometry(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv): ClipGeometry | null {
+/**
+ * Transform + opacity of a clip at local time (also used by `ave layout` and the debug boxes).
+ * `parent` = the enclosing group's matrix (default: the root render scale).
+ */
+export function clipGeometry(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv, parent?: Mat): ClipGeometry | null {
   const def = reg().clipTypes.require(clip.type);
   const p = clip.props;
   const box: Box = clip.size ? { w: clip.size[0], h: clip.size[1] } : def.measure ? def.measure(clip, env) : { w: r.project.width, h: r.project.height };
@@ -180,7 +183,7 @@ export function clipGeometry(r: FrameRenderer, clip: RClip, local: number, env: 
   if (p.flipY) sy = -sy;
   const bs = block?.scale ?? 1;
   const rot = (p.rotation === undefined ? 0 : (evalAnim(p.rotation, local) as number)) + (block?.rotate ?? 0);
-  let m: Mat = scaleM(IDENTITY, r.scale, r.scale);
+  let m: Mat = parent ?? scaleM(IDENTITY, r.scale, r.scale);
   m = translate(m, pos[0] + (block?.dx ?? 0), pos[1] + (block?.dy ?? 0));
   if (rot) m = rotateDeg(m, rot);
   m = scaleM(m, sx * bs, sy * bs);
@@ -188,9 +191,14 @@ export function clipGeometry(r: FrameRenderer, clip: RClip, local: number, env: 
   return { box, matrix: m, opacity, block };
 }
 
-function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, env: DrawEnv): void {
+function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, env: DrawEnv, parent?: Mat): void {
   const def = reg().clipTypes.require(clip.type);
-  const g = clipGeometry(r, clip, local, env);
+  if (def.track !== 'visual') return; // audio clips inside groups
+  if (clip.children) {
+    drawGroup(r, target, clip, local, env, parent);
+    return;
+  }
+  const g = clipGeometry(r, clip, local, env, parent);
   if (!g || g.opacity <= 0) return;
   const { box, matrix: m, opacity, block } = g;
   const p = clip.props;
@@ -284,6 +292,75 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
     target.restore();
   } finally {
     r.pool.release(L, rect);
+  }
+}
+
+/**
+ * A group draws its children (evaluated at the group's content frame) through its own matrix.
+ * Opacity < 1, filters, blend or a shadow make it one isolated layer, so the scene fades/filters as a
+ * whole; otherwise children are drawn straight into the target (identical to ungrouped clips).
+ */
+function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env: DrawEnv, parent?: Mat): void {
+  const geo = clipGeometry(r, g, local, env, parent);
+  if (!geo || geo.opacity <= 0) return;
+  const fps = r.project.fps;
+  const f = groupContentFrame(g, local, fps);
+  const items = itemsAt(g.children!, f, fps);
+  if (!items.length) return;
+  const childEnv: DrawEnv = { ...env, frame: f, time: f / fps };
+  const p = g.props;
+  const effEnv: EffectEnv = { scale: r.scale, local, frame: env.frame };
+  const filterParts: string[] = [];
+  const post: Array<{ fn: EffectDef; params: any }> = [];
+  let shadow: { color: string; blur: number; offsetX: number; offsetY: number } | null = null;
+  for (const fx of (p.filters ?? []) as any[]) {
+    const e = reg().effects.get(fx.type);
+    if (!e) continue;
+    const params = evalDeep(fx, local);
+    if (e.shadow && !shadow) {
+      shadow = e.shadow(params, effEnv);
+      continue;
+    }
+    if (e.filter) {
+      const s = e.filter(params, effEnv);
+      if (s) filterParts.push(s);
+    }
+    if (e.postDraw) post.push({ fn: e, params });
+  }
+  const filter = filterParts.join(' ');
+  const blend = BLEND[p.blend ?? 'normal'] ?? 'source-over';
+  if (geo.opacity >= 1 && !filter && !shadow && !post.length && blend === 'source-over') {
+    for (const it of items) drawItem(r, target, it, childEnv, geo.matrix);
+    return;
+  }
+  const L = r.pool.acquire();
+  try {
+    for (const it of items) drawItem(r, L.ctx, it, childEnv, geo.matrix);
+    const m = geo.matrix;
+    for (const e of post) {
+      L.ctx.save();
+      L.ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      L.ctx.beginPath();
+      L.ctx.rect(0, 0, geo.box.w, geo.box.h);
+      L.ctx.clip();
+      e.fn.postDraw!(L.ctx, e.params, geo.box, effEnv);
+      L.ctx.restore();
+    }
+    target.save();
+    target.setTransform(1, 0, 0, 1, 0, 0);
+    target.globalAlpha = geo.opacity;
+    target.filter = filter || 'none';
+    target.globalCompositeOperation = blend;
+    if (shadow) {
+      target.shadowColor = shadow.color;
+      target.shadowBlur = shadow.blur;
+      target.shadowOffsetX = shadow.offsetX;
+      target.shadowOffsetY = shadow.offsetY;
+    }
+    target.drawImage(L.canvas, 0, 0);
+    target.restore();
+  } finally {
+    r.pool.release(L);
   }
 }
 
