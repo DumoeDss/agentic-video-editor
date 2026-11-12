@@ -36,7 +36,7 @@ export const PREVIEW_HTML = `<!doctype html>
   #issues { display: none; max-height: 30vh; overflow: auto; background: #241215; border-bottom: 1px solid #4d2228; padding: 8px 16px; font: 12px/1.5 var(--mono); }
   #issues.show { display: block; } #issues .e { color: #ffb4b4; } #issues .w { color: #ffd591; }
   #viewer { flex: 1 1 0; min-height: 120px; display: flex; align-items: center; justify-content: center; position: relative; background: #07080a; overflow: hidden; }
-  #canvas { display: block; max-width: 100%; max-height: 100%; background: #000; box-shadow: 0 0 0 1px var(--line); cursor: copy; }
+  #canvas { display: block; max-width: 100%; max-height: 100%; background: #000; box-shadow: 0 0 0 1px var(--line); cursor: default; }
   #toast { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: rgba(19,22,27,.94); border: 1px solid var(--line2); padding: 6px 12px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #toast.show { opacity: 1; } #toast.err { border-color: var(--err); }
   #loading { position: absolute; display: none; align-items: center; justify-content: center; pointer-events: none; background: rgba(8,9,12,.55); backdrop-filter: grayscale(1) blur(1.5px); color: #fff; font: 600 12px var(--mono); }
@@ -78,8 +78,9 @@ export const PREVIEW_HTML = `<!doctype html>
   #ruler .corner { width: var(--head); flex: none; border-right: 1px solid var(--line); padding: 4px 12px; }
   #rulercv { flex: 1; min-width: 0; height: 22px; display: block; cursor: pointer; }
   #rows { flex: 1; overflow-y: auto; overflow-x: hidden; position: relative; }
-  .row { display: flex; border-bottom: 1px solid var(--line); }
-  .row.audio { height: 72px; } .row.visual { height: 30px; } .row.audio.tall { height: 108px; }
+  .row { display: flex; border-bottom: 1px solid var(--line); position: relative; }
+  .rowgrip { position: absolute; left: 0; right: 0; bottom: -3px; height: 6px; cursor: ns-resize; z-index: 2; }
+  .rowgrip:hover { background: linear-gradient(transparent 2px, var(--accent) 2px, var(--accent) 3px, transparent 3px); }
   .head { width: var(--head); flex: none; display: grid; grid-template-columns: 1fr auto; grid-template-rows: 22px 1fr; gap: 0 6px; padding: 5px 8px 5px 12px; border-right: 1px solid var(--line); background: var(--s1); position: relative; }
   .row.visual .head { grid-template-rows: 1fr; }
   .head .tname { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -106,6 +107,29 @@ export const PREVIEW_HTML = `<!doctype html>
   #playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: #ff5c5c; pointer-events: none; box-shadow: 0 0 0 .5px rgba(255,92,92,.4); }
   #hscroll { flex: none; height: 12px; margin-left: var(--head); overflow-x: auto; overflow-y: hidden; }
   #hscroll div { height: 1px; }
+  .dragtip { position: absolute; z-index: 5; display: none; pointer-events: none; padding: 3px 8px; border-radius: 6px; background: rgba(13,15,19,.94); border: 1px solid var(--line2); font: 11px var(--mono); color: var(--text); white-space: nowrap; }
+  .snapline { position: absolute; top: 22px; bottom: 12px; width: 1px; background: var(--amber); display: none; pointer-events: none; z-index: 4; }
+  .marquee { position: absolute; display: none; border: 1px solid var(--accent); background: var(--accent-soft); pointer-events: none; z-index: 4; }
+  .inline-num { position: fixed; z-index: 20; width: 72px; height: 22px; border-radius: 6px; border: 1px solid var(--accent); background: var(--bg); color: var(--text); font: 11px var(--mono); padding: 0 6px; }
+  .pointpop { padding: 8px; min-width: 220px; }
+  .popfield { display: grid; grid-template-columns: 44px 1fr 64px; gap: 6px; align-items: center; margin: 2px 0; color: var(--text2); }
+  .popfield input { height: 24px; border-radius: 6px; border: 1px solid var(--line2); background: var(--bg); padding: 0 6px; font: 11px var(--mono); }
+  .unitkey { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; }
+  .tbtn.key { width: 20px; color: var(--text3); } .tbtn.key.on { color: var(--amber); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .pair input[type=color] { width: 100%; height: 24px; padding: 0; border: 1px solid var(--line2); border-radius: 6px; background: var(--bg); }
+  .field textarea { min-height: 52px; resize: vertical; border-radius: 6px; border: 1px solid var(--line2); background: var(--bg); padding: 4px 6px; font: 12px/1.4 inherit; }
+  .field input:not([type]), .pair input:not([type]) { height: 24px; border-radius: 6px; border: 1px solid var(--line2); background: var(--bg); padding: 0 6px; font: 11px var(--mono); min-width: 0; }
+  .btn.danger { color: #ffb4b4; border-color: #4d2228; margin-top: 4px; } .btn.danger:hover { background: #2a1215; }
+  .busy-chip { display: none; align-items: center; gap: 6px; font-size: 11px; color: var(--text2); }
+  .busy-chip.show { display: inline-flex; }
+  .busy-chip::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--accent); border-top-color: transparent; animation: spin .8s linear infinite; }
+  .selbox { position: absolute; display: none; border: 1px solid var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.5); pointer-events: none; transform-origin: 0 0; z-index: 3; }
+  .selbox .h { position: absolute; width: 10px; height: 10px; background: #fff; border: 1px solid var(--accent); border-radius: 2px; pointer-events: auto; }
+  .selbox .nw { left: -6px; top: -6px; cursor: nwse-resize; } .selbox .ne { right: -6px; top: -6px; cursor: nesw-resize; }
+  .selbox .se { right: -6px; bottom: -6px; cursor: nwse-resize; } .selbox .sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+  .selbox .rot { position: absolute; left: calc(50% - 6px); top: -28px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); pointer-events: auto; cursor: grab; }
+  .inline-text { position: absolute; z-index: 6; background: rgba(13,15,19,.85); color: #fff; border: 1px solid var(--accent); border-radius: 4px; padding: 4px 6px; font-family: "Segoe UI", system-ui, sans-serif; resize: both; }
   #insp { width: 300px; flex: none; border-left: 1px solid var(--line); overflow-y: auto; padding: 12px 16px 24px; background: var(--s1); }
   #insp h3 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
   #insp .sub { color: var(--text3); margin-bottom: 12px; }
@@ -138,7 +162,7 @@ export const PREVIEW_HTML = `<!doctype html>
     <span class="pill" id="health">…</span>
   </header>
   <div id="issues"></div>
-  <div id="viewer"><canvas id="canvas" width="1920" height="1080" title="click to copy the time code"></canvas><div id="loading"><span id="loadingtext">loading frame…</span></div><div id="toast"></div></div>
+  <div id="viewer"><canvas id="canvas" width="1920" height="1080" title="click: select · drag: move · handles: scale / rotate · double-click a text: edit it · drop a media file to add it"></canvas><div id="loading"><span id="loadingtext">loading frame…</span></div><div id="toast"></div></div>
   <div id="controls">
     <button class="btn" id="bstart" title="Home">⏮</button>
     <button class="btn" id="bprev" title="previous frame (←)">◀︎|</button>
@@ -146,7 +170,7 @@ export const PREVIEW_HTML = `<!doctype html>
     <button class="btn" id="bnext" title="next frame (→)">|▶︎</button>
     <span id="time" title="click to copy">00:00.000</span>
     <span id="frameinfo">f0</span>
-    <span class="hint">Space play · ←/→ frame · Ctrl+Z / Ctrl+Shift+Z undo / redo · Ctrl+wheel zoom · edits are written to the project file</span>
+    <span class="hint">Space play · ←/→ frame · C copy time · Ctrl+Z / Ctrl+Shift+Z undo / redo · Del delete · Ctrl+wheel zoom · edits are written to the project file</span>
   </div>
   <div id="editor">
     <div id="edbar">
@@ -156,10 +180,15 @@ export const PREVIEW_HTML = `<!doctype html>
       <span class="label">Zoom</span><input id="zoom" class="slider" type="range" min="0" max="1000" value="0" title="Ctrl+wheel over the timeline">
       <button class="btn" id="bfit" title="fit the whole film">Fit</button>
       <span class="sep"></span>
+      <button class="btn" id="baddclip" title="add a text, color, shape or media file at the playhead">+ Clip</button>
+      <button class="btn" id="baddtrack" title="add a picture or audio track">+ Track</button>
+      <input type="file" id="mediafile" accept="video/*,audio/*,image/*" hidden>
+      <span class="sep"></span>
+      <span class="busy-chip" id="busychip">Saving…</span>
       <span class="monitor-chip" id="monchip" title="solo / monitor mute are listening aids: not written to the project file, the render is unaffected">Monitoring only — not saved</span>
       <span class="grow"></span>
       <div class="master" title="master output after the master stage (what the render writes)">
-        <span class="label">Master</span>
+        <button class="btn" id="bmaster" title="loudness target, true-peak ceiling, limiter">Master</button>
         <div class="meter-h" id="mmeter"><i></i></div>
         <span class="num" id="mshort" title="short-term loudness (last 3 s) at the playhead">S —</span>
         <span class="num" id="mint" title="integrated loudness of the whole film">I —</span>

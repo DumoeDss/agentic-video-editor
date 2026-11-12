@@ -280,9 +280,41 @@ truth — an agent can keep editing the same file at the same time.
   threshold, attack, release — with the reduction it reaches).
 - **What you hear** is the server's mix of the project — including the edit you are dragging (about
   0.2–1 s later) and the monitor solo/silence — computed by the same code as `render`.
-- **Undo / redo**: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y), many steps; undoing gives back the exact bytes of
-  the file. If the file changed on disk meanwhile, undo replays the inverse change on the current file
-  (refused with a message if that exact value was changed).
+- **Undo / redo**: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y), many steps. When the file is exactly as the
+  editor left it, undo gives back its previous bytes. When the file was **changed on disk** since (an
+  agent, another editor): undo reverts the edit only where the file still holds what the edit wrote —
+  down to single keyframes and fields (e.g. you dragged one point, someone else changed another: only
+  your point goes back). If anything the edit touched was changed meanwhile (a different value, a
+  point added or removed), undo is **refused**, nothing is written, and the undo history is cleared
+  with a message saying which value — the editor never overwrites someone else's change.
+
+Handling (timeline):
+- **Click** selects (a clip, a point); Ctrl/Shift+click adds to the selection; **drag across empty
+  space** selects everything it touches (also very short clips); Esc clears; Delete removes the
+  selected point or clips.
+- **Volume points**: double-click the line (or Ctrl+click) to add one; drag a point — it moves relative
+  to where you grabbed it, by level in dB (+6 … −24 dB use 85 % of the height; 0 dB has a detent), its
+  time only after 6 px sideways; **Shift** = fine (1/5), **Alt** = keep the time, **Ctrl** = keep the
+  level; a readout follows the pointer (`−9.2 dB · 4 s in clip · 7.8 s in the film`); double-click a
+  point to type level and time; right-click: curve into it / delete.
+- **Track height**: drag the line under a track (remembered per track).
+- **Fader**: shows dB; double-click the number to type a level; double-click the fader for 0 dB.
+- **Crossfade**: the ◆ on the cut between two touching audio clips; drag it sideways.
+- **Audio in groups**: shown in the lower band of the picture track; select / edit like any audio clip.
+- **Several clips**: the inspector offers *Gain* (dB, curves keep their shape), *Move by* and delete.
+- **Master**: the *Master* button: loudness target (off / −14 / −16 / −23 / custom), true-peak ceiling,
+  limiter on/off.
+- **Clips (5C)**: drag a clip to move it (snaps to clip edges, the playhead, markers and beats; Alt
+  turns snapping off; moves keep time expressions), drag its edges to trim (left edge also moves the
+  media in-point). Overlapping picture clips of a track are stacked in sub-lanes.
+- **Picture (5C)**: click an element to select it; drag to move (Shift: one axis; snaps to the center
+  lines), corner handles scale, the top handle rotates (Shift: 15° steps); double-click a text to edit
+  it in place (Ctrl+Enter saves, Esc cancels). Keyframed properties get a key at the playhead.
+- **Inspector (5C)**: timing, transform (◆ = key at the playhead, ◇ = animate), text / color / shape /
+  media fit / module parameters, the sound of audible clips.
+- **Add**: *+ Clip* (text, color, shape, media from disk) at the playhead on the selected picture
+  track; *+ Track*; drop a media file on the picture. Media files are copied into `assets/` next to the
+  project (never overwriting).
 
 How edits are written:
 - Only the edited value's characters change (comments, field order, formatting and line endings stay);
@@ -292,7 +324,8 @@ How edits are written:
 - A value that comes from a **style** or a **constant** is edited where it is written (the inspector
   says so: `volume comes from style "sfx" (used by 3 clips)`); envelopes drawn on such a clip become
   the clip's own curve and leave the shared value alone. Inside a `repeat` template every copy changes
-  (said in a toast). Keyframe times written as `"end"` / `"end-0.5"` keep that form; times written as
+  (said in a toast); a single copy cannot be deleted (refused — change the `repeat`), and clips after a
+  `repeat` are deleted/added at their written position. Keyframe times written as `"end"` / `"end-0.5"` keep that form; times written as
   expressions (`"@drop+1b"`) keep their reference when moved (`"@drop+1b+0.25"`).
 - **External changes**: the page reloads (toast `reloaded: project file saved`). An editor edit made
   with an older view is merged when it touches something else, and refused (409, page reloads) when

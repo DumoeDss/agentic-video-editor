@@ -11,6 +11,7 @@ import { formatIssue, type Issue } from '../core/errors.ts';
 import type { RClip, RProject } from '../core/types.ts';
 import { allClips } from '../core/resolve.ts';
 import { createEditorUI } from './editor-ui.ts';
+import { collectLayout } from '../render/layout.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('canvas');
@@ -394,6 +395,8 @@ const editor = createEditorUI({
   setMix,
   applyProject,
   reloadProject: () => loadProject(),
+  layout: (f) => (project && media ? collectLayout(rendererFor(1), f) : []),
+  canvas,
 });
 // for tests: the editor (mix info, monitor state, select/commit)
 (window as any).__aveEditor = editor;
@@ -534,7 +537,6 @@ $('bprev').onclick = () => seek(frame - 1);
 $('bnext').onclick = () => seek(frame + 1);
 $('bstart').onclick = () => seek(0);
 $('time').onclick = () => void copyTimecode();
-canvas.onclick = () => void copyTimecode();
 // refit whenever the viewer box changes (window resize, timeline/issue panel height changes)
 new ResizeObserver(() => {
   fitCanvas();

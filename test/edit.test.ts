@@ -107,6 +107,22 @@ test('moving a clip keeps its time expression; numbers stay numbers', () => {
   assert.match(e.notes.join(), /expression kept/);
 });
 
+test('deleting / adding clips after a "repeat": expanded indices map to the written ones; a single copy cannot be deleted', () => {
+  const lines = FILE.split('\r\n');
+  lines.splice(14, 0,'        { "id": "tail", "type": "audio", "src": "b.wav", "start": 3 },');
+  const F = lines.join('\r\n');
+  // expanded: bgm, hit, tick-1, tick-2, tick-3, tail -> tail is expanded index 5, written index 3
+  const d = applyEdits(F, [{ op: 'remove', path: ['tracks', 1, 'clips'], index: 5 }]);
+  assert.deepEqual((parseJsonc(d.text) as any).tracks[1].clips.map((c: any) => c.id), ['bgm', 'hit', 'tick-{n}']);
+  assert.equal(d.inverse.reduce((t, op) => applySource(t, op), d.text), F);
+  // a copy made by repeat: refused, nothing changes
+  assert.throws(() => applyEdits(F, [{ op: 'remove', path: ['tracks', 1, 'clips'], index: 3 }]), (e: Error) => e instanceof EditError && /copies made by "repeat"/.test(e.message));
+  // appending at the expanded end appends in the file
+  const a = applyEdits(F, [{ op: 'insert', path: ['tracks', 1, 'clips'], index: 6, value: { id: 'new', type: 'audio', src: 'b.wav', start: 5 } }]);
+  assert.deepEqual((parseJsonc(a.text) as any).tracks[1].clips.map((c: any) => c.id), ['bgm', 'hit', 'tick-{n}', 'tail', 'new']);
+  assert.equal(a.inverse.reduce((t, op) => applySource(t, op), a.text), F);
+});
+
 test('a value changed on disk since the editor read it is not overwritten (409)', () => {
   const changed = replaceValue(FILE, ['tracks', 1, 'clips', 0, 'duration'], 5);
   assert.throws(

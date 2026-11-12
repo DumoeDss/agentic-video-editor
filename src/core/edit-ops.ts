@@ -133,6 +133,59 @@ export function applySource(src: string, op: SourceOp): string {
   }
 }
 
+// ------------------------------------------------------------------ history (undo / redo on a changed file)
+/** What one source op did at its path: the value there before and after it (undefined = absent). */
+export interface Change {
+  path: Path;
+  before: unknown;
+  after: unknown;
+}
+
+/** Apply source ops to `src`, recording the value at each op's path before and after it. */
+export function changesOf(src: string, ops: SourceOp[]): Change[] {
+  const out: Change[] = [];
+  let t = src;
+  for (const op of ops) {
+    const before = valueAt(t, op.path);
+    t = applySource(t, op);
+    out.push({ path: op.path, before, after: valueAt(t, op.path) });
+  }
+  return out;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Turn the value at `path` from `from` back into `to` — but only where it still is `from`. When the
+ * whole value changed meanwhile (someone edited the file), recurse into list items / object fields
+ * of the same shape and revert just the parts this change made, leaving everything else as it is
+ * now. A part that was changed meanwhile is a conflict (409): nothing is overwritten.
+ */
+export function revertAt(text: string, path: Path, from: unknown, to: unknown): string {
+  const cur = valueAt(text, path);
+  if (near(cur, to)) return text;
+  if (near(cur, from)) return to === undefined ? deleteValue(text, path) : setValue(text, path, to);
+  if (Array.isArray(from) && Array.isArray(to) && Array.isArray(cur) && from.length === to.length && cur.length === from.length) {
+    for (let i = 0; i < from.length; i++) if (!near(from[i], to[i])) text = revertAt(text, [...path, i], from[i], to[i]);
+    return text;
+  }
+  if (isObj(from) && isObj(to) && isObj(cur)) {
+    for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) if (!near(from[k], to[k])) text = revertAt(text, [...path, k], from[k], to[k]);
+    return text;
+  }
+  throw new EditError(
+    `${pathToString(path as JsonPath)} was changed in the file after this edit (it is now ${JSON.stringify(cur) ?? 'absent'}, the edit had made it ${JSON.stringify(from) ?? 'absent'})`,
+    409,
+  );
+}
+
+/** Undo (`dir` = 'undo') or redo a recorded edit on the current text, change by change. */
+export function replayChanges(text: string, changes: Change[], dir: 'undo' | 'redo'): string {
+  const list = dir === 'undo' ? [...changes].reverse() : changes;
+  for (const c of list) text = dir === 'undo' ? revertAt(text, c.path, c.after, c.before) : revertAt(text, c.path, c.before, c.after);
+  return text;
+}
+
 /** Inverse of a source op against the text before it. */
 function inverseOf(src: string, op: SourceOp): SourceOp {
   if (op.op === 'set') {
@@ -158,9 +211,23 @@ export function applyEdits(src: string, ops: EditOp[]): Applied {
     if (op.op === 'insert' || op.op === 'remove') {
       const loc = locate(text, op.path);
       if (loc.kind !== 'direct' && loc.kind !== 'repeat') throw new EditError(`${pathToString(op.path)} ${loc.note}; edit it there`);
-      if (op.op === 'remove' && op.expect !== undefined && !near(valueAt(text, [...loc.path, op.index]), op.expect))
-        throw new EditError(`${pathToString(op.path)}[${op.index}] was changed in the file meanwhile`, 409);
-      sop = op.op === 'insert' ? { op: 'insert', path: loc.path, index: op.index, value: op.value } : { op: 'remove', path: loc.path, index: op.index };
+      // the index is in the expanded list: clips after a "repeat" sit at other indices in the file
+      const listLen = (() => {
+        const v = valueAt(text, loc.path);
+        return Array.isArray(v) ? v.length : 0;
+      })();
+      const el = locate(text, [...op.path, op.index]);
+      const elIndex = el.path.length === loc.path.length + 1 && pathToString(el.path.slice(0, -1)) === pathToString(loc.path) ? (el.path.at(-1) as number) : null;
+      let index: number;
+      if (op.op === 'remove') {
+        const v = elIndex === null ? undefined : valueAt(text, el.path);
+        if (v === undefined) throw new EditError(`${pathToString(op.path)}[${op.index}] is not in the file`, 409);
+        if (loc.path.at(-1) === 'clips' && v && typeof v === 'object' && !Array.isArray(v) && (v as any).repeat !== undefined)
+          throw new EditError(`${pathToString(op.path)}[${op.index}] is one of the ${(v as any).repeat?.count ?? ''} copies made by "repeat"; change its "repeat" in the file (or delete the template)`);
+        if (op.expect !== undefined && !near(v, op.expect)) throw new EditError(`${pathToString(op.path)}[${op.index}] was changed in the file meanwhile`, 409);
+        index = elIndex!;
+      } else index = elIndex !== null && valueAt(text, el.path) !== undefined ? elIndex : listLen;
+      sop = op.op === 'insert' ? { op: 'insert', path: loc.path, index, value: op.value } : { op: 'remove', path: loc.path, index };
     } else {
       const loc = locate(text, op.path);
       let target = loc.path;

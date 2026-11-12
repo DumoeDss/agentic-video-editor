@@ -898,28 +898,28 @@ await step('editor in a browser: drag a volume point on a waveform, hear-it mix 
       await page.goto(url);
       await page.waitForFunction(() => (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
       await page.waitForFunction(() => document.querySelectorAll('#rows .row').length === 3 && (window as any).__aveEditor?.mix, null, { timeout: 30000 });
-      // the music lane: its first clip's volume line at 2 s
-      const geo = await page.evaluate(() => {
-        const rows = [...document.querySelectorAll('#rows .row')];
-        const row = rows.find((r) => r.querySelector('.tname span')!.textContent === 'music')!;
-        const b = row.querySelector('canvas')!.getBoundingClientRect();
-        return { left: b.left, top: b.top, w: b.width, h: b.height };
-      });
-      const p = JSON.parse(fs.readFileSync(file, 'utf8').replace(/\/\/.*$/gm, '').replace(/,\s*([}\]])/g, '$1'));
-      void p;
-      const pps = geo.w / 8;
-      // y of a 0.6 gain line: 25 % + 75 % × (4.4/60)^0.6 of the clip height (3 px inset)
-      const h = geo.h - 6;
-      const y = geo.top + 3 + (0.25 + 0.75 * Math.pow(-20 * Math.log10(0.6) / 60, 0.6)) * h;
-      const x = geo.left + 2 * pps;
-      await page.mouse.move(x, y);
+      // the music lane: its first clip's volume line at 2 s — double-click adds a point, then drag it down
+      const ed = <T>(fn: string, ...args: unknown[]) => page.evaluate(([f, a]) => (window as any).__aveEditor[f as string](...(a as unknown[])), [fn, args] as const) as Promise<T>;
+      const idle = () => page.waitForFunction(() => !(window as any).__aveEditor.busy, null, { timeout: 15000 });
+      const clipId = 'bgm';
+      const lp = (await ed<{ x: number; y: number }>('linePos', clipId, 2))!;
+      assert(lp, `no volume line for ${clipId}`);
+      await page.mouse.dblclick(lp.x, lp.y);
+      await page.waitForTimeout(250);
+      await idle();
+      const pp = (await ed<{ x: number; y: number }>('pointPos', clipId, 1))!;
+      await page.mouse.move(pp.x, pp.y);
       await page.mouse.down();
-      await page.mouse.move(x, y + 10, { steps: 5 });
+      await page.mouse.move(pp.x, pp.y + 12, { steps: 5 });
       await page.mouse.up();
-      await page.waitForFunction(() => !document.getElementById('bundo')!.hasAttribute('disabled'), null, { timeout: 10000 });
+      await page.waitForTimeout(250);
+      await idle();
       const edited = fs.readFileSync(file, 'utf8');
       const diff = changedLines(orig, edited);
       assert(diff.length === 1 && /"volume": \[\{ "t": 0, "v": 0\.6 \}, \{ "t": 2, "v": 0\.\d+ \}, \{ "t": "end", "v": 0\.6 \}\]/.test(diff[0]), diff.join('\n'));
+      // two edits (add point, drag it): two Ctrl+Z restore the original bytes
+      await page.keyboard.press('Control+z');
+      await idle();
       await page.keyboard.press('Control+z');
       await page.waitForFunction(() => document.getElementById('bundo')!.hasAttribute('disabled'), null, { timeout: 10000 });
       assert(fs.readFileSync(file, 'utf8') === orig, 'Ctrl+Z did not restore the file');
@@ -930,7 +930,328 @@ await step('editor in a browser: drag a volume point on a waveform, hear-it mix 
       assert(fs.readFileSync(file, 'utf8') === orig, 'solo changed the file');
       const readout = await page.evaluate(() => [document.getElementById('mint')!.textContent, document.getElementById('mshort')!.textContent]);
       await page.screenshot({ path: path.join(outDir, 'editor-mixer.png') });
-      return `dragged the bgm line at 2 s → file: ${diff[0].trim()}\nCtrl+Z → original bytes; solo voice → "${chip}", file untouched; master readout ${readout.join(' / ')}`;
+      return `double-clicked the bgm line at 2 s and dragged the new point → file: ${diff[0].trim()}\n2 × Ctrl+Z → original bytes; solo voice → "${chip}", file untouched; master readout ${readout.join(' / ')}`;
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
+await step('round 6 editor handling: no accidental points, dB-scaled precise drags with readout, two drags in a row, typed values, track height, fader dB, master settings, marquee + group gain, crossfade handle, audio in groups', async () => {
+  const dir = path.join(outDir, 'r6');
+  fs.mkdirSync(dir, { recursive: true });
+  const A = path.relative(dir, path.join(root, 'examples', 'assets')).replace(/\\/g, '/') + '/';
+  const clicks = Array.from({ length: 40 }, (_, i) => ({ type: 'audio', src: A + 'beep.wav', start: +(2 + i * 0.3).toFixed(2), volume: 0.4 }));
+  const proj = {
+    schemaVersion: 1,
+    canvas: { width: 1280, height: 720, fps: 30 },
+    duration: 22,
+    tracks: [
+      { id: 'picture', type: 'visual', clips: [{ id: 'title', type: 'text', text: 'Round six', start: 0, duration: 8, fontSize: 72, position: [640, 200] }, { id: 'scene', type: 'group', start: 0, duration: 8, clips: [{ id: 'whoosh', type: 'audio', src: A + 'beep.wav', start: 6 }] }] },
+      { id: 'score', type: 'audio', clips: [{ id: 'score-a', type: 'audio', src: A + 'music.mp3', start: 3.8, duration: 12, volume: 0.58 }, { id: 'score-b', type: 'audio', src: A + 'music.mp3', in: 4, start: 15.8, duration: 6, volume: 0.58 }] },
+      { id: 'typing', type: 'audio', clips: clicks },
+    ],
+  };
+  const file = path.join(dir, 'p.json');
+  fs.writeFileSync(file, JSON.stringify(proj, null, 1));
+  const doc = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  return withPreview(file, async (url, serverLog) => {
+    const browser = await launchBrowser();
+    const lines: string[] = [];
+    const net: string[] = [];
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
+      // for a failure report: the editor's requests and how long they took
+      const t0 = new Map<unknown, number>();
+      page.on('request', (r) => t0.set(r, Date.now()));
+      page.on('requestfinished', (r) => net.push(`${r.method()} ${new URL(r.url()).pathname.slice(0, 30)} ${Date.now() - (t0.get(r) ?? Date.now())}ms`));
+      page.on('requestfailed', (r) => net.push(`${r.method()} ${new URL(r.url()).pathname.slice(0, 30)} FAILED ${r.failure()?.errorText}`));
+      page.on('console', (m) => m.type() === 'error' && net.push(`console: ${m.text().slice(0, 200)}`));
+      page.on('pageerror', (e) => net.push(`pageerror: ${e.message.slice(0, 200)}`));
+      await page.goto(url);
+      await page.waitForFunction(() => (window as any).__aveEditor?.mix && document.querySelectorAll('#rows .row').length === 3, null, { timeout: 30000 });
+      const ed = <T>(fn: string, ...args: unknown[]) => page.evaluate(([f, a]) => (window as any).__aveEditor[f as string](...(a as unknown[])), [fn, args] as const) as Promise<T>;
+      const idle = () => page.waitForFunction(() => !(window as any).__aveEditor.busy, null, { timeout: 15000 });
+      const settle = async () => {
+        await page.waitForTimeout(250);
+        await idle();
+      };
+      const vol = () => doc().tracks[1].clips[0].volume;
+      // 1) a single click on the volume line selects the clip and adds nothing (#3)
+      let lp = (await ed<{ x: number; y: number }>('linePos', 'score-a', 4))!;
+      await page.mouse.click(lp.x, lp.y);
+      await settle();
+      assert(vol() === 0.58 && (await page.evaluate(() => (window as any).__aveEditor.selection.join())) === 'score-a', `click: ${JSON.stringify(vol())}`);
+      lines.push('#3 single click on the volume line: score-a selected, file unchanged');
+      // 2) double-click adds a point
+      await page.mouse.dblclick(lp.x, lp.y);
+      await settle();
+      assert(Array.isArray(vol()) && vol().length === 3 && vol()[1].t === 4 && vol()[2].t === 'end', JSON.stringify(vol()));
+      lines.push(`#3 double-click on the line: point added → ${JSON.stringify(vol())}`);
+      // 3) drag it 20 px down with a little horizontal jitter: a moderate dB change, time unchanged, readout right (#2, #5)
+      let pp = (await ed<{ x: number; y: number }>('pointPos', 'score-a', 1))!;
+      await page.mouse.move(pp.x, pp.y);
+      await page.mouse.down();
+      await page.mouse.move(pp.x + 2, pp.y + 10, { steps: 4 });
+      await page.mouse.move(pp.x - 2, pp.y + 20, { steps: 4 });
+      const tipText = await page.evaluate(() => (document.querySelector('.dragtip') as HTMLElement).textContent);
+      await page.mouse.up();
+      await settle();
+      const dDb = 20 * Math.log10(vol()[1].v / 0.58);
+      assert(vol()[1].t === 4 && dDb < -4 && dDb > -12, `drag 20 px: ${JSON.stringify(vol()[1])} (${dDb.toFixed(1)} dB)`);
+      assert(/4 s in clip · 7\.8 s in the film/.test(tipText ?? ''), `readout: ${tipText}`);
+      lines.push(`#2/#5 drag 20 px down (±2 px jitter): ${dDb.toFixed(1)} dB, time stays 4 s; readout while dragging: "${tipText}"`);
+      // 4) Shift = fine
+      pp = (await ed<{ x: number; y: number }>('pointPos', 'score-a', 1))!;
+      const v0 = vol()[1].v;
+      await page.keyboard.down('Shift');
+      await page.mouse.move(pp.x, pp.y);
+      await page.mouse.down();
+      await page.mouse.move(pp.x, pp.y + 20, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
+      await settle();
+      const fineDb = 20 * Math.log10(vol()[1].v / v0);
+      assert(Math.abs(fineDb) < 2.5 && Math.abs(fineDb) > 0.3, `fine: ${fineDb}`);
+      lines.push(`#2 Shift-drag 20 px: ${fineDb.toFixed(2)} dB`);
+      // 5) two drags right after each other: add a 2nd point (Ctrl+click), drag both without waiting (#4)
+      lp = (await ed<{ x: number; y: number }>('linePos', 'score-a', 8))!;
+      await page.keyboard.down('Control');
+      await page.mouse.click(lp.x, lp.y);
+      await page.keyboard.up('Control');
+      await settle();
+      assert(vol().length === 4, `ctrl+click: ${JSON.stringify(vol())}`);
+      const before2 = vol();
+      for (const [i, dy] of [[1, -15], [2, 25]] as const) {
+        const q = (await ed<{ x: number; y: number }>('pointPos', 'score-a', i))!;
+        await page.mouse.move(q.x, q.y);
+        await page.mouse.down();
+        await page.mouse.move(q.x, q.y + dy, { steps: 4 });
+        await page.mouse.up(); // no waiting between the two drags
+      }
+      await settle();
+      const after = vol();
+      assert(after[1].v > before2[1].v && after[2].v < before2[2].v && after[1].t === 4 && after[2].t === 8, `two drags: ${JSON.stringify(before2)} -> ${JSON.stringify(after)}`);
+      lines.push(`#4 two drags back to back: both written → ${JSON.stringify(after.slice(1, 3))}`);
+      // 6) double-click a point: type -6 dB
+      pp = (await ed<{ x: number; y: number }>('pointPos', 'score-a', 2))!;
+      await page.mouse.dblclick(pp.x, pp.y);
+      await page.waitForSelector('.pointpop input');
+      await page.fill('.pointpop input', '-6');
+      await page.keyboard.press('Enter');
+      await settle();
+      assert(Math.abs(vol()[2].v - 0.501) < 0.002, `typed: ${JSON.stringify(vol()[2])}`);
+      lines.push(`#2 double-click a point, type −6 dB → ${JSON.stringify(vol()[2])}`);
+      // 7) track height: drag the grip of the score row
+      const h0 = await page.evaluate(() => (document.querySelectorAll('#rows .row')[1] as HTMLElement).getBoundingClientRect().height);
+      const grip = await page.evaluate(() => {
+        const b = (document.querySelectorAll('#rows .row')[1].querySelector('.rowgrip') as HTMLElement).getBoundingClientRect();
+        return { x: b.left + 100, y: b.top + b.height / 2 };
+      });
+      await page.mouse.move(grip.x, grip.y);
+      await page.mouse.down();
+      await page.mouse.move(grip.x, grip.y + 80, { steps: 5 });
+      await page.mouse.up();
+      const h1 = await page.evaluate(() => (document.querySelectorAll('#rows .row')[1] as HTMLElement).getBoundingClientRect().height);
+      assert(h1 > h0 + 60, `height ${h0} -> ${h1}`);
+      lines.push(`#2 track height dragged ${Math.round(h0)} → ${Math.round(h1)} px`);
+      // 8) fader: dB readout, double-click to type, double-click the fader for 0 dB (#7)
+      const dbEl = await page.evaluate(() => {
+        const b = (document.querySelectorAll('#rows .row')[1].querySelector('.db') as HTMLElement).getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      });
+      await page.mouse.dblclick(dbEl.x, dbEl.y);
+      await page.waitForSelector('.inline-num');
+      await page.fill('.inline-num', '-3');
+      await page.keyboard.press('Enter');
+      await settle();
+      assert(Math.abs(doc().tracks[1].volume - 0.708) < 0.002, `fader typed: ${doc().tracks[1].volume}`);
+      const fader = await page.evaluate(() => {
+        const b = (document.querySelectorAll('#rows .row')[1].querySelector('.slider') as HTMLElement).getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      });
+      await page.mouse.dblclick(fader.x, fader.y);
+      await settle();
+      assert(doc().tracks[1].volume === 1, `fader reset: ${doc().tracks[1].volume}`);
+      lines.push('#7 fader: double-click the dB readout, type −3 → volume 0.708; double-click the fader → 1 (0 dB)');
+      // 9) master settings (#6)
+      await page.click('#bmaster');
+      await page.selectOption('#insp select', '-14');
+      await settle();
+      await page.click('#insp input[type=checkbox]');
+      await settle();
+      assert(doc().audio?.loudness === -14 && doc().audio?.limiter === false, `master: ${JSON.stringify(doc().audio)}`);
+      lines.push(`#6 Master: target −14 LUFS, limiter off → "audio": ${JSON.stringify(doc().audio)}`);
+      // 10) marquee over the 40 typing sounds, gain −6 dB on all (#8)
+      const row3 = await page.evaluate(() => (document.querySelectorAll('#rows .row')[2].querySelector('canvas') as HTMLElement).getBoundingClientRect().toJSON());
+      const first = (await ed<any>('clipRect', 'typing[0]')) ?? (await page.evaluate(() => null));
+      void first;
+      await page.mouse.move(row3.left + 2, row3.top + 4);
+      await page.mouse.down();
+      await page.mouse.move(row3.right - 2, row3.bottom - 4, { steps: 6 });
+      await page.mouse.up();
+      const n = await page.evaluate(() => (window as any).__aveEditor.selection.length);
+      assert(n === 40, `marquee selected ${n}`);
+      await page.fill('#insp .field input[type=number]', '-6');
+      await page.keyboard.press('Enter');
+      await settle();
+      const vols = doc().tracks[2].clips.map((c: any) => c.volume);
+      assert(vols.every((v: number) => Math.abs(v - 0.2) < 0.002), `gain: ${vols.slice(0, 4)}`);
+      lines.push(`#8 marquee selected ${n} short clips; gain −6 dB → all 40 volumes 0.4 → ${vols[0]}`);
+      // 11) crossfade handle between score-a and score-b (#9)
+      const ra = (await ed<any>('clipRect', 'score-b'))!;
+      const hy = (ra.top + ra.bottom) / 2;
+      await page.mouse.move(ra.left, hy);
+      await page.mouse.down();
+      await page.mouse.move(ra.left + 40, hy, { steps: 5 });
+      await page.mouse.up();
+      await settle();
+      const xf = doc().tracks[1].clips[1].crossfade;
+      assert(xf > 0.3 && xf < 6, `crossfade ${xf}`);
+      lines.push(`#9 dragged the crossfade handle → "crossfade": ${xf}`);
+      // 12) audio inside a group: select it in the group's sound band and set its level (#9)
+      const wr = (await ed<any>('clipRect', 'whoosh'))!;
+      await page.mouse.click(wr.left + 2, (wr.top + wr.bottom) / 2);
+      await settle();
+      assert((await page.evaluate(() => (window as any).__aveEditor.selection.join())) === 'whoosh', 'whoosh not selected');
+      const volInput = await page.evaluate(() => {
+        const f = [...document.querySelectorAll('#insp .field')].find((x) => x.firstElementChild?.textContent === 'Volume');
+        return !!f;
+      });
+      assert(volInput, 'no volume field for the group audio');
+      await page.evaluate(() => {
+        const f = [...document.querySelectorAll('#insp .field')].find((x) => x.firstElementChild?.textContent === 'Volume')!;
+        const i = f.querySelector('input') as HTMLInputElement;
+        i.value = '-9';
+        i.dispatchEvent(new Event('change'));
+      });
+      await settle();
+      const wv = doc().tracks[0].clips[1].clips[0].volume;
+      assert(Math.abs(wv - 0.355) < 0.002, `group audio volume ${wv}`);
+      lines.push(`#9 audio clip inside group "scene": selected in its band, −9 dB → "volume": ${wv}`);
+      await page.screenshot({ path: path.join(outDir, 'editor-r6.png') });
+      return lines.join('\n');
+    } catch (e) {
+      // say how far it got, and what the page was doing
+      const state = await browser.contexts()[0]?.pages()[0]?.evaluate(() => ({ busy: (window as any).__aveEditor?.busy, chip: document.getElementById('busychip')?.className })).catch(() => null);
+      throw new Error(
+        `${(e as Error).message}\n  passed so far: ${lines.length ? lines.join(' | ') : 'nothing'}\n  page: ${JSON.stringify(state)}\n  last requests: ${net.slice(-14).join('; ')}\n  server log: ${serverLog().split('\n').slice(-8).join(' / ')}`,
+      );
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
+await step('5C editing: move with snapping, trim, picture drag/scale, text in place, add text/track/media, delete, all as file edits', async () => {
+  const dir = path.join(outDir, 'r5c');
+  fs.mkdirSync(dir, { recursive: true });
+  const A = path.relative(dir, path.join(root, 'examples', 'assets')).replace(/\\/g, '/') + '/';
+  const proj = {
+    schemaVersion: 1,
+    canvas: { width: 1280, height: 720, fps: 30 },
+    tracks: [
+      { id: 'bg', type: 'visual', clips: [{ id: 'back', type: 'color', color: '#102030', start: 0, duration: 10 }] },
+      { id: 'fg', type: 'visual', clips: [{ id: 'card', type: 'shape', size: [300, 200], fill: '#3bb3a3', start: 1, duration: 4, position: [400, 360] }, { id: 'title', type: 'text', text: 'Hello', start: 6, duration: 3, fontSize: 80, position: [900, 360] }] },
+    ],
+  };
+  const file = path.join(dir, 'p.json');
+  fs.writeFileSync(file, JSON.stringify(proj, null, 1));
+  const doc = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  return withPreview(file, async (url) => {
+    const browser = await launchBrowser();
+    const lines: string[] = [];
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
+      await page.goto(url);
+      await page.waitForFunction(() => (window as any).__aveEditor && document.querySelectorAll('#rows .row').length === 2, null, { timeout: 30000 });
+      const ed = <T>(fn: string, ...args: unknown[]) => page.evaluate(([f, a]) => (window as any).__aveEditor[f as string](...(a as unknown[])), [fn, args] as const) as Promise<T>;
+      const settle = async () => {
+        await page.waitForTimeout(250);
+        await page.waitForFunction(() => !(window as any).__aveEditor.busy, null, { timeout: 15000 });
+      };
+      // move "card" so its start lands near 6 s (title starts there): it snaps to exactly 5 s end → 6? we drag its start to ~2.95 s and expect a snap to 3? — use the playhead
+      await page.evaluate(() => (window as any).__avePreview.seekExact(90)); // 3.0 s
+      let r = (await ed<any>('clipRect', 'card'))!;
+      const pps = (r.right - r.left) / 4;
+      await page.mouse.move(r.left + 20, (r.top + r.bottom) / 2);
+      await page.mouse.down();
+      await page.mouse.move(r.left + 20 + 2 * pps - 5, (r.top + r.bottom) / 2, { steps: 6 }); // ~1.97 s later → start ≈ 2.97 → snaps to the playhead 3.0
+      await page.mouse.up();
+      await settle();
+      assert(doc().tracks[1].clips[0].start === 3, `move+snap: ${doc().tracks[1].clips[0].start}`);
+      lines.push('move "card" by dragging; its start snapped to the playhead → "start": 3');
+      // trim its end to 6 s (snaps to title's start)
+      r = (await ed<any>('clipRect', 'card'))!;
+      await page.mouse.move(r.right - 1, (r.top + r.bottom) / 2);
+      await page.mouse.down();
+      await page.mouse.move(r.right - 1 - pps * 1 + 4, (r.top + r.bottom) / 2, { steps: 6 });
+      await page.mouse.up();
+      await settle();
+      assert(doc().tracks[1].clips[0].duration === 3, `trim: ${JSON.stringify(doc().tracks[1].clips[0])}`);
+      lines.push('trim its end by dragging the edge → "duration": 3 (snapped to 6 s = the title start)');
+      // picture: drag "card" on the canvas by 100 px (screen) and scale it with a corner handle
+      await page.evaluate(() => (window as any).__avePreview.seekExact(120)); // 4 s, card visible
+      const geo = await page.evaluate(() => {
+        const c = document.getElementById('canvas')!.getBoundingClientRect();
+        return { left: c.left, top: c.top, s: c.width / 1280 };
+      });
+      const cx = geo.left + 400 * geo.s;
+      const cy = geo.top + 360 * geo.s;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + 100 * geo.s, cy + 50 * geo.s, { steps: 6 });
+      await page.mouse.up();
+      await settle();
+      const pos = doc().tracks[1].clips[0].position;
+      assert(Math.abs(pos[0] - 500) <= 2 && Math.abs(pos[1] - 410) <= 2, `canvas move: ${pos}`);
+      lines.push(`drag the shape on the picture by (100, 50) project px → "position": ${JSON.stringify(pos)}`);
+      await page.waitForSelector('.selbox .se');
+      const se = await page.evaluate(() => {
+        const b = document.querySelector('.selbox .se')!.getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      });
+      await page.mouse.move(se.x, se.y);
+      await page.mouse.down();
+      await page.mouse.move(se.x + 90 * geo.s, se.y + 60 * geo.s, { steps: 6 });
+      await page.mouse.up();
+      await settle();
+      const sc = doc().tracks[1].clips[0].scale;
+      assert(typeof sc === 'number' && sc > 1.2 && sc < 1.8, `scale ${sc}`);
+      lines.push(`drag a corner handle → "scale": ${sc}`);
+      // text in place: double-click the title on the picture at 7 s
+      await page.evaluate(() => (window as any).__avePreview.seekExact(210));
+      await page.mouse.dblclick(geo.left + 900 * geo.s, geo.top + 360 * geo.s);
+      await page.waitForSelector('.inline-text');
+      await page.fill('.inline-text', 'Hello, editor');
+      await page.keyboard.press('Control+Enter');
+      await settle();
+      assert(doc().tracks[1].clips[1].text === 'Hello, editor', `text: ${doc().tracks[1].clips[1].text}`);
+      lines.push('double-click the title on the picture, type, Ctrl+Enter → "text": "Hello, editor"');
+      // add a text clip and a track; upload a media file; delete a clip
+      await page.click('#baddclip');
+      await page.click('.menu button:text("Text")');
+      await settle();
+      const added = doc().tracks[1].clips.find((c: any) => c.id?.startsWith('text-'));
+      assert(added && added.start === 7 && added.text === 'New text', `add text: ${JSON.stringify(doc().tracks[1].clips)}`);
+      await page.click('#baddtrack');
+      await page.click('.menu button:text("Audio track")');
+      await settle();
+      assert(doc().tracks.some((t: any) => t.type === 'audio'), 'no audio track added');
+      const up = await page.evaluate(async (bytes) => {
+        const r2 = await fetch('/api/upload?name=beep.wav', { method: 'POST', body: new Uint8Array(bytes) });
+        return r2.json();
+      }, [...fs.readFileSync(path.join(root, 'examples', 'assets', 'beep.wav'))]);
+      assert(up.src === 'assets/beep.wav' && fs.existsSync(path.join(dir, 'assets', 'beep.wav')), JSON.stringify(up));
+      await page.evaluate((id) => (window as any).__aveEditor.selectClips([id]), added.id);
+      await page.keyboard.press('Delete');
+      await settle();
+      assert(!doc().tracks[1].clips.some((c: any) => c.id === added.id), 'delete failed');
+      lines.push(`+ Clip → Text: ${added.id} at 7 s; + Track → Audio track; upload → ${up.src}; Delete key removed ${added.id}`);
+      await page.screenshot({ path: path.join(outDir, 'editor-5c.png') });
+      return lines.join('\n');
     } finally {
       await browser.close();
     }

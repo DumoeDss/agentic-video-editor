@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type http from 'node:http';
-import { applyEdits, applySource, EditError, locate, type EditOp, type SourceOp } from '../core/edit-ops.ts';
+import { applyEdits, changesOf, EditError, locate, replayChanges, type Change, type EditOp, type SourceOp } from '../core/edit-ops.ts';
 import { valueAt } from '../core/jsonc-edit.ts';
 import { loadProject, type LoadResult } from './project-loader.ts';
 import { assetPeaks, monitorMix, wavFromFloat, audioKey } from './audio.ts';
@@ -21,6 +21,8 @@ interface Entry {
   after: string;
   forward: SourceOp[];
   inverse: SourceOp[];
+  /** per op: the value at its path before and after (for undo/redo on a file changed meanwhile) */
+  changes: Change[];
 }
 
 export interface EditorHost {
@@ -106,13 +108,18 @@ export function createEditor(host: EditorHost) {
     if (r.text === before) return { changed: false, notes: r.notes, history: state() };
     const label = body.label ?? 'edit';
     const load = await commit(r.text, label);
-    undo.push({ label, before, after: r.text, forward: r.forward, inverse: r.inverse });
+    undo.push({ label, before, after: r.text, forward: r.forward, inverse: r.inverse, changes: changesOf(before, r.forward) });
     if (undo.length > 200) undo.shift();
     redo.length = 0;
     return { changed: true, rev: load.rev, notes: r.notes, project: load.project, issues: load.issues, history: state() };
   }
 
-  /** Step through history; if the file changed on disk since, replay the (inverse) ops on it instead. */
+  /**
+   * Step through history. When the file is exactly as this edit left it, its previous bytes come
+   * back. When it changed on disk since (another program, the agent), the edit is reverted change by
+   * change, and only where the file still holds what the edit wrote — down to single keyframes and
+   * fields; anything changed meanwhile is a conflict: nothing is written and the history is cleared.
+   */
   async function step(dir: 'undo' | 'redo') {
     const from = dir === 'undo' ? undo : redo;
     const to = dir === 'undo' ? redo : undo;
@@ -123,9 +130,14 @@ export function createEditor(host: EditorHost) {
     if (cur === (dir === 'undo' ? e.after : e.before)) text = dir === 'undo' ? e.before : e.after;
     else {
       try {
-        text = (dir === 'undo' ? e.inverse : e.forward).reduce((t, op) => applySource(t, op), cur);
+        text = replayChanges(cur, e.changes, dir);
       } catch (err) {
-        throw new EditError(`cannot ${dir} "${e.label}": the file changed on disk in the same place (${(err as Error).message})`, 409);
+        undo.length = 0;
+        redo.length = 0;
+        throw new EditError(
+          `cannot ${dir} "${e.label}": ${(err as Error).message}. The file on disk is unchanged; the undo history was cleared because it no longer matches the file.`,
+          409,
+        );
       }
     }
     const load = await commit(text, `${dir} ${e.label}`);
@@ -181,6 +193,26 @@ export function createEditor(host: EditorHost) {
         res.writeHead(200, { 'content-type': 'audio/wav', 'cache-control': 'public, max-age=3600' });
         fs.createReadStream(f).pipe(res);
         return true;
+      }
+      if (req.method === 'POST' && p === '/api/upload') {
+        // a media file dropped / picked in the page: saved next to the project (assets/), never overwriting
+        const url = new URL(req.url ?? '/', 'http://x');
+        const name = path.basename(url.searchParams.get('name') ?? '').replace(/[^\w.\- ]+/g, '_');
+        const ext = path.extname(name).toLowerCase();
+        const kind = /^\.(mp4|mov|m4v|webm|mkv)$/.test(ext) ? 'video' : /^\.(png|jpe?g|webp|gif|bmp|avif|svg)$/.test(ext) ? 'image' : /^\.(wav|mp3|m4a|aac|flac|ogg|opus)$/.test(ext) ? 'audio' : null;
+        if (!name || !kind) return json(res, 415, { error: `not a video, image or audio file: ${name}` }), true;
+        const dir = path.join(path.dirname(file), 'assets');
+        fs.mkdirSync(dir, { recursive: true });
+        let target = path.join(dir, name);
+        for (let i = 2; fs.existsSync(target); i++) target = path.join(dir, `${path.basename(name, ext)}-${i}${ext}`);
+        await new Promise<void>((resolve, reject) => {
+          const out = fs.createWriteStream(target);
+          req.pipe(out);
+          out.on('finish', () => resolve());
+          out.on('error', reject);
+          req.on('error', reject);
+        });
+        return json(res, 200, { src: path.relative(path.dirname(file), target).replace(/\\/g, '/'), kind }), true;
       }
       m = /^\/api\/peaks\/([0-9a-f]+)$/.exec(p);
       if (req.method === 'GET' && m) {

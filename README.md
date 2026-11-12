@@ -168,7 +168,8 @@ few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the
   10-bit, HDR10 (tone-mapped to SDR with a fixed Hable curve — not a grading tool), VP9 alpha WebM,
   ProRes 4444 alpha, audio-only MP4. Not verified with footage from actual phones/cameras; GIF and
   animated WebP are stills.
-- **Audio**: linear fades only; no automatic ducking (use volume keyframes); the limiter is a single-band
+- **Audio**: fades are linear (envelope points can be eased); ducking keys on one track's level (no
+  sidechain EQ); the limiter is a single-band
   peak limiter (heavy limiting of very peaky material is warned about, not hidden); group opacity/fades
   do not affect the audio inside a group.
 - **Layout check**: boxes follow keyframes and whole-block text animations; per-character offsets and
@@ -179,8 +180,13 @@ few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the
   GPU/driver (identical between preview, `frame` and `render` on one machine); `AVE_GPU=software` for
   machine-independent output. While playing, the preview renders module frames best-effort (it may skip).
 - **Nested comps** mix their audio only at speed 1 (a warning says so otherwise).
-- **Editor** (`ave preview`): mixing is editable (envelopes, fades, faders, pan, EQ, compressor, ducking,
-  crossfades, monitor solo); moving/trimming clips, picture properties and adding clips/tracks are the next
-  step (edit the file for those). What you hear while dragging follows the edit with ~0.2–1 s latency
-  (the server re-mixes with the render code).
+- **Editor** (`ave preview`): mixing (envelopes, fades, faders, pan, EQ, compressor, ducking, crossfades,
+  monitor solo), moving/trimming clips with snapping, on-canvas move/scale/rotate, in-place text editing,
+  a property panel, and adding/deleting clips and tracks and media are editable. Not yet: rich text
+  (text runs) is edited in the file, not in place; a single copy made by `repeat` cannot be deleted (the
+  editor refuses and says so; edit the `repeat`); while dragging on the canvas the box and values follow the mouse and the picture
+  updates on release; transitions, effects lists, masks and module code are edited in the file. What you
+  hear while dragging follows the edit with ~0.2–1 s latency (the server re-mixes with the render code).
+  Undo after the file was changed elsewhere reverts only what still holds the edit's value; otherwise it
+  refuses, writes nothing and clears the history.
 - **Platform**: developed and verified on Windows 11 only.
