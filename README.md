@@ -7,7 +7,7 @@ pixels, in the preview and in the export.
 
 ```
 edit project.json  ──►  ave validate  ──►  ave frame --sheet / --time  (look)  ──►  ave render --preview  ──►  ave render
-                         precise errors      PNGs in ~2 s                            draft mp4                  final mp4
+                         precise errors      PNGs in ~1 s (warm)                     draft mp4                  final mp4
 ```
 
 ## Install
@@ -42,6 +42,7 @@ node ave.mjs render examples/demo.json -o out/part.mp4 --from 10 --to 12      # 
 node ave.mjs preview examples/demo.json                  # http://127.0.0.1:4870/ (hot reload)
 node ave.mjs list                                        # registered transitions/effects/text animations/easings/clip types
 node ave.mjs init my/project.json                        # starter project
+node ave.mjs daemon stop                                 # stop the warm render daemon that `frame` keeps (10 idle min)
 npm test                                                 # unit tests (schema, keyframes, timeline, …)
 node scripts/acceptance.ts                               # end-to-end acceptance checks (~3 min), report in out/acceptance/
 ```
@@ -93,27 +94,42 @@ Nothing goes to the system temp folder or the user profile:
 | outputs | only where `-o` says |
 | probe results, frame indexes, extracted video frames, audio mixes, browser bundles | `.cache/` in the repo (`AVE_CACHE_DIR` to move; safe to delete any time) |
 | temp files of the tool and child processes: headless Chrome profiles, Playwright artifacts | `.cache/tmp/` (`AVE_TMP_DIR`; `TEMP`/`TMP` are redirected there; entries older than a day are pruned) |
+| warm render daemon state + log | `.cache/daemon/` (the daemon is a background `node ave.mjs __daemon` process with one headless Chrome; it exits after 10 idle minutes; `node ave.mjs daemon stop`) |
 | npm cache (only when running npm in this folder) | `.cache/npm/` via `.npmrc` |
 
 Extracted frames take roughly 100–400 KB per 1080p frame of every video frame used.
 
 ## Performance (this machine: 24 threads, Chrome 157, ffmpeg 8.0)
 
-Numbers from `node scripts/acceptance.ts` on `examples/demo.json` (1920×1080, 30 fps, 15 s, 7 tracks):
+Measured with `node scripts/acceptance.ts` and by hand on `examples/demo.json` (1920×1080, 30 fps, 15 s, 7 tracks):
 
-| task | time |
+| task | wall time |
 |---|---|
 | `validate` / `info` | ~0.45 s |
-| `frame` (1–6 frames, includes starting Chrome) | ~2–4 s; each extra 1080p frame ~0.1 s |
-| `frame --sheet 12/16` | ~3.5–5 s |
-| `render` 1080p30, 15 s | ~19 s ≈ **1.3 s per second of video** (≈ 24 fps) |
-| `render --preview` (960×540, ultrafast) | ~12 s ≈ 0.8 s per second of video |
+| `frame`, 1–6 frames, warm render daemon | **~0.7–1.2 s** per command (render itself ~0.15–0.2 s) |
+| `frame --sheet 16`, warm | ~1.0 s |
+| `frame`, first call (starts the daemon) or `--no-daemon` | ~3–4 s |
+| `render` 1080p30, 15 s | 16.5–19.6 s ≈ **1.1–1.3 s per second of video** (23–27 fps) |
+| `render --preview` (960×540, ultrafast) | ~6.5–8 s ≈ 0.45–0.55 s per second of video |
+| `render --from 10 --to 12` (2 s at 1080p) | ~11 s (≈ 4–5 s is fixed start-up: 4 Chrome workers + encoder) |
 
-First runs on new media add the one-time frame extraction (ffmpeg, cached afterwards).
+First use of a video file adds a one-time frame extraction (ffmpeg, cached afterwards; ~1–3 s per
+few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the slowest effects.
 
 ## Known limitations
 
-See the final section of the delivery notes; in short: playback in the preview uses approximate video
-frames (exact when paused); text shaping is custom (no bidi/justify/hyphenation; complex scripts other
-than CJK/Latin are untested); audio clipping is hard-clipped (no limiter); GIF/animated WebP are stills;
-heavy blurs and many shadows are the slowest parts of rendering.
+- **Preview playback is approximate for video clips** (it plays `<video>` elements and renders at display
+  size); paused/scrubbed frames are exact. Scrubbing onto never-extracted video frames waits for ffmpeg
+  (~0.1–0.3 s per new position).
+- **Text layout is custom** (canvas, per glyph): Latin + CJK wrapping, letter spacing, kinsoku for closing
+  punctuation. No bidi/RTL, justification, hyphenation or vertical text; complex scripts are untested.
+  Intermediate font weights (e.g. 500) depend on which faces the font family really has.
+- **Pixel-identical output is per machine**: it relies on the same installed fonts and the same Chrome
+  build. Different machines give visually equal, not bit-equal, frames.
+- **Media coverage**: tested with ffmpeg-generated H.264/AAC/MP3/WAV/PNG/JPG/SVG. VFR phone footage,
+  rotation metadata, HDR/10-bit (converted to 8-bit without tone mapping), alpha video (PNG frame cache)
+  and odd edit lists are implemented but not tested with real-world files. GIF/animated WebP are stills.
+- **Audio**: plain sum with hard clipping above 0 dBFS (no limiter/normalization); linear fades only;
+  no automatic ducking (use volume keyframes).
+- **Disk**: the frame cache keeps every extracted frame (≈100–400 KB per 1080p frame) until `.cache` is deleted.
+- **Platform**: developed and verified on Windows 11 only.
