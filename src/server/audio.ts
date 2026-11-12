@@ -26,7 +26,8 @@ import {
   truePeak,
   type LimiterResult,
 } from '../core/loudness.ts';
-import type { AnimV, AssetInfo, RClip, RProject } from '../core/types.ts';
+import type { AnimV, AssetInfo, RClip, RProject, TrackMix } from '../core/types.ts';
+import { applyCompressor, applyEq, duckGain, panGains, type EqBand } from '../core/dsp.ts';
 
 export const SAMPLE_RATE = 48000;
 
@@ -56,14 +57,52 @@ interface Contribution {
   outer: Array<{ volume: AnimV<number>; offset: number }>;
   /** cut by a composition: de-click the new edges */
   trimmed: boolean;
+  /** clip balance (animatable, clip-local time) and EQ */
+  pan?: AnimV<number>;
+  eq?: EqBand[];
+  /** equal-power crossfade windows (s): in = centered on the clip start, out = centered on its end */
+  xIn?: number;
+  xOut?: number;
+  /** the track's mixer channel, when it has processing (or keys another track's ducking) */
+  mix?: TrackMix;
 }
 
 function placed(c: RClip): Pick<Contribution, 'start' | 'duration' | 'startFrame' | 'endFrame' | 'localOffset' | 'clipDuration' | 'trackTime0' | 'outer' | 'trimmed'> {
   return { start: c.start, duration: c.duration, startFrame: c.startFrame, endFrame: c.endFrame, localOffset: 0, clipDuration: c.duration, trackTime0: c.start, outer: [], trimmed: false };
 }
 
+/** Extend the two clips of every audio crossfade by half the window each (the cut stays in the middle). */
+function applyCrossfades(out: Contribution[], fps: number): void {
+  for (const b of out) {
+    const d = b.clip.props.crossfade as number | undefined;
+    if (!d || b.clip.type !== 'audio' || b.trimmed) continue;
+    const a = out.find((o) => o !== b && o.trackId === b.trackId && o.clip.type === 'audio' && !o.trimmed && o.endFrame === b.startFrame);
+    if (!a) continue;
+    const half = d / 2;
+    // B starts early by up to half the window (as much source audio as there is before its in-point)
+    const pre = Math.min(half, b.seek / b.speed);
+    b.start -= pre;
+    b.duration += pre;
+    b.seek -= pre * b.speed;
+    b.localOffset = -pre;
+    b.startFrame = Math.round(b.start * fps);
+    b.xIn = d;
+    // A plays on for half the window (silence if its file ends)
+    a.duration += half;
+    a.endFrame = Math.round((a.start + a.duration) * fps);
+    a.xOut = d;
+  }
+}
+
 function contributions(p: RProject): Contribution[] {
   const out: Contribution[] = [];
+  // tracks that other tracks duck under need their own sum, like tracks with processing
+  const keys = new Set<string>();
+  for (const t of p.tracks) {
+    const u = t.mix?.duck?.under;
+    if (u !== undefined && !t.mix?.duck?.bypass) for (const k of Array.isArray(u) ? u : [u]) keys.add(k);
+  }
+  const mixOf = (t: RProject['tracks'][number]): TrackMix | undefined => t.mix ?? (keys.has(t.id) ? {} : undefined);
   for (const { clip: c, track: t } of allClips(p)) {
     if (c.type === 'comp') {
       // a nested composition's audio, placed at the comp clip and cut to its window (speed 1 only)
@@ -94,9 +133,10 @@ function contributions(p: RProject): Contribution[] {
     if (!c.asset) continue;
     const a = p.assets[c.asset];
     if (!a?.hasAudio) continue;
+    const own = { pan: c.props.pan as AnimV<number> | undefined, eq: (c.props.eq as EqBand[] | undefined)?.length ? (c.props.eq as EqBand[]) : undefined, mix: mixOf(t) };
     if (t.type === 'audio' || c.type === 'audio') {
       // audio clips: on audio tracks, or inside a group on a visual track
-      if (t.type === 'audio' ? t.muted : t.hidden) continue;
+      if (t.type === 'audio' ? t.muted : t.hidden || t.muted) continue;
       out.push({
         clip: c,
         trackId: t.id,
@@ -104,13 +144,14 @@ function contributions(p: RProject): Contribution[] {
         seek: c.props.in ?? 0,
         speed: c.props.speed ?? 1,
         volume: c.props.volume ?? 1,
-        trackVolume: t.type === 'audio' ? t.volume : 1,
+        trackVolume: t.volume,
         fadeIn: c.props.fadeIn ?? 0,
         fadeOut: c.props.fadeOut ?? 0,
         ...placed(c),
+        ...own,
       });
     } else if (c.type === 'video') {
-      if (t.hidden || c.props.muted) continue;
+      if (t.hidden || t.muted || c.props.muted) continue;
       // video source time 0 = first video frame; audio is taken from the same absolute time
       const seek = (a.videoStart ?? 0) - (a.formatStart ?? 0) + (c.props.in ?? 0);
       out.push({
@@ -120,14 +161,24 @@ function contributions(p: RProject): Contribution[] {
         seek,
         speed: c.props.speed ?? 1,
         volume: c.props.volume ?? 1,
-        trackVolume: 1,
+        trackVolume: t.volume,
         fadeIn: c.props.fadeIn ?? 0,
         fadeOut: c.props.fadeOut ?? 0,
         ...placed(c),
+        ...own,
       });
     }
   }
+  applyCrossfades(out, p.fps);
   return out;
+}
+
+/** The project's tracks that get their own sum and processing chain, by id. */
+function mixTracks(p: RProject, list: Contribution[]): Map<string, { mix: TrackMix; volume: AnimV<number> }> {
+  const m = new Map<string, { mix: TrackMix; volume: AnimV<number> }>();
+  for (const c of list) if (c.mix && !m.has(c.trackId)) m.set(c.trackId, { mix: c.mix, volume: c.trackVolume });
+  for (const t of p.tracks) if (t.mix && !m.has(t.id)) m.set(t.id, { mix: t.mix, volume: t.volume });
+  return m;
 }
 
 function atempoChain(speed: number): string[] {
@@ -179,6 +230,8 @@ interface RawMix {
   tracks?: Map<string, Float32Array>;
   /** per-clip loudness / peak of its own contribution (only with `detail`) */
   clips?: Array<{ c: Contribution; integrated: number; peakDb: number }>;
+  /** per processed track: largest compressor / ducking gain reduction (dB) */
+  trackInfo?: Record<string, { compressorMaxDb: number; duckMaxDb: number }>;
 }
 
 /** Sum the contributions for timeline frames [fromFrame, toFrame) (no master stage). */
@@ -193,20 +246,38 @@ async function mixRaw(p: RProject, fromFrame: number, toFrame: number, detail = 
   const clips: RawMix['clips'] = detail ? [] : undefined;
   const BLOCK = 64;
   const declick = 0.003;
+  // tracks with a processing chain (or that key another track's ducking) are summed separately;
+  // all other clips are added straight into the mix exactly as before (bit-identical output)
+  const routed = mixTracks(p, list);
+  const trackBufs = new Map<string, Float32Array>();
+  for (const id of routed.keys()) trackBufs.set(id, new Float32Array(total * 2));
   list.forEach((c, ci) => {
     const pcm = pcms[ci];
     const clipStart = Math.round((c.start - t0) * SAMPLE_RATE);
     const len = Math.round(c.duration * SAMPLE_RATE);
     const avail = pcm.length / 2;
+    const ownChain = trackBufs.get(c.trackId);
     const gainAt = (i: number) => {
       const local = i / SAMPLE_RATE + c.localOffset;
-      let g = (evalAnim(c.volume, local) as number) * (evalAnim(c.trackVolume, c.trackTime0 + local) as number);
-      const fi = Math.max(c.fadeIn, declick);
-      const fo = Math.max(c.fadeOut, declick);
-      if (local < fi) g *= Math.max(0, local / fi);
-      const rem = c.clipDuration - local;
-      if (rem < fo) g *= Math.max(0, rem / fo);
-      if (c.trimmed) {
+      // a routed track applies its volume after its chain (fader after the inserts)
+      let g = ownChain ? (evalAnim(c.volume, local) as number) : (evalAnim(c.volume, local) as number) * (evalAnim(c.trackVolume, c.trackTime0 + local) as number);
+      if (c.xIn) {
+        // equal-power crossfade in, centered on the clip start (local 0)
+        const u = Math.min(1, Math.max(0, (local + c.xIn / 2) / c.xIn));
+        g *= Math.sin((u * Math.PI) / 2);
+      } else {
+        const fi = Math.max(c.fadeIn, declick);
+        if (local < fi) g *= Math.max(0, local / fi);
+      }
+      if (c.xOut) {
+        const u = Math.min(1, Math.max(0, (local - (c.clipDuration - c.xOut / 2)) / c.xOut));
+        g *= Math.cos((u * Math.PI) / 2);
+      } else {
+        const fo = Math.max(c.fadeOut, declick);
+        const rem = c.clipDuration - local;
+        if (rem < fo) g *= Math.max(0, rem / fo);
+      }
+      if (c.trimmed || c.xIn || c.xOut) {
         for (const o of c.outer) g *= evalAnim(o.volume, o.offset + i / SAMPLE_RATE) as number;
         const e = i / SAMPLE_RATE;
         if (e < declick) g *= e / declick;
@@ -216,36 +287,111 @@ async function mixRaw(p: RProject, fromFrame: number, toFrame: number, detail = 
     };
     const iStart = Math.max(0, -clipStart);
     const iEnd = Math.min(len, total - clipStart, avail);
-    let tbuf: Float32Array | undefined;
-    let own: Float32Array | undefined;
-    if (detail) {
-      tbuf = tracks!.get(c.trackId);
-      if (!tbuf) tracks!.set(c.trackId, (tbuf = new Float32Array(total * 2)));
-      own = new Float32Array(Math.max(0, iEnd - iStart) * 2);
-    }
+    // a clip with EQ (or detail output) is rendered into its own buffer first
+    const needOwn = !!c.eq || detail;
+    const own = needOwn ? new Float32Array(Math.max(0, iEnd - iStart) * 2) : undefined;
+    const dest = ownChain ?? out;
     for (let b = iStart; b < iEnd; b += BLOCK) {
       const e = Math.min(iEnd, b + BLOCK);
       const g0 = gainAt(b);
       const g1 = gainAt(e);
       const n = e - b;
+      let pl0 = 1, pr0 = 1, pl1 = 1, pr1 = 1;
+      if (c.pan !== undefined) {
+        [pl0, pr0] = panGains(evalAnim(c.pan, b / SAMPLE_RATE + c.localOffset) as number);
+        [pl1, pr1] = panGains(evalAnim(c.pan, e / SAMPLE_RATE + c.localOffset) as number);
+      }
       for (let i = b; i < e; i++) {
         const g = g0 + ((g1 - g0) * (i - b)) / n;
-        const o = (clipStart + i) * 2;
-        const l = pcm[i * 2] * g;
-        const r = pcm[i * 2 + 1] * g;
-        out[o] += l;
-        out[o + 1] += r;
-        if (tbuf) {
-          tbuf[o] += l;
-          tbuf[o + 1] += r;
-          own![(i - iStart) * 2] = l;
-          own![(i - iStart) * 2 + 1] = r;
+        let l = pcm[i * 2] * g;
+        let r = pcm[i * 2 + 1] * g;
+        if (c.pan !== undefined) {
+          const k = (i - b) / n;
+          l *= pl0 + (pl1 - pl0) * k;
+          r *= pr0 + (pr1 - pr0) * k;
+        }
+        if (own) {
+          own[(i - iStart) * 2] = l;
+          own[(i - iStart) * 2 + 1] = r;
+        }
+        if (!c.eq) {
+          const o = (clipStart + i) * 2;
+          dest[o] += l;
+          dest[o + 1] += r;
         }
       }
     }
-    if (own) clips!.push({ c, integrated: integratedFromPrefix(kPowerPrefix(own)), peakDb: samplePeak(own).db });
+    if (c.eq && own) {
+      applyEq(own, c.eq, SAMPLE_RATE);
+      for (let i = iStart; i < iEnd; i++) {
+        const o = (clipStart + i) * 2;
+        dest[o] += own[(i - iStart) * 2];
+        dest[o + 1] += own[(i - iStart) * 2 + 1];
+      }
+    }
+    if (detail && own) {
+      if (!ownChain) {
+        let tbuf = tracks!.get(c.trackId);
+        if (!tbuf) tracks!.set(c.trackId, (tbuf = new Float32Array(total * 2)));
+        for (let i = iStart; i < iEnd; i++) {
+          const o = (clipStart + i) * 2;
+          tbuf[o] += own[(i - iStart) * 2];
+          tbuf[o + 1] += own[(i - iStart) * 2 + 1];
+        }
+      }
+      clips!.push({ c, integrated: integratedFromPrefix(kPowerPrefix(own)), peakDb: samplePeak(own).db });
+    }
   });
-  return { samples: out, frames: total, sources: list.length, list, tracks, clips };
+  // ---- track chains: EQ → compressor → volume/pan, then ducking (keyed by other tracks' chain output)
+  const trackInfo: RawMix['trackInfo'] = {};
+  const preDuck = new Map<string, Float32Array>();
+  for (const [id, { mix, volume }] of routed) {
+    const buf = trackBufs.get(id)!;
+    applyEq(buf, mix.eq, SAMPLE_RATE);
+    const compDb = applyCompressor(buf, mix.compressor, SAMPLE_RATE);
+    for (let b = 0; b < total; b += BLOCK) {
+      const e = Math.min(total, b + BLOCK);
+      const tb = t0 + b / SAMPLE_RATE;
+      const te = t0 + e / SAMPLE_RATE;
+      const v0 = evalAnim(volume, tb) as number;
+      const v1 = evalAnim(volume, te) as number;
+      const [pl0, pr0] = mix.pan !== undefined ? panGains(evalAnim(mix.pan, tb) as number) : [1, 1];
+      const [pl1, pr1] = mix.pan !== undefined ? panGains(evalAnim(mix.pan, te) as number) : [1, 1];
+      const n = e - b;
+      for (let i = b; i < e; i++) {
+        const k = (i - b) / n;
+        const v = v0 + (v1 - v0) * k;
+        buf[i * 2] *= v * (pl0 + (pl1 - pl0) * k);
+        buf[i * 2 + 1] *= v * (pr0 + (pr1 - pr0) * k);
+      }
+    }
+    preDuck.set(id, buf.slice());
+    trackInfo[id] = { compressorMaxDb: compDb, duckMaxDb: 0 };
+  }
+  for (const [id, { mix }] of routed) {
+    const d = mix.duck;
+    if (!d || d.bypass) continue;
+    const under = Array.isArray(d.under) ? d.under : [d.under];
+    const key = new Float32Array(total * 2);
+    for (const k of under) {
+      const kb = preDuck.get(k);
+      if (kb) for (let i = 0; i < kb.length; i++) key[i] += kb[i];
+    }
+    const g = duckGain(key, d, SAMPLE_RATE);
+    const buf = trackBufs.get(id)!;
+    let minG = 1;
+    for (let i = 0; i < total; i++) {
+      buf[i * 2] *= g[i];
+      buf[i * 2 + 1] *= g[i];
+      if (g[i] < minG) minG = g[i];
+    }
+    trackInfo[id].duckMaxDb = -dB(minG);
+  }
+  for (const [id, buf] of trackBufs) {
+    for (let i = 0; i < buf.length; i++) out[i] += buf[i];
+    if (tracks) tracks.set(id, buf);
+  }
+  return { samples: out, frames: total, sources: list.length, list, tracks, clips, trackInfo };
 }
 
 // ------------------------------------------------------------------ master stage
@@ -352,7 +498,12 @@ export function wavFromFloat(samples: Float32Array, channels = 2, rate = SAMPLE_
 
 /** Audio-relevant fingerprint of a project (for caching mixes and analyses). */
 export function audioKey(p: RProject, fromFrame = 0, toFrame = p.frameCount, what = 'mix'): string {
-  const parts = contributions(p).map((c) => [c.asset.id, c.asset.version, c.seek, c.speed, c.volume, c.trackVolume, c.fadeIn, c.fadeOut, c.startFrame, c.endFrame, c.trackId, c.localOffset, c.outer]);
+  const parts = contributions(p).map((c) => {
+    const base: unknown[] = [c.asset.id, c.asset.version, c.seek, c.speed, c.volume, c.trackVolume, c.fadeIn, c.fadeOut, c.startFrame, c.endFrame, c.trackId, c.localOffset, c.outer];
+    // mixing fields only when used: existing projects keep their cache keys
+    if (c.pan !== undefined || c.eq || c.xIn || c.xOut || c.mix) base.push({ pan: c.pan, eq: c.eq, xIn: c.xIn, xOut: c.xOut, mix: c.mix });
+    return base;
+  });
   return sha1(JSON.stringify(['m4', what, p.fps, p.frameCount, fromFrame, toFrame, what === 'raw' ? null : p.master, parts]));
 }
 
@@ -390,7 +541,8 @@ export interface AudioReport {
   input: { integrated: number | null; samplePeakDb: number | null; samplePeakAt: number | null; oversBeforeLimiter: number };
   /** what is rendered */
   output: { integrated: number | null; loudnessRange: number; momentaryMax: number | null; shortTermMax: number | null; samplePeakDb: number | null; truePeakDb: number | null; truePeakAt: number | null };
-  tracks: Array<{ id: string; integrated: number | null; samplePeakDb: number | null }>;
+  /** each track after its own processing (clip volume/pan/EQ, track EQ → compressor → volume/pan → duck) */
+  tracks: Array<{ id: string; integrated: number | null; samplePeakDb: number | null; processing?: string[]; compressorMaxDb?: number; duckMaxDb?: number }>;
   clips: Array<{ id: string; track: string; start: number; end: number; integrated: number | null; samplePeakDb: number | null }>;
   levels: LevelSeries;
   warnings: string[];
@@ -454,13 +606,52 @@ export async function analyzeAudio(p: RProject, fromFrame = 0, toFrame = p.frame
       truePeakDb: num(tp.db, 2),
       truePeakAt: tp.peak > 0 ? num(t0 + tp.at / SAMPLE_RATE, 3) : null,
     },
-    tracks: trackStats.map((t) => ({ id: t.id, integrated: num(integratedFromPrefix(t.pre)), samplePeakDb: num(t.peak, 2) })),
+    tracks: trackStats.map((t) => {
+      const info = raw.trackInfo?.[t.id];
+      const processing = describeProcessing(p, t.id, info);
+      return {
+        id: t.id,
+        integrated: num(integratedFromPrefix(t.pre)),
+        samplePeakDb: num(t.peak, 2),
+        ...(processing.length ? { processing } : {}),
+        ...(info ? { compressorMaxDb: num(info.compressorMaxDb, 1) ?? 0, duckMaxDb: num(info.duckMaxDb, 1) ?? 0 } : {}),
+      };
+    }),
     clips: raw.clips!.map(({ c, integrated, peakDb }) => ({ id: c.clip.id, track: c.trackId, start: c.start, end: c.start + c.duration, integrated: num(integrated), samplePeakDb: num(peakDb, 2) })),
     levels: { step, start: t0, mix: series(outPre), tracks: Object.fromEntries(trackStats.map((t) => [t.id, series(t.pre)])) },
     warnings: [],
   };
   report.warnings = audioWarnings(report);
   return { report, samples: s, tracks: trackBufs };
+}
+
+/** "eq: hp 80 Hz, peak 3 kHz +2 dB", "compressor -18 dB 3:1 (max -4.2 dB)", "volume", "pan", "duck under voice -12 dB (max -11.8 dB)" */
+function describeProcessing(p: RProject, id: string, info?: { compressorMaxDb: number; duckMaxDb: number }): string[] {
+  const t = p.tracks.find((x) => x.id === id);
+  if (!t) return [];
+  const out: string[] = [];
+  const hz = (f: number) => (f >= 1000 ? `${+(f / 1000).toFixed(2)} kHz` : `${Math.round(f)} Hz`);
+  const sgn = (g: number) => `${g > 0 ? '+' : ''}${g} dB`;
+  const clipsEq = t.clips.filter((c) => (c.props.eq as EqBand[] | undefined)?.length || c.props.pan !== undefined).length;
+  if (clipsEq) out.push(`${clipsEq} clip(s) with own pan/EQ`);
+  const m = t.mix;
+  if (m?.eq?.length)
+    out.push(
+      `eq ${m.eq
+        .filter((b) => !b.bypass)
+        .map((b) => (b.type === 'highpass' ? `hp ${hz(b.freq)}` : b.type === 'lowpass' ? `lp ${hz(b.freq)}` : `${b.type === 'peak' ? 'peak' : b.type === 'lowshelf' ? 'low shelf' : 'high shelf'} ${hz(b.freq)} ${sgn(b.gain ?? 0)}`))
+        .join(', ')}`,
+    );
+  if (m?.compressor && !m.compressor.bypass) {
+    const c = { threshold: -18, ratio: 3, ...m.compressor };
+    out.push(`compressor ${c.threshold} dB ${c.ratio}:1${info ? ` (max -${info.compressorMaxDb.toFixed(1)} dB)` : ''}`);
+  }
+  if (m) out.push(`volume${m.pan !== undefined ? ' + pan' : ''}`);
+  if (m?.duck && !m.duck.bypass) {
+    const u = Array.isArray(m.duck.under) ? m.duck.under.join(', ') : m.duck.under;
+    out.push(`duck under ${u} ${m.duck.amount ?? -12} dB${info ? ` (max -${info.duckMaxDb.toFixed(1)} dB)` : ''}`);
+  }
+  return out;
 }
 
 const fmtDb = (v: number | null, unit: string) => (v === null ? `-inf ${unit}` : `${v > 0 ? '+' : ''}${v.toFixed(1)} ${unit}`);
@@ -493,6 +684,128 @@ export function audioWarnings(r: AudioReport): string[] {
   if (r.output.truePeakDb !== null && r.output.truePeakDb > 0)
     w.push(`true peak ${fmtDb(r.output.truePeakDb, 'dBTP')}: lossy encoding (AAC) may clip between samples; set "audio": {"truePeak": -1}`);
   return w;
+}
+
+// ------------------------------------------------------------------ editor monitoring
+export interface MonitorMix {
+  /** the final mix (what render writes), interleaved stereo */
+  samples: Float32Array;
+  /** meter values per second */
+  meterRate: number;
+  /** per track (after its processing), dBFS per meter window (-120 = silence) */
+  tracks: Record<string, { peak: number[]; rms: number[] }>;
+  master: { peak: number[]; rms: number[]; shortTerm: number[]; momentary: number[]; limiterDb: number[] };
+  integrated: number | null;
+  truePeakDb: number | null;
+  gainDb: number;
+  limiterMaxReductionDb: number;
+  /** per processed track: compressor / ducking reduction (dB) */
+  trackInfo: Record<string, { compressorMaxDb: number; duckMaxDb: number }>;
+}
+
+const FLOOR = -120;
+function meters(buf: Float32Array, rate: number, frames: number): { peak: number[]; rms: number[] } {
+  const per = SAMPLE_RATE / rate;
+  const peak: number[] = [];
+  const rms: number[] = [];
+  for (let w = 0; w < frames; w++) {
+    const a = Math.floor(w * per);
+    const b = Math.min(buf.length / 2, Math.floor((w + 1) * per));
+    let pk = 0;
+    let sq = 0;
+    for (let i = a; i < b; i++) {
+      const l = buf[i * 2];
+      const r = buf[i * 2 + 1];
+      const m = Math.max(Math.abs(l), Math.abs(r));
+      if (m > pk) pk = m;
+      sq += (l * l + r * r) / 2;
+    }
+    peak.push(Math.max(FLOOR, Math.round(dB(pk) * 10) / 10));
+    rms.push(Math.max(FLOOR, Math.round(dB(Math.sqrt(sq / Math.max(1, b - a))) * 10) / 10));
+  }
+  return { peak, rms };
+}
+
+/** The whole mix plus meter series for the editor (levels per track, master loudness, limiter activity). */
+export async function monitorMix(p: RProject, meterRate = 30): Promise<MonitorMix | null> {
+  const raw = await mixRaw(p, 0, p.frameCount, true);
+  if (!raw.sources) return null;
+  const pre = raw.samples.slice();
+  const mixed = await master(p, raw);
+  const s = mixed.samples;
+  const n = s.length / 2;
+  const windows = Math.ceil((n / SAMPLE_RATE) * meterRate);
+  const per = SAMPLE_RATE / meterRate;
+  const g = fromDb(mixed.gainDb);
+  const limiterDb: number[] = [];
+  for (let w = 0; w < windows; w++) {
+    let worst = 0;
+    for (let i = Math.floor(w * per) * 2; i < Math.min(n, Math.floor((w + 1) * per)) * 2; i++) {
+      const before = Math.abs(pre[i] * g);
+      if (before > 1e-4) {
+        const red = dB(before / Math.max(1e-9, Math.abs(s[i])));
+        if (red > worst) worst = red;
+      }
+    }
+    limiterDb.push(Math.round(worst * 10) / 10);
+  }
+  const kp = kPowerPrefix(s);
+  const lufsAt = (w: number, win: number) => {
+    const b = Math.min(n, Math.round(((w + 1) / meterRate) * SAMPLE_RATE));
+    const a = Math.max(0, b - Math.round(win * SAMPLE_RATE));
+    if (b <= a) return FLOOR;
+    const v = -0.691 + 10 * Math.log10((kp[b] - kp[a]) / (b - a) + 1e-30);
+    return Math.max(FLOOR, Math.round(v * 10) / 10);
+  };
+  const m = meters(s, meterRate, windows);
+  const tp = truePeak(s);
+  return {
+    samples: s,
+    meterRate,
+    tracks: Object.fromEntries([...raw.tracks!].map(([id, buf]) => [id, meters(buf, meterRate, windows)])),
+    master: {
+      ...m,
+      shortTerm: Array.from({ length: windows }, (_, w) => lufsAt(w, 3)),
+      momentary: Array.from({ length: windows }, (_, w) => lufsAt(w, 0.4)),
+      limiterDb,
+    },
+    integrated: num(integratedFromPrefix(kp)),
+    truePeakDb: num(tp.db, 2),
+    gainDb: num(mixed.gainDb, 2) ?? 0,
+    limiterMaxReductionDb: num(mixed.limiter?.maxReductionDb ?? 0, 2) ?? 0,
+    trackInfo: raw.trackInfo ?? {},
+  };
+}
+
+/** Waveform peaks of a media file's audio (min/max per 1/`rate` s, mono mix of the channels), cached on disk. */
+export async function assetPeaks(a: AssetInfo, rate = 200): Promise<{ rate: number; min: number[]; max: number[] }> {
+  const file = path.join(cacheSubdir('audio'), `peaks-${a.id}-${a.version}-${rate}.json`);
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    /* compute */
+  }
+  const r = await ffmpegLimiter.run(() =>
+    runOk(FFMPEG, ['-v', 'error', '-nostdin', '-i', a.path, '-map', '0:a:0', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 'f32le', 'pipe:1'], `reading the audio of ${path.basename(a.path)}`),
+  );
+  const buf = r.stdout;
+  const x = new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + (buf.byteLength - (buf.byteLength % 4))));
+  const per = SAMPLE_RATE / rate;
+  const min: number[] = [];
+  const max: number[] = [];
+  for (let w = 0; w * per < x.length; w++) {
+    let lo = 0;
+    let hi = 0;
+    for (let i = Math.floor(w * per); i < Math.min(x.length, Math.floor((w + 1) * per)); i++) {
+      if (x[i] < lo) lo = x[i];
+      if (x[i] > hi) hi = x[i];
+    }
+    min.push(Math.round(lo * 1000) / 1000);
+    max.push(Math.round(hi * 1000) / 1000);
+  }
+  const out = { rate, min, max };
+  fs.writeFileSync(file, JSON.stringify(out));
+  return out;
 }
 
 /** Min/max/RMS per pixel column of [0, samples) for waveform drawing. */

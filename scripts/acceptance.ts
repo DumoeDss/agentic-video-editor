@@ -740,6 +740,203 @@ await step('heavy module clip, long film: 936 frames at 1080p in ONE worker with
   return lines.join('\n');
 });
 
+// ------------------------------------------------------------------ round 5: editor
+const MIX_PROJECT = [
+  '{',
+  '  // mixing test project (acceptance)',
+  '  "schemaVersion": 1,',
+  '  "canvas": { "width": 640, "height": 360, "fps": 30 },',
+  '  "constants": { "musicLevel": 0.6 },',
+  '  "tracks": [',
+  '    { "id": "picture", "type": "visual", "clips": [ { "id": "bg", "type": "color", "color": "#123", "start": 0, "duration": 8 } ] },',
+  '    {',
+  '      "id": "voice", "type": "audio",',
+  '      "clips": [',
+  '        { "id": "vo", "type": "audio", "src": "A/voice.wav", "start": 1 } // the voice-over',
+  '      ]',
+  '    },',
+  '    {',
+  '      "id": "music", "type": "audio",',
+  '      "clips": [',
+  '        { "id": "bgm", "type": "audio", "src": "A/music.mp3", "start": 0, "duration": 4, "volume": "$musicLevel" },',
+  '        { "id": "bgm2", "type": "audio", "src": "A/music.mp3", "in": 10, "start": 4, "duration": 4, "volume": 0.6, "crossfade": 1 }',
+  '      ]',
+  '    }',
+  '  ]',
+  '}',
+].join('\r\n');
+
+function mixDir(name: string): { dir: string; file: string } {
+  const dir = path.join(outDir, name);
+  fs.mkdirSync(dir, { recursive: true });
+  const rel = path.relative(dir, path.join(root, 'examples', 'assets')).replace(/\\/g, '/');
+  const file = path.join(dir, 'mix.json');
+  fs.writeFileSync(file, MIX_PROJECT.replace(/A\//g, `${rel}/`));
+  return { dir, file };
+}
+
+async function withPreview<T>(file: string, fn: (url: string, log: () => string) => Promise<T>): Promise<T> {
+  const port = 4900 + Math.floor(Math.random() * 90);
+  const srv = spawn(process.execPath, ['ave.mjs', 'preview', file, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  let log = '';
+  srv.stdout!.on('data', (d) => (log += d));
+  srv.stderr!.on('data', (d) => (log += d));
+  try {
+    await new Promise<void>((res, rej) => {
+      const t = setInterval(() => log.includes('preview:') && (clearInterval(t), res()), 100);
+      setTimeout(() => rej(new Error('preview did not start')), 20000);
+    });
+    return await fn(`http://127.0.0.1:${port}`, () => log);
+  } finally {
+    srv.kill();
+  }
+}
+const postJson = async (url: string, body: unknown) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, json: (await r.json()) as any };
+};
+const changedLines = (a: string, b: string) => {
+  const A = a.split('\r\n');
+  const B = b.split('\r\n');
+  const out: string[] = [];
+  for (let i = 0; i < Math.max(A.length, B.length); i++) if (A[i] !== B[i]) out.push(`${i + 1}: ${B[i] ?? '(gone)'}`);
+  return out;
+};
+
+await step('editor write-back: minimal diffs, comments kept, styles/constants/expressions, undo/redo byte-exact, external edits merged or refused, invalid edits not written, no self-reload', async () => {
+  const { file } = mixDir('edit');
+  const orig = fs.readFileSync(file, 'utf8');
+  return withPreview(file, async (url, log) => {
+    const lines: string[] = [];
+    // 1) a volume envelope on a clip whose volume is a constant -> written to the constant? no: the clip gets its own curve (override)
+    const env = [{ t: 0, v: 0.6 }, { t: 2, v: 0.2, ease: 'easeInOut' }, { t: 'end', v: 0.6 }];
+    let r = await postJson(`${url}/api/edit`, { ops: [{ op: 'set', path: ['tracks', 2, 'clips', 0, 'volume'], value: env, mode: 'override' }], label: 'curve' });
+    assert(r.status === 200 && r.json.changed, JSON.stringify(r.json));
+    let now = fs.readFileSync(file, 'utf8');
+    let diff = changedLines(orig, now);
+    assert(diff.length === 1 && diff[0].includes('"volume": [{ "t": 0, "v": 0.6 }, { "t": 2, "v": 0.2, "ease": "easeInOut" }, { "t": "end", "v": 0.6 }]') && now.includes('// the voice-over'), diff.join('\n'));
+    lines.push(`envelope on bgm (its volume was "$musicLevel"): 1 line changed, comments and CRLF kept:\n  ${diff[0].trim()}`);
+    // 2) a value from a constant, edited where it is written
+    r = await postJson(`${url}/api/edit`, { ops: [{ op: 'set', path: ['tracks', 2, 'clips', 1, 'pan'], value: -0.3 }, { op: 'set', path: ['tracks', 2, 'duck'], value: { under: 'voice', amount: -9 } }], label: 'pan + duck' });
+    now = fs.readFileSync(file, 'utf8');
+    diff = changedLines(orig, now);
+    assert(r.status === 200 && /"duck": \{ "under": "voice", "amount": -9 \},/.test(now) && /"crossfade": 1, "pan": -0\.3 \}/.test(now), now);
+    const nl = String.fromCharCode(13, 10);
+    const added = now.split(nl).filter((l) => !orig.split(nl).includes(l));
+    lines.push(`pan on bgm2 + ducking on the music track: ${added.length} lines new or changed, the rest byte-identical:${nl}  ${added.map((l) => l.trim()).join(nl + '  ')}`);
+    // 3) undo twice -> byte-identical original; redo -> the edited text again
+    const edited = now;
+    await postJson(`${url}/api/undo`, {});
+    await postJson(`${url}/api/undo`, {});
+    assert(fs.readFileSync(file, 'utf8') === orig, 'undo x2 did not restore the original bytes');
+    await postJson(`${url}/api/redo`, {});
+    await postJson(`${url}/api/redo`, {});
+    assert(fs.readFileSync(file, 'utf8') === edited, 'redo x2 did not give the edited text back');
+    lines.push('undo ×2 → the original file byte for byte; redo ×2 → the edited text byte for byte');
+    // 4) someone else edits the file: an unrelated change merges, the same value is refused (409)
+    fs.writeFileSync(file, edited.replace('"fps": 30', '"fps": 25'));
+    await new Promise((res) => setTimeout(res, 800)); // watcher reload
+    r = await postJson(`${url}/api/edit`, { ops: [{ op: 'set', path: ['tracks', 1, 'clips', 0, 'volume'], value: 0.9, expect: undefined }], label: 'vo level' });
+    now = fs.readFileSync(file, 'utf8');
+    assert(r.status === 200 && now.includes('"fps": 25') && /"start": 1, "volume": 0\.9 \}/.test(now), `merge: ${r.status} ${JSON.stringify(r.json).slice(0, 300)}`);
+    fs.writeFileSync(file, now.replace('"volume": 0.9', '"volume": 0.5'));
+    await new Promise((res) => setTimeout(res, 800));
+    r = await postJson(`${url}/api/edit`, { ops: [{ op: 'set', path: ['tracks', 1, 'clips', 0, 'volume'], value: 0.7, expect: 0.9 }], label: 'vo level' });
+    assert(r.status === 409 && fs.readFileSync(file, 'utf8').includes('"volume": 0.5'), `conflict: ${r.status}`);
+    lines.push(`external edit of fps merged with an editor edit; the editor's change of a value edited on disk meanwhile → 409: ${r.json.error}`);
+    // 5) an invalid edit is not written
+    const before = fs.readFileSync(file, 'utf8');
+    r = await postJson(`${url}/api/edit`, { ops: [{ op: 'set', path: ['tracks', 2, 'clips', 1, 'crossfade'], value: 9 }], label: 'bad' });
+    assert(r.status === 422 && fs.readFileSync(file, 'utf8') === before, `invalid: ${r.status}`);
+    lines.push(`invalid edit (crossfade longer than the clips) → 422, file untouched: ${r.json.error.slice(0, 140)}`);
+    // 6) our own writes were adopted without a reload; the two external writes reloaded
+    const reloads = (log().match(/project reloaded/g) ?? []).length;
+    const edits = (log().match(/edited \(rev/g) ?? []).length;
+    assert(reloads === 2 && edits >= 6, `server log: ${reloads} reloads, ${edits} edits\n${log()}`);
+    lines.push(`server: ${edits} edits adopted in place, ${reloads} reloads (only for the 2 external writes)`);
+    // 7) where a value is written
+    const src = await postJson(`${url}/api/source`, { path: ['tracks', 2, 'clips', 0, 'volume'] });
+    lines.push(`/api/source for bgm.volume: ${src.json.location.kind}`);
+    return lines.join('\n');
+  });
+});
+
+await step('mixing engine: pan, EQ, compressor, ducking, crossfade in the file → same in render and `ave audio` (which lists the processing)', () => {
+  const { dir, file } = mixDir('engine');
+  let text = fs.readFileSync(file, 'utf8');
+  text = text
+    .replace('"id": "music", "type": "audio",', '"id": "music", "type": "audio", "eq": [{ "type": "highpass", "freq": 120 }, { "type": "peak", "freq": 2500, "gain": -4 }], "compressor": { "threshold": -24, "ratio": 3 }, "duck": { "under": "voice", "amount": -12 }, "pan": -0.2,')
+    .replace('"start": 1 }', '"start": 1, "pan": 0.1, "eq": [{ "type": "lowshelf", "freq": 150, "gain": -3 }] }');
+  fs.writeFileSync(file, text);
+  ave('validate', file, '--no-audio-check');
+  const a = json(ave('audio', file, '--json'));
+  const music = a.tracks.find((t: any) => t.id === 'music');
+  assert(music.processing?.join(' ').includes('duck under voice') && music.duckMaxDb > 9 && music.compressorMaxDb > 0, JSON.stringify(music));
+  // ducking: music quieter while the voice speaks (1–5 s) than before it
+  const lv = a.levels.tracks.music as Array<number | null>;
+  const at = (t: number) => lv[Math.floor((t - a.levels.start) / a.levels.step)] ?? -99;
+  assert(at(3) < at(0.5) - 6, `music level 0.5 s ${at(0.5)} vs 3 s ${at(3)}`);
+  // crossfade at 4 s: no hole in the music (level around the cut stays near its neighbours)
+  const dip = Math.min(at(3.9), at(4.0), at(4.1));
+  assert(dip > Math.min(at(3.5), at(4.5)) - 3, `crossfade dip ${dip} vs ${at(3.5)}/${at(4.5)}`);
+  const mp4 = path.join(dir, 'engine.mp4');
+  ave('render', file, '-o', mp4, '--preview');
+  const loud = sh('ffmpeg', ['-hide_banner', '-i', mp4, '-af', 'ebur128', '-f', 'null', '-']).stderr;
+  const I = parseFloat(/I:\s+(-?[\d.]+) LUFS\s*\n\s*Threshold/.exec(loud)?.[1] ?? 'NaN');
+  assert(Math.abs(I - (a.output.integrated ?? 0)) < 1, `render ${I} LUFS vs ave audio ${a.output.integrated}`);
+  return `music: ${music.processing.join(' → ')}; music ${at(0.5)} LUFS before the voice, ${at(3)} under it; crossfade at 4 s: ${dip} LUFS (neighbours ${at(3.5)} / ${at(4.5)}); rendered mp4 ${I} LUFS = ave audio ${a.output.integrated} LUFS`;
+});
+
+await step('editor in a browser: drag a volume point on a waveform, hear-it mix updated, written to the file; Ctrl+Z restores it; solo is monitor-only', async () => {
+  const { file } = mixDir('ui');
+  const orig = fs.readFileSync(file, 'utf8');
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  return withPreview(file, async (url) => {
+    const browser = await launchBrowser();
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+      await page.goto(url);
+      await page.waitForFunction(() => (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
+      await page.waitForFunction(() => document.querySelectorAll('#rows .row').length === 3 && (window as any).__aveEditor?.mix, null, { timeout: 30000 });
+      // the music lane: its first clip's volume line at 2 s
+      const geo = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('#rows .row')];
+        const row = rows.find((r) => r.querySelector('.tname span')!.textContent === 'music')!;
+        const b = row.querySelector('canvas')!.getBoundingClientRect();
+        return { left: b.left, top: b.top, w: b.width, h: b.height };
+      });
+      const p = JSON.parse(fs.readFileSync(file, 'utf8').replace(/\/\/.*$/gm, '').replace(/,\s*([}\]])/g, '$1'));
+      void p;
+      const pps = geo.w / 8;
+      // y of a 0.6 gain line: 25 % + 75 % × (4.4/60)^0.6 of the clip height (3 px inset)
+      const h = geo.h - 6;
+      const y = geo.top + 3 + (0.25 + 0.75 * Math.pow(-20 * Math.log10(0.6) / 60, 0.6)) * h;
+      const x = geo.left + 2 * pps;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + 10, { steps: 5 });
+      await page.mouse.up();
+      await page.waitForFunction(() => !document.getElementById('bundo')!.hasAttribute('disabled'), null, { timeout: 10000 });
+      const edited = fs.readFileSync(file, 'utf8');
+      const diff = changedLines(orig, edited);
+      assert(diff.length === 1 && /"volume": \[\{ "t": 0, "v": 0\.6 \}, \{ "t": 2, "v": 0\.\d+ \}, \{ "t": "end", "v": 0\.6 \}\]/.test(diff[0]), diff.join('\n'));
+      await page.keyboard.press('Control+z');
+      await page.waitForFunction(() => document.getElementById('bundo')!.hasAttribute('disabled'), null, { timeout: 10000 });
+      assert(fs.readFileSync(file, 'utf8') === orig, 'Ctrl+Z did not restore the file');
+      // solo: monitor only
+      await page.evaluate(() => (window as any).__aveEditor.toggleSolo('voice'));
+      await page.waitForFunction(() => document.getElementById('monchip')!.classList.contains('show'), null, { timeout: 5000 });
+      const chip = await page.evaluate(() => document.getElementById('monchip')!.textContent);
+      assert(fs.readFileSync(file, 'utf8') === orig, 'solo changed the file');
+      const readout = await page.evaluate(() => [document.getElementById('mint')!.textContent, document.getElementById('mshort')!.textContent]);
+      await page.screenshot({ path: path.join(outDir, 'editor-mixer.png') });
+      return `dragged the bgm line at 2 s → file: ${diff[0].trim()}\nCtrl+Z → original bytes; solo voice → "${chip}", file untouched; master readout ${readout.join(' / ')}`;
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
 await step('frame: output names — one frame exactly -o, several _fNNNNN, --suffix always, {frame} placeholder', () => {
   const dir = path.join(outDir, 'names');
   fs.rmSync(dir, { recursive: true, force: true });

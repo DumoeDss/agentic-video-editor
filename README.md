@@ -49,7 +49,7 @@ node ave.mjs audio examples/demo.json --wav out/mix.wav --waveform out/w.png  # 
 node ave.mjs render examples/demo.json -o out/demo.mp4                        # final 1080p mp4
 node ave.mjs render examples/demo.json -o out/draft.mp4 --preview             # half-size fast draft
 node ave.mjs render examples/demo.json -o out/part.mp4 --from 10 --to 12      # just a range
-node ave.mjs preview examples/demo.json                  # http://127.0.0.1:4870/ (hot reload)
+node ave.mjs preview examples/demo.json                  # http://127.0.0.1:4870/ editor: mixer, envelopes, undo — edits are written to the file
 node ave.mjs list                                        # registered transitions/effects/text animations/easings/clip types
 node ave.mjs gpu                                         # WebGL backend used for module clips (hardware / SwiftShader)
 node ave.mjs init my/project.json                        # starter project
@@ -179,4 +179,8 @@ few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the
   GPU/driver (identical between preview, `frame` and `render` on one machine); `AVE_GPU=software` for
   machine-independent output. While playing, the preview renders module frames best-effort (it may skip).
 - **Nested comps** mix their audio only at speed 1 (a warning says so otherwise).
+- **Editor** (`ave preview`): mixing is editable (envelopes, fades, faders, pan, EQ, compressor, ducking,
+  crossfades, monitor solo); moving/trimming clips, picture properties and adding clips/tracks are the next
+  step (edit the file for those). What you hear while dragging follows the edit with ~0.2–1 s latency
+  (the server re-mixes with the render code).
 - **Platform**: developed and verified on Windows 11 only.

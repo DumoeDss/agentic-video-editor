@@ -1,6 +1,7 @@
-// Read-only preview UI. Paused frames are drawn by the same renderer with exact (ffmpeg-extracted)
+// Preview + editor page. Paused frames are drawn by the same renderer with exact (ffmpeg-extracted)
 // video frames, so they match `ave frame` pixel for pixel. While playing, <video> elements stand in
-// for video clips (approximate frames) and the canvas is rendered at display resolution.
+// for video clips (approximate frames) and the canvas is rendered at display resolution. The
+// timeline/mixer (./editor-ui.ts) writes every edit to the project file through the server.
 import '../core/registries.ts';
 import { createFrameRenderer, ctx2d, renderFrame, type FrameRenderer } from '../render/renderer.ts';
 import { outputSizeFor } from '../render/size.ts';
@@ -9,7 +10,7 @@ import { formatTime } from '../core/time.ts';
 import { formatIssue, type Issue } from '../core/errors.ts';
 import type { RClip, RProject } from '../core/types.ts';
 import { allClips } from '../core/resolve.ts';
-import { plainText } from '../plugins/clip-types/text.ts';
+import { createEditorUI } from './editor-ui.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('canvas');
@@ -83,9 +84,7 @@ function updateTimeUi() {
   if (!project) return;
   $('time').textContent = `${formatTime(frame / project.fps)} / ${formatTime(project.duration)}`;
   $('frameinfo').textContent = `f${frame} / ${project.frameCount - 1}`;
-  const track = document.querySelector('.lane .track') as HTMLElement | null;
-  const width = track ? track.clientWidth : 0;
-  $('playhead').style.left = `${(frame / project.frameCount) * width}px`;
+  editor.tick();
 }
 
 function sizeCanvas(scale: number) {
@@ -209,7 +208,6 @@ function seek(f: number) {
 // ------------------------------------------------------------------ playback
 let audioCtx: AudioContext | null = null;
 let audioBuf: AudioBuffer | null = null;
-let audioRev = -1;
 let audioSrc: AudioBufferSourceNode | null = null;
 let clockStart = 0;
 let clockT0 = 0;
@@ -219,17 +217,26 @@ let tickToken = 0;
 let lastPause = '';
 const videos = new Map<string, HTMLVideoElement>();
 
-async function loadAudio() {
-  if (!project || (audioRev === rev && audioBuf)) return;
-  audioRev = rev;
-  audioBuf = null;
-  try {
-    const r = await fetch(`/api/audio.wav?rev=${rev}`);
-    if (r.status === 204 || !r.ok) return;
-    audioCtx ??= new AudioContext();
-    audioBuf = await audioCtx.decodeAudioData(await r.arrayBuffer());
-  } catch (e) {
-    console.warn('audio unavailable', e);
+/** A new monitoring mix from the editor (after an edit, while dragging, solo…): keep playing on it. */
+function setMix(buf: AudioBuffer | null) {
+  audioBuf = buf;
+  if (playing && audioCtx && audioSrc) {
+    const t = now();
+    try {
+      audioSrc.stop();
+    } catch {
+      /* stopped */
+    }
+    audioSrc.disconnect();
+    audioSrc = null;
+    clockT0 = t;
+    if (buf) {
+      audioSrc = audioCtx.createBufferSource();
+      audioSrc.buffer = buf;
+      audioSrc.connect(audioCtx.destination);
+      clockStart = audioCtx.currentTime + 0.02;
+      audioSrc.start(clockStart, Math.min(t, buf.duration));
+    } else clockStart = performance.now();
   }
 }
 
@@ -365,85 +372,45 @@ async function togglePlay() {
     audioCtx ??= new AudioContext();
     // resume() needs a user gesture; do not wait forever if the browser refuses
     await Promise.race([audioCtx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 250))]);
-    if (!audioBuf) await loadAudio().catch(() => {});
+    if (!audioBuf) await editor.refreshMix().catch(() => {});
     startPlayback();
   }
 }
 
-// ------------------------------------------------------------------ timeline
-function buildTimeline() {
-  if (!project) return;
-  const p = project;
-  const ruler = $('ruler');
-  ruler.innerHTML = '';
-  const step = p.duration > 120 ? 10 : p.duration > 40 ? 5 : p.duration > 12 ? 1 : 0.5;
-  for (let t = 0; t < p.duration + 1e-9; t += step) {
-    const d = document.createElement('div');
-    d.className = 'tick';
-    d.style.left = `${(t / p.duration) * 100}%`;
-    d.textContent = step < 1 ? t.toFixed(1) : String(Math.round(t));
-    ruler.appendChild(d);
-  }
-  const lanes = $('lanes');
-  lanes.innerHTML = '';
-  // top-most track first (like an NLE); tracks later in the file draw on top
-  for (const t of [...p.tracks].reverse()) {
-    const lane = document.createElement('div');
-    lane.className = 'lane' + ((t.type === 'visual' && t.hidden) || (t.type === 'audio' && t.muted) ? ' hidden' : '');
-    const label = document.createElement('div');
-    label.className = 'label';
-    label.textContent = `${t.type === 'audio' ? '♪ ' : ''}${t.id}`;
-    label.title = `track ${t.index} "${t.id}" (${t.type})`;
-    const track = document.createElement('div');
-    track.className = 'track';
-    for (const c of t.clips) {
-      const el = document.createElement('div');
-      const known = ['video', 'image', 'text', 'color', 'gradient', 'shape', 'audio', 'group'];
-      el.className = `clip ${known.includes(c.type) ? c.type : 'other'}`;
-      el.style.left = `${(c.startFrame / p.frameCount) * 100}%`;
-      el.style.width = `${((c.endFrame - c.startFrame) / p.frameCount) * 100}%`;
-      const text = c.type === 'text' ? `“${plainText(c.props.text).replace(/\n/g, ' ')}”` : c.label ?? c.id;
-      el.textContent = c.label ?? (c.type === 'text' ? text : c.children ? `▣ ${c.id} · ${c.children.length}` : c.id);
-      const kids = c.children ? '\n' + c.children.map((k) => `  ${k.id} (${k.type}) ${formatTime(k.start)} – ${formatTime(k.end)}`).join('\n') : '';
-      el.title = `${c.id} (${c.type}) ${formatTime(c.start)} – ${formatTime(c.end)}  [f${c.startFrame}–${c.endFrame}]${c.type === 'text' ? '\n' + text : ''}${kids}`;
-      track.appendChild(el);
-      if (c.transitionIn) {
-        const tr = document.createElement('div');
-        tr.className = 'trans';
-        tr.style.left = `${(c.transitionIn.startFrame / p.frameCount) * 100}%`;
-        tr.style.width = `${(c.transitionIn.durationFrames / p.frameCount) * 100}%`;
-        tr.title = `${c.transitionIn.type}`;
-        track.appendChild(tr);
-      }
-    }
-    lane.append(label, track);
-    lanes.appendChild(lane);
-  }
-  updateTimeUi();
-}
-
-function frameFromEvent(e: PointerEvent): number {
-  const track = document.querySelector('.lane .track') as HTMLElement | null;
-  const ref = track ?? $('ruler');
-  const r = ref.getBoundingClientRect();
-  const x = Math.max(0, Math.min(r.width, e.clientX - r.left));
-  return Math.floor((x / r.width) * project!.frameCount);
-}
-
-let dragging = false;
-$('timeline').addEventListener('pointerdown', (e) => {
-  if (!project) return;
-  const target = e.target as HTMLElement;
-  if (target.classList.contains('label')) return;
-  dragging = true;
-  $('timeline').setPointerCapture(e.pointerId);
-  if (playing) pause('timeline');
-  seek(frameFromEvent(e));
+// ------------------------------------------------------------------ editor (timeline, mixer)
+const editor = createEditorUI({
+  project: () => project,
+  frame: () => frame,
+  seek: (f) => {
+    if (playing) pause('timeline');
+    seek(f);
+  },
+  isPlaying: () => playing,
+  toast: (msg, err) => {
+    toast(msg);
+    $('toast').classList.toggle('err', !!err);
+  },
+  audioContext: () => (audioCtx ??= new AudioContext()),
+  setMix,
+  applyProject,
+  reloadProject: () => loadProject(),
 });
-$('timeline').addEventListener('pointermove', (e) => {
-  if (dragging) seek(frameFromEvent(e));
-});
-$('timeline').addEventListener('pointerup', () => (dragging = false));
+// for tests: the editor (mix info, monitor state, select/commit)
+(window as any).__aveEditor = editor;
+
+/** An edit was written: show the new version in place (media caches kept, no reload flash). */
+async function applyProject(p: RProject, newRev?: number) {
+  if (newRev !== undefined) rev = Math.max(rev, newRev);
+  const wasPlaying = playing;
+  project = p;
+  frame = Math.min(frame, p.frameCount - 1);
+  if (media) media.setProject(p);
+  else media = new PageMedia(p);
+  renderers.clear();
+  editor.rebuild();
+  fitCanvas();
+  if (!wasPlaying) await drawExact();
+}
 
 // ------------------------------------------------------------------ project loading
 function showIssues(issues: Issue[]) {
@@ -497,7 +464,7 @@ async function loadProject() {
     const hf = frameFromHash();
     if (hf !== null) frame = Math.max(0, Math.min(project.frameCount - 1, hf));
   }
-  $('pname').textContent = project.name ?? 'ave preview';
+  $('pname').textContent = project.name ?? 'ave editor';
   media?.dispose();
   for (const v of videos.values()) v.removeAttribute('src');
   videos.clear();
@@ -506,11 +473,10 @@ async function loadProject() {
   const fontErrors = await media.loadFonts();
   for (const e of fontErrors) console.warn(e);
   frame = Math.min(frame, project.frameCount - 1);
-  buildTimeline();
+  editor.rebuild();
   fitCanvas();
   writeHash(true);
   await drawExact();
-  void loadAudio();
   if (wasPlaying) void togglePlay();
 }
 
@@ -530,6 +496,16 @@ function connectEvents() {
         down = false;
         void loadProject().then(() => toast('reconnected to the preview server'));
       }
+    });
+    // another tab (or this one) wrote an edit: catch up quietly when it is not ours
+    es.addEventListener('edited', (e) => {
+      let r = 0;
+      try {
+        r = JSON.parse((e as MessageEvent).data).rev ?? 0;
+      } catch {
+        /* ignore */
+      }
+      if (r > rev) void loadProject();
     });
     es.addEventListener('project', (e) => {
       let reason = '';

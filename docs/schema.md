@@ -542,6 +542,42 @@ Audio clips live on audio tracks:
 
 Video clips contribute their own audio (`volume`, `muted`). Audio clips may also sit inside a [group](#groups-scenes-and-sequences) on a visual track (they then move with the scene). The mix is 48 kHz stereo; overlapping clips add up; then the [master stage](#master-audio-loudness-normalization-and-limiter) applies. Every clip edge gets a 3 ms de-click ramp. Ducking: put volume keyframes on the music clip (or its track) around the voice-over.
 
+### Mixing: pan, EQ, compressor, ducking, crossfades
+
+Every track is a mixer channel — audio tracks for their clips, visual tracks for the sound of their
+videos. The editor's mixer (`ave preview`) writes these fields; `render` and `ave audio` use them.
+
+| where | field | meaning |
+|---|---|---|
+| audio / video clip | `pan` | animatable balance −1 (left) … 0 … 1 (right); the other side is faded out, nothing is boosted |
+| audio / video clip | `eq` | EQ bands for this clip (see below) |
+| audio clip | `crossfade` | seconds: equal-power crossfade from the clip that **ends where this one starts** on the same track, centered on the cut (each clip plays on/starts early by half; there must be source audio for it, otherwise that half is silent) |
+| track | `volume` | animatable gain (keyframe `t` = project time); now also on visual tracks (their videos' sound) |
+| visual track | `muted` | silence the videos' sound, keep the picture (`hidden` hides both) |
+| track | `pan` | animatable balance of the whole track (project time) |
+| track | `eq` | EQ bands on the track |
+| track | `compressor` | `{ threshold (-18 dB), ratio (3), attack (10 ms), release (150 ms), knee (6 dB), makeup (0 dB), bypass }` — stereo-linked peak compressor |
+| track | `duck` | `{ under: "voice" (or ["voice", "sfx"]), amount (-12 dB), threshold (-40 dBFS), attack (0.08 s), release (0.5 s), bypass }` — this track goes down by `amount` while the `under` track(s) have sound above `threshold` |
+
+EQ bands (applied in order): `{ "type": "highpass" | "lowpass", "freq": 80, "q"?: 0.71 }`,
+`{ "type": "lowshelf" | "highshelf", "freq": 200, "gain": -3 }`, `{ "type": "peak", "freq": 2500,
+"gain": 2, "q": 1 }`; any band may have `"bypass": true`.
+
+Order in a track: clip volume/fades/pan/EQ → track EQ → compressor → track volume/pan → ducking (keyed
+by the other track's signal after its own chain) → master stage. Projects without any of these fields
+mix exactly as before (bit-identical).
+
+```jsonc
+{ "id": "music", "type": "audio", "eq": [{ "type": "highpass", "freq": 120 }], "duck": { "under": "voice", "amount": -12 },
+  "clips": [
+    { "id": "a", "type": "audio", "src": "music.mp3", "start": 0, "duration": 12 },
+    { "id": "b", "type": "audio", "src": "music.mp3", "in": 40, "start": 12, "duration": 10, "crossfade": 2 }
+  ] }
+```
+
+`ave audio` prints each processed track's chain and how hard it worked
+(`volume → duck under voice -12 dB (max -12.0 dB)`).
+
 ### Master audio: loudness normalization and limiter
 
 ```json

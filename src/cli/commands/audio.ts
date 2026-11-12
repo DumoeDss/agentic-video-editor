@@ -59,7 +59,11 @@ function printReport(r: AudioReport, file: string): void {
   out(`${'mix'.padEnd(w)} ${spark(lv.mix)}`);
   for (const [id, vals] of Object.entries(lv.tracks)) out(`${id.padEnd(w)} ${spark(vals)}`);
   out('\ntracks');
-  for (const t of r.tracks) out(`  ${t.id.padEnd(w)} ${f1(t.integrated, 'LUFS').padEnd(12)} peak ${f1(t.samplePeakDb, 'dBFS')}`);
+  for (const t of r.tracks) {
+    out(`  ${t.id.padEnd(w)} ${f1(t.integrated, 'LUFS').padEnd(12)} peak ${f1(t.samplePeakDb, 'dBFS')}`);
+    // the track's mixer chain, and how hard it worked (levels above are after it)
+    if (t.processing?.length) out(`  ${''.padEnd(w)} ${t.processing.join(' → ')}`);
+  }
   out('clips');
   const iw = Math.max(10, ...r.clips.map((c) => c.id.length + 2));
   for (const c of r.clips)

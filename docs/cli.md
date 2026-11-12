@@ -257,6 +257,51 @@ its errors while the last valid version stays on screen).
   `server disconnected — retrying`, and the page reconnects (1 s … 8 s backoff) and reloads by itself.
 - Narrow windows: the control bar stays on one line; the key hint is hidden below 980 px.
 
+### Editing (round 5: mixing)
+
+The page is an editor: **every edit is a rewrite of the project file**, and the file stays the only
+truth — an agent can keep editing the same file at the same time.
+
+- **Timeline**: zoom with the slider, Ctrl+wheel (around the cursor) or *Fit*; Shift+wheel / the
+  scrollbar scroll. Audio clips show their waveform (aligned with the zoom).
+- **Volume envelopes**: the line on an audio clip is its `volume` (0 dB at a quarter of the height).
+  Click the line to add a point, drag a point (Shift: level only; it clicks into 0 dB), right-click a
+  point to delete it or choose the curve arriving at it (linear, easeIn, easeOut, easeInOut, sine,
+  hold). The track button ∿ shows the track's own volume curve (project time) under its clips.
+  Drag the small squares at a clip's top corners for `fadeIn` / `fadeOut`.
+- **Track strip**: fader (`volume`, double-click = 0 dB), pan, **M** = `muted` written to the file (the
+  render is silent; amber), **S** solo and ◌ silence = **monitoring only** (dashed blue; not saved, the
+  render is unaffected; a chip in the toolbar says so), **fx** = EQ / compressor / ducking in the
+  inspector, meters while playing.
+- **Master**: output meter, short-term loudness at the playhead (S), integrated loudness of the film
+  (I), and LIM lit where the master limiter reduces peaks.
+- **Inspector** (click a clip or a track header): clip volume/pan/fades/crossfade and EQ (with its
+  response curve); track EQ, compressor (with how far it reduces), ducking (key track, amount,
+  threshold, attack, release — with the reduction it reaches).
+- **What you hear** is the server's mix of the project — including the edit you are dragging (about
+  0.2–1 s later) and the monitor solo/silence — computed by the same code as `render`.
+- **Undo / redo**: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y), many steps; undoing gives back the exact bytes of
+  the file. If the file changed on disk meanwhile, undo replays the inverse change on the current file
+  (refused with a message if that exact value was changed).
+
+How edits are written:
+- Only the edited value's characters change (comments, field order, formatting and line endings stay);
+  new fields go next to their siblings (single-line objects stay single-line; new track fields go
+  before `"clips"`). Writes are atomic (temp file + rename).
+- An edit is validated like a saved file; an invalid result is not written (the message says why).
+- A value that comes from a **style** or a **constant** is edited where it is written (the inspector
+  says so: `volume comes from style "sfx" (used by 3 clips)`); envelopes drawn on such a clip become
+  the clip's own curve and leave the shared value alone. Inside a `repeat` template every copy changes
+  (said in a toast). Keyframe times written as `"end"` / `"end-0.5"` keep that form; times written as
+  expressions (`"@drop+1b"`) keep their reference when moved (`"@drop+1b+0.25"`).
+- **External changes**: the page reloads (toast `reloaded: project file saved`). An editor edit made
+  with an older view is merged when it touches something else, and refused (409, page reloads) when
+  the same value was changed on disk. The editor's own writes do not trigger a reload.
+- HTTP API (local): `POST /api/edit {ops, label}`, `POST /api/undo`, `POST /api/redo`,
+  `POST /api/mix {draft?, monitor?}` (mix + meter series), `POST /api/source {path}` (written value and
+  where), `GET /api/peaks/<asset>` (waveform). Ops: `set`, `delete`, `insert`, `remove` (expanded
+  paths like `["tracks", 2, "clips", 0, "volume"]`), `shiftTime`.
+
 ## list
 
 ```

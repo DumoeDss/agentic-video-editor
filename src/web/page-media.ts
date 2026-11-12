@@ -65,8 +65,17 @@ export class PageMedia implements MediaAccess {
     return this.modules.frame(clip, local, this.renderScale, !this.approximate);
   }
 
+  /**
+   * Show another version of the same project (an edit): decoded images and video frames stay
+   * cached (they are keyed by asset id + version). Module clips are re-initialized.
+   */
   setProject(p: RProject): void {
     this.project = p;
+    this.clipsById.clear();
+    for (const { clip } of allClips(p)) this.clipsById.set(clipKey(clip), clip);
+    for (const comp of Object.values(p.comps ?? {})) for (const { clip } of allClips(comp)) this.clipsById.set(clipKey(clip), clip);
+    this.modules.dispose();
+    this.modules = new ModuleHost(p);
   }
 
   async loadFonts(): Promise<string[]> {

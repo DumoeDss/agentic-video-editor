@@ -39,14 +39,15 @@ function missingFileMessage(abs: string, src: string): string {
  * Load, validate, probe and resolve a project. `stack` = the chain of project files that include
  * this one as a nested composition (cycle detection).
  */
-export async function loadProject(file: string, stack: string[] = []): Promise<LoadResult> {
+export async function loadProject(file: string, stack: string[] = [], text?: string): Promise<LoadResult> {
   const abs = path.resolve(file);
-  if (!fs.existsSync(abs)) {
+  if (text === undefined && !fs.existsSync(abs)) {
     return { ok: false, file: abs, issues: [{ severity: 'error', path: '', message: `project file not found: ${abs}` }] };
   }
   let raw: unknown;
   try {
-    raw = parseJsonc(fs.readFileSync(abs, 'utf8'));
+    // `text`: the editor's not-yet-saved version of the file (validated before it is written)
+    raw = parseJsonc(text ?? fs.readFileSync(abs, 'utf8'));
   } catch (e) {
     if (e instanceof JsonParseError) {
       return {

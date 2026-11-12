@@ -368,6 +368,45 @@ export const maskSchema = z.discriminatedUnion(
   },
 );
 
+// ------------------------------------------------------------------ mixing (audio tracks and clips)
+const freq = z.number().min(10).max(24000);
+const bandCommon = { q: z.number().min(0.1).max(24).optional(), bypass: z.boolean().optional(), notes: z.string().optional() };
+/** EQ: a list of bands applied in order (src/core/dsp.ts) */
+export const eqSchema = z.array(
+  z.discriminatedUnion(
+    'type',
+    [
+      obj({ type: z.literal('highpass'), freq, ...bandCommon }),
+      obj({ type: z.literal('lowpass'), freq, ...bandCommon }),
+      obj({ type: z.literal('lowshelf'), freq, gain: z.number().min(-36).max(36), ...bandCommon }),
+      obj({ type: z.literal('highshelf'), freq, gain: z.number().min(-36).max(36), ...bandCommon }),
+      obj({ type: z.literal('peak'), freq, gain: z.number().min(-36).max(36), ...bandCommon }),
+    ],
+    { error: (iss: any) => `EQ band "type" must be highpass, lowpass, lowshelf, highshelf or peak, got ${describeGot(iss.input?.type)}` },
+  ),
+);
+export const compressorSchema = obj({
+  threshold: z.number().min(-80).max(0).optional(),
+  ratio: z.number().min(1).max(50).optional(),
+  attack: z.number().min(0.05).max(500).optional(),
+  release: z.number().min(5).max(5000).optional(),
+  knee: z.number().min(0).max(30).optional(),
+  makeup: z.number().min(-24).max(36).optional(),
+  bypass: z.boolean().optional(),
+  notes: z.string().optional(),
+});
+export const duckSchema = obj({
+  under: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
+  amount: z.number().min(-60).max(0).optional(),
+  threshold: z.number().min(-90).max(0).optional(),
+  attack: z.number().min(0.001).max(5).optional(),
+  release: z.number().min(0.01).max(10).optional(),
+  bypass: z.boolean().optional(),
+  notes: z.string().optional(),
+});
+/** stereo balance -1 (left) … 0 … 1 (right) */
+export const panSchema = () => animNum('a balance -1 (left) … 1 (right)', -1, 1);
+
 /** true, or { samples (default 8), shutter (fraction of a frame, default 0.5) } */
 export const motionBlurSchema = z.union([z.boolean(), obj({ samples: z.number().int().min(2).max(64).optional(), shutter: z.number().positive().max(2).optional() })], {
   error: (iss: any) => `"motionBlur" must be true/false or { "samples": 8, "shutter": 0.5 }, got ${describeGot(iss.input)}`,

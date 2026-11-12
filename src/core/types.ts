@@ -115,11 +115,24 @@ export interface RMaster {
   limiter: boolean;
 }
 
+/** A track's mixer channel processing (src/core/dsp.ts), in the order EQ → compressor → volume/pan → duck. */
+export interface TrackMix {
+  /** stereo balance, keyframes in project time */
+  pan?: AnimV<number>;
+  eq?: import('./dsp.ts').EqBand[];
+  compressor?: import('./dsp.ts').CompressorSpec;
+  duck?: import('./dsp.ts').DuckSpec;
+}
+
 export interface RVisualTrack {
   id: string;
   type: 'visual';
   index: number;
   hidden: boolean;
+  /** audio of the videos on this track muted (picture unaffected) */
+  muted: boolean;
+  volume: AnimV<number>;
+  mix?: TrackMix;
   clips: RClip[];
 }
 
@@ -129,6 +142,7 @@ export interface RAudioTrack {
   index: number;
   muted: boolean;
   volume: AnimV<number>;
+  mix?: TrackMix;
   clips: RClip[];
 }
 

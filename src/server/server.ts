@@ -10,6 +10,7 @@ import { mixToWavFile } from './audio.ts';
 import { maintainCache } from './cache.ts';
 import { probe } from './probe.ts';
 import { bundleModule, mapStack, type ModuleBundle } from './modules.ts';
+import { createEditor } from './editor.ts';
 import { PREVIEW_HTML, RENDER_HTML } from './pages.ts';
 import type { AssetInfo, RProject } from '../core/types.ts';
 
@@ -284,6 +285,24 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
   refreshWatches();
   snapshot();
 
+  // ---------------------------------------------------------------- editing (preview page)
+  // A validated edit is adopted in place: the file signature is updated so the watcher does not
+  // reload it again, and pages get an 'edited' event instead of a full 'project' reload.
+  const editor = createEditor({
+    projectFile,
+    log,
+    adopt: (load, label) => {
+      state.load = load;
+      if (load.project) state.good = load.project;
+      state.rev++;
+      snapshot();
+      refreshWatches();
+      log(`edited (rev ${state.rev}): ${label}`);
+      for (const r of sse) r.write(`event: edited\ndata: ${JSON.stringify({ rev: state.rev, label })}\n\n`);
+      return state.rev;
+    },
+  });
+
   // ---------------------------------------------------------------- routes
   const server = http.createServer(async (req, res) => {
     try {
@@ -407,6 +426,7 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
         }
         return send(res, 200, 'ok');
       }
+      if (await editor.handle(req, res, p, state.good)) return;
       send(res, 404, 'not found');
     } catch (e) {
       log(`server error: ${(e as Error).stack ?? e}`);

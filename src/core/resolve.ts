@@ -8,7 +8,8 @@ import { isKeyframed } from './anim.ts';
 import { REL_END_RE } from './schema-parts.ts';
 import { walkInputClips, type ClipMeta } from './validate.ts';
 import { evalTime, TimeExprError, type BeatGrid, type TimeRefs } from './timeexpr.ts';
-import type { AssetInfo, RAudioTrack, RClip, RFont, RMaster, RProject, RTrack, RTransition, RVisualTrack, Vec2 } from './types.ts';
+import type { AssetInfo, RAudioTrack, RClip, RFont, RMaster, RProject, RTrack, RTransition, RVisualTrack, TrackMix, Vec2 } from './types.ts';
+import { didYouMean } from './strings.ts';
 
 export interface MediaRef {
   /** the src string as written in the project */
@@ -561,15 +562,35 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     trackIds.set(t.id, ti);
     const plans = planList(t.clips, [...tpath, 'clips'], false, !!t.sequence, false);
     const clips = materialize(plans, ti, t.id, undefined, 0, undefined);
+    const mix: TrackMix | undefined =
+      t.pan !== undefined || t.eq || t.compressor || t.duck ? { pan: t.pan, eq: t.eq, compressor: t.compressor, duck: t.duck } : undefined;
     if (t.type === 'visual') {
       linkTransitions(clips, pathToString(tpath));
-      const vt: RVisualTrack = { id: t.id, type: 'visual', index: ti, hidden: !!t.hidden, clips };
+      const vt: RVisualTrack = { id: t.id, type: 'visual', index: ti, hidden: !!t.hidden, muted: !!t.muted, volume: t.volume ?? 1, clips, ...(mix ? { mix } : {}) };
       tracks.push(vt);
     } else {
-      const at: RAudioTrack = { id: t.id, type: 'audio', index: ti, muted: !!t.muted, volume: t.volume ?? 1, clips };
+      const at: RAudioTrack = { id: t.id, type: 'audio', index: ti, muted: !!t.muted, volume: t.volume ?? 1, clips, ...(mix ? { mix } : {}) };
       tracks.push(at);
+      // crossfades between adjacent audio clips on the track
+      const sorted = [...clips].sort((x, y) => x.startFrame - y.startFrame);
+      for (const c of sorted) {
+        const d = c.props.crossfade as number | undefined;
+        if (d === undefined) continue;
+        const prev = sorted.find((o) => o !== c && Math.abs(o.endFrame - c.startFrame) <= 0);
+        if (!prev) err([...c.jsonPath, 'crossfade'], `"crossfade" needs a clip on track "${t.id}" that ends exactly where this one starts (${fmtSec(c.start)}s)`);
+        else if (d > Math.min(prev.duration, c.duration) + 1e-9)
+          err([...c.jsonPath, 'crossfade'], `crossfade of ${fmtSec(d)}s is longer than one of the clips (${prev.id}: ${fmtSec(prev.duration)}s, ${c.id}: ${fmtSec(c.duration)}s)`);
+      }
     }
   });
+  // ducking keys must be other tracks
+  for (const t of tracks) {
+    const under = t.mix?.duck?.under;
+    for (const k of under === undefined ? [] : Array.isArray(under) ? under : [under]) {
+      if (k === t.id) err(['tracks', t.index, 'duck', 'under'], `a track cannot duck under itself`);
+      else if (!trackIds.has(k)) err(['tracks', t.index, 'duck', 'under'], `unknown track "${k}"${didYouMean(k, [...trackIds.keys()])}; "under" names the track whose sound pushes this one down`);
+    }
+  }
 
   // ---------------------------------------------------------------- duration
   let maxVisualEnd = 0;
@@ -596,7 +617,8 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
   }
   // track volume keyframes are in project time
   for (const t of tracks) {
-    if (t.type === 'audio') t.volume = resolveKeyframes(t.volume, duration, ['tracks', t.index, 'volume'], rep);
+    t.volume = resolveKeyframes(t.volume, duration, ['tracks', t.index, 'volume'], rep);
+    if (t.mix?.pan !== undefined) t.mix.pan = resolveKeyframes(t.mix.pan, duration, ['tracks', t.index, 'pan'], rep);
   }
 
   // ---------------------------------------------------------------- master audio

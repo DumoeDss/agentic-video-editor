@@ -1,7 +1,7 @@
 // Video clip: frame-accurate frames extracted by ffmpeg (see src/server/vframes.ts).
 import { z } from 'zod';
 import type { ClipTypeDef } from '../../core/plugin-types.ts';
-import { anim, mediaFields, obj, visualBase } from '../../core/schema-parts.ts';
+import { anim, mediaFields, obj, visualBase, eqSchema, panSchema } from '../../core/schema-parts.ts';
 import { drawMedia } from '../../render/draw-utils.ts';
 import type { RClip, RProject } from '../../core/types.ts';
 
@@ -31,6 +31,9 @@ const video: ClipTypeDef = {
     speed: z.number().positive().max(16).optional(),
     volume: anim(z.number().min(0), 'a volume multiplier (1 = original)').optional(),
     muted: z.boolean().optional(),
+    /** its audio: stereo balance (animatable) and EQ, like an audio clip */
+    pan: panSchema().optional(),
+    eq: eqSchema.optional(),
   }),
   needs(clip, local, project) {
     return [{ kind: 'video', asset: clip.asset!, clip: clip.id, time: videoSourceTime(clip, local, project) }];

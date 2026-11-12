@@ -3,7 +3,7 @@
 // the issues of the others; these are the per-node schemas it uses.
 import { z } from 'zod';
 import { reg } from './hub.ts';
-import { anim, colorSchema, motionBlurSchema, obj, registryUnion } from './schema-parts.ts';
+import { anim, colorSchema, compressorSchema, duckSchema, eqSchema, motionBlurSchema, obj, panSchema, registryUnion } from './schema-parts.ts';
 import { preview } from './strings.ts';
 
 export const SCHEMA_VERSION = 1;
@@ -36,13 +36,24 @@ let cache: { visualTrack: z.ZodType; audioTrack: z.ZodType; font: z.ZodType; she
 
 export function schemas() {
   if (cache) return cache;
+  // mixer channel of a track (its audio clips, or the audio of the videos on a visual track)
+  const mixFields = {
+    volume: anim(z.number().min(0), 'a volume multiplier (1 = unchanged)').optional(),
+    pan: panSchema().optional(),
+    eq: eqSchema.optional(),
+    compressor: compressorSchema.optional(),
+    duck: duckSchema.optional(),
+  };
   const visualTrack = obj({
     id: z.string().min(1),
     type: z.literal('visual'),
     label: z.string().optional(),
     notes: z.string().optional(),
     hidden: z.boolean().optional(),
+    /** silence the audio of this track's videos (the picture stays) */
+    muted: z.boolean().optional(),
     sequence: z.boolean().optional(),
+    ...mixFields,
     clips: z.array(z.unknown()),
   });
   const audioTrack = obj({
@@ -52,7 +63,7 @@ export function schemas() {
     notes: z.string().optional(),
     muted: z.boolean().optional(),
     sequence: z.boolean().optional(),
-    volume: anim(z.number().min(0), 'a volume multiplier (1 = unchanged)').optional(),
+    ...mixFields,
     clips: z.array(z.unknown()),
   });
   const font = obj({
