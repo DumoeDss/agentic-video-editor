@@ -86,7 +86,9 @@ async function main(): Promise<number> {
     const seen = new Set<string>();
     const msg = String((e as Error).message ?? e)
       .replace(/^(?:page|frame)\.evaluate: (?:Error: )?/, '')
+      .replace(/\[ave:\w+:(?:retry|fatal):[^\]]*\] ?/g, '') // classification tags of render pages
       .split('\n')
+      .filter((l) => !/^\s+at .*(\/bundle\/(render|preview)\.js|<anonymous>)/.test(l)) // the tool's own page code
       .filter((l) => !/^\s+at /.test(l) || (!seen.has(l) && !!seen.add(l)))
       .join('\n');
     err(`error: ${msg}`);

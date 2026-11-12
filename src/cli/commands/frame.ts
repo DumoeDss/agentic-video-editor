@@ -9,13 +9,20 @@ import { runJob } from '../frame-job.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseBoundary, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
 
 export const usage =
-  'ave frame <project.json> --time <t> [--time <t> ...] -o <out.png> [--scale s] [--boxes] [--hash] [--json]\n' +
+  'ave frame <project.json> --time <t> [--time <t> ...] -o <out.png> [--suffix] [--scale s] [--boxes] [--hash] [--json]\n' +
+  '       file names: one frame -> exactly <out.png>; several -> <out>_f00030.png; --suffix: always _fNNNNN;\n' +
+  '       or put {frame} / {time} in -o (out/m_{frame}.png)\n' +
   '       ave frame <project.json> --sheet <N|auto> | --every <sec> | --at <t,t,…>  -o <sheet.png>\n' +
   '                 [--from t] [--to t] [--cols c] [--width px] [--boxes] [--waveform] [--json]\n' +
   '   time formats: 2.5 | 2.5s | 75f | 0:02.5';
 
-function outputNames(out: string, frames: number[], fps: number): string[] {
-  if (frames.length === 1 && !/\{(frame|time)\}/.test(out)) return [out];
+/**
+ * Output file per frame. `-o` with {frame} / {time}: substituted. Otherwise one frame is written to
+ * exactly `-o`, several to `<base>_f00030<ext>`; `suffix` = always add _fNNNNN (scripts that pass a
+ * variable number of times get one naming scheme).
+ */
+export function outputNames(out: string, frames: number[], fps: number, suffix = false): string[] {
+  if (frames.length === 1 && !suffix && !/\{(frame|time)\}/.test(out)) return [out];
   const ext = path.extname(out) || '.png';
   const base = out.slice(0, out.length - path.extname(out).length);
   return frames.map((f) => {
@@ -43,11 +50,13 @@ export async function frameCmd(argv: string[]): Promise<number> {
       boxes: { type: 'boolean' },
       waveform: { type: 'boolean' },
       hash: { type: 'boolean' },
+      suffix: { type: 'boolean' },
       json: { type: 'boolean' },
       'no-daemon': { type: 'boolean' },
     },
     usage,
   );
+  if (values.suffix && (values.sheet !== undefined || values.every !== undefined || values.at?.length)) throw new UsageError('--suffix names the separate images of --time; a contact sheet is one file');
   if (positionals.length !== 1) throw new UsageError(`expected one project file\nusage: ${usage}`);
   if (!values.out) throw new UsageError(`missing -o <output.png>\nusage: ${usage}`);
   const sheetModes = [values.sheet !== undefined, values.every !== undefined, !!values.at?.length].filter(Boolean).length;
@@ -125,7 +134,7 @@ export async function frameCmd(argv: string[]): Promise<number> {
       if (!mix.sources) err('note: the project has no audio; the strip is flat');
     }
   } else {
-    job = { mode: 'frames', frames, files: outputNames(outFile, frames, p.fps), scale, format, hash: !!values.hash, boxes: !!values.boxes };
+    job = { mode: 'frames', frames, files: outputNames(outFile, frames, p.fps, !!values.suffix), scale, format, hash: !!values.hash, boxes: !!values.boxes };
   }
 
   const r = await runJob(load, job, { noDaemon: values['no-daemon'] });

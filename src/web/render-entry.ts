@@ -34,6 +34,69 @@ async function post(url: string, body: BodyInit): Promise<void> {
   if (!r.ok) throw new Error(`sink ${url} -> ${r.status} ${await r.text()}`);
 }
 
+// ------------------------------------------------------------------ frame upload
+// An uploaded Blob's bytes live in the browser process's blob storage until the Blob's JS wrapper is
+// garbage-collected. A render page creates almost no other garbage, so V8 never collects them and
+// the storage grows by one frame per frame until Chrome's 2 GB cap: from then on every new Blob is
+// broken and fetch() fails with "TypeError: Failed to fetch". The browser runs with --expose-gc and
+// the page collects after every ~48 MB of uploads.
+const forceGc = (globalThis as any).gc as undefined | (() => void);
+let uploadedSinceGc = 0;
+let gcCalls = 0;
+function releaseUploads(force = false): void {
+  if (forceGc && (force || uploadedSinceGc > 48e6)) {
+    forceGc();
+    gcCalls++;
+    uploadedSinceGc = 0;
+  }
+}
+
+/**
+ * An error the CLI can classify: "[ave:<kind>:<retry|fatal>:<frame>] message". `retry` = sending
+ * the same frames again may succeed (transport); `fatal` = it will fail the same way (module error…).
+ */
+function taggedError(kind: string, frame: string | number, retriable: boolean, msg: string): Error {
+  return new Error(`[ave:${kind}:${retriable ? 'retry' : 'fatal'}:${frame}] ${msg}`);
+}
+const isTagged = (e: unknown) => /\[ave:\w+:(retry|fatal):/.test(String((e as Error)?.message ?? e));
+
+/** Upload one frame; network failures are retried (a fresh body each time) and then explained. */
+async function uploadFrame(url: string, name: string, size: number, makeBody: () => BodyInit): Promise<void> {
+  const delays = [250, 1000, 2500];
+  for (let attempt = 0; ; attempt++) {
+    const body = makeBody();
+    let res: Response;
+    try {
+      res = await fetch(url, { method: 'POST', body });
+    } catch (e) {
+      // which side failed? A Blob the browser could not store cannot even be read back
+      let why = 'the connection to the local server failed or was cut';
+      if (body instanceof Blob) {
+        try {
+          await body.slice(0, 1).arrayBuffer();
+        } catch {
+          why = 'the browser could not keep the frame in memory for the upload (its blob storage is full or out of memory)';
+        }
+      }
+      releaseUploads(true);
+      if (attempt >= delays.length)
+        throw taggedError('upload', name, true, `browser side: could not send frame ${name} to the local server after ${attempt + 1} attempts: ${why} (${e})`);
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+      continue;
+    }
+    if (res.ok) {
+      // read the (tiny) answer: an unread response keeps its request — and the uploaded Blob — alive
+      await res.arrayBuffer().catch(() => {});
+      uploadedSinceGc += size;
+      if (attempt > 0) console.error(`[ave] frame ${name}: upload succeeded on attempt ${attempt + 1}`);
+      return;
+    }
+    const text = await res.text();
+    // the server refused the frame on purpose (wrong size, encoder stopped): retrying cannot help
+    throw taggedError('upload', name, false, `server side: the local server refused frame ${name}: HTTP ${res.status} ${text}`);
+  }
+}
+
 function toBlob(c: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob failed'))), type, quality));
 }
@@ -84,41 +147,72 @@ const api = {
     const canvas = newCanvas(width, height);
     const ctx = ctx2d(canvas);
     const raw = opts.format === 'rgba' || opts.format === 'yuv420';
-    const yuv = opts.format === 'yuv420' ? new Uint8Array((width * height * 3) / 2) : null;
+    // two I420 buffers: one may still be needed by the upload in flight (for a retry)
+    const yuvBufs = opts.format === 'yuv420' ? [new Uint8Array((width * height * 3) / 2), new Uint8Array((width * height * 3) / 2)] : null;
     const hashes: Record<string, string> = {};
     let pending: Promise<void> | null = null;
     const LOOKAHEAD = 3;
-    const prof = { prepare: 0, draw: 0, read: 0, wait: 0 };
-    (api as any).lastProfile = prof;
+    // cumulative over the batches this page renders (printed with AVE_PROFILE)
+    const prof = ((api as any).lastProfile ??= { prepare: 0, draw: 0, read: 0, wait: 0, gc: 0 });
     media!.renderScale = opts.scale;
-    for (let i = 0; i < opts.frames.length; i++) {
-      const f = opts.frames[i];
-      for (let j = 1; j <= LOOKAHEAD && i + j < opts.frames.length; j++) media!.prepare(opts.frames[i + j], { modules: false }).catch(() => {});
-      let tp = performance.now();
-      await media!.prepare(f);
-      prof.prepare += performance.now() - tp;
-      tp = performance.now();
-      renderFrame(r, ctx, f);
-      if (opts.boxes) overlayBoxes(ctx, f, opts.scale);
-      prof.draw += performance.now() - tp;
-      tp = performance.now();
-      const name = opts.names?.[i] ?? String(f);
-      let body: BodyInit;
-      if (raw || opts.hash) {
-        const data = ctx.getImageData(0, 0, width, height).data;
-        if (opts.hash) hashes[name] = await sha256(data);
-        // a Blob body is ~10x faster to upload than a typed array in Chromium
-        if (yuv) body = new Blob([rgbaToI420(data, width, height, yuv) as Uint8Array<ArrayBuffer>]);
-        else if (raw) body = new Blob([data]);
-        else body = await toBlob(canvas, `image/${opts.format}`, opts.quality);
-      } else body = await toBlob(canvas, `image/${opts.format}`, opts.quality);
-      prof.read += performance.now() - tp;
-      tp = performance.now();
+    try {
+      for (let i = 0; i < opts.frames.length; i++) {
+        const f = opts.frames[i];
+        for (let j = 1; j <= LOOKAHEAD && i + j < opts.frames.length; j++) media!.prepare(opts.frames[i + j], { modules: false }).catch(() => {});
+        let tp = performance.now();
+        try {
+          await media!.prepare(f);
+        } catch (e) {
+          if (isTagged(e)) throw e;
+          throw taggedError('render', f, false, (e as Error).message ?? String(e));
+        }
+        prof.prepare += performance.now() - tp;
+        tp = performance.now();
+        renderFrame(r, ctx, f);
+        if (opts.boxes) overlayBoxes(ctx, f, opts.scale);
+        prof.draw += performance.now() - tp;
+        tp = performance.now();
+        const name = opts.names?.[i] ?? String(f);
+        let makeBody: () => BodyInit;
+        let size: number;
+        if (raw || opts.hash) {
+          const data = ctx.getImageData(0, 0, width, height).data;
+          if (opts.hash) hashes[name] = await sha256(data);
+          // a Blob body is ~10x faster to upload than a typed array in Chromium
+          if (yuvBufs) {
+            const bytes = rgbaToI420(data, width, height, yuvBufs[i % 2]) as Uint8Array<ArrayBuffer>;
+            makeBody = () => new Blob([bytes]);
+            size = bytes.byteLength;
+          } else if (raw) {
+            makeBody = () => new Blob([data]);
+            size = data.byteLength;
+          } else {
+            const blob = await toBlob(canvas, `image/${opts.format}`, opts.quality);
+            makeBody = () => blob;
+            size = blob.size;
+          }
+        } else {
+          const blob = await toBlob(canvas, `image/${opts.format}`, opts.quality);
+          makeBody = () => blob;
+          size = blob.size;
+        }
+        prof.read += performance.now() - tp;
+        tp = performance.now();
+        if (pending) await pending;
+        prof.wait += performance.now() - tp;
+        tp = performance.now();
+        releaseUploads();
+        prof.gc += performance.now() - tp;
+        pending = uploadFrame(`${opts.sink}/${encodeURIComponent(name)}`, name, size, makeBody);
+      }
       if (pending) await pending;
-      prof.wait += performance.now() - tp;
-      pending = post(`${opts.sink}/${encodeURIComponent(name)}`, body);
+    } finally {
+      // never leave a batch's uploads in blob storage (the warm daemon reuses this page)
+      pending?.catch(() => {});
+      releaseUploads(true);
+      (prof as any).gcCalls = gcCalls;
+      (prof as any).gcAvailable = !!forceGc;
     }
-    if (pending) await pending;
     return hashes;
   },
 
@@ -195,6 +289,7 @@ const api = {
       drawSheetStrip(sctx, pad, y, sheet.width - 2 * pad, stripH, opts.wave.from, opts.wave.to, opts.wave.lane, markers);
     }
     await post(opts.sink, await toBlob(sheet, 'image/png'));
+    releaseUploads(true);
   },
 };
 

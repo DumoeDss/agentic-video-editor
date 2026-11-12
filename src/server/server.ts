@@ -33,6 +33,8 @@ export interface AveServer {
   setLoad(load: LoadResult): void;
   addSink(id: string, h: SinkHandler): void;
   removeSink(id: string): void;
+  /** problems the server saw with uploads to a sink (connection cut, handler error), newest last */
+  sinkEvents: Array<{ sink: string; key: string; time: number; message: string }>;
   reload(reason?: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -66,9 +68,23 @@ const MIME: Record<string, string> = {
 function readBody(req: http.IncomingMessage): Promise<Buffer> {
   return new Promise((res, rej) => {
     const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => chunks.push(c));
-    req.on('end', () => res(Buffer.concat(chunks)));
-    req.on('error', rej);
+    let got = 0;
+    let done = false;
+    req.on('data', (c: Buffer) => {
+      chunks.push(c);
+      got += c.length;
+    });
+    req.on('end', () => {
+      done = true;
+      res(Buffer.concat(chunks));
+    });
+    const cut = (why: string) => {
+      if (done) return;
+      done = true;
+      rej(new Error(`${why} after ${got} of ${req.headers['content-length'] ?? '?'} bytes`));
+    };
+    req.on('error', (e) => cut(`the connection failed while receiving (${e.message})`));
+    req.on('close', () => cut('the browser closed the connection while sending'));
   });
 }
 
@@ -138,6 +154,8 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
   const state: AveServer['state'] = { rev: 1, load: opts.initial ?? (await loadProject(projectFile)) };
   state.good = state.load.project;
   const sinks = new Map<string, SinkHandler>();
+  const sinkEvents: AveServer['sinkEvents'] = [];
+  const testDropped = new Map<string, number>();
   const sse = new Set<http.ServerResponse>();
   let reloading: Promise<void> | null = null;
 
@@ -336,6 +354,8 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
         const a = assetById(m[1]);
         if (!a || a.kind !== 'video') return send(res, 404, `unknown video asset ${m[1]}`);
         const k = parseInt(m[2], 10);
+        // test hook (acceptance): slow frame extraction down so the preview's loading veil is certain to show
+        if (process.env.AVE_TEST_VFRAME_DELAY_MS) await new Promise((r) => setTimeout(r, Number(process.env.AVE_TEST_VFRAME_DELAY_MS)));
         await ensureFrames(a, [k]);
         const f = framePath(a, k);
         if (!fs.existsSync(f)) return send(res, 500, `frame ${k} of ${a.path} could not be extracted`);
@@ -356,8 +376,35 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
       if (req.method === 'POST' && m) {
         const h = sinks.get(m[1]);
         if (!h) return send(res, 404, `no sink ${m[1]}`);
-        const body = await readBody(req);
-        await h(decodeURIComponent(m[2] ?? ''), body);
+        const key = decodeURIComponent(m[2] ?? '');
+        const note = (message: string) => {
+          sinkEvents.push({ sink: m![1], key, time: Date.now(), message });
+          if (sinkEvents.length > 200) sinkEvents.shift();
+        };
+        // test hook (acceptance): cut the connection of one upload n times, e.g. AVE_TEST_SINK_DROP=video/640*5
+        const drop = /^([\w-]+)\/([^*]+)(?:\*(\d+))?$/.exec(process.env.AVE_TEST_SINK_DROP ?? '');
+        if (drop && drop[1] === m[1] && drop[2] === key && (testDropped.get(key) ?? 0) < parseInt(drop[3] ?? '1', 10)) {
+          testDropped.set(key, (testDropped.get(key) ?? 0) + 1);
+          note('the server cut the connection on purpose (AVE_TEST_SINK_DROP)');
+          // receive the frame, answer garbage and close: Chrome does not silently re-send a request whose
+          // answer had begun, so every cut reaches the page as exactly one failed fetch
+          await readBody(req).catch(() => {});
+          req.socket.end('XXXX not http\r\n\r\n');
+          return;
+        }
+        let body: Buffer;
+        try {
+          body = await readBody(req);
+        } catch (e) {
+          note((e as Error).message);
+          return;
+        }
+        try {
+          await h(key, body);
+        } catch (e) {
+          note(`the sink refused it: ${(e as Error).message}`);
+          throw e;
+        }
         return send(res, 200, 'ok');
       }
       send(res, 404, 'not found');
@@ -388,6 +435,7 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
     },
     addSink: (id, h) => sinks.set(id, h),
     removeSink: (id) => sinks.delete(id),
+    sinkEvents,
     reload,
     close: async () => {
       if (maint) clearInterval(maint);

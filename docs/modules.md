@@ -67,7 +67,19 @@ export function dispose(ctx) {}                  // optional (project reloaded i
 | `clipId` | the clip's id |
 
 Each clip gets its **own instance** of the module (module-level variables are per clip, two clips
-can use the same file). Calls are strictly sequential per clip, in frame order during a render.
+can use the same file). Calls are strictly sequential per clip, in frame order within a batch.
+
+`ave render` runs several workers (separate headless Chromes); **each worker initializes its own copy**
+of every module clip and renders batches of 8 consecutive frames — so `init` runs once per worker,
+and a scene that takes 1 GB of GPU memory takes 1 GB per worker. With module clips the default is 2
+workers; `--parallel 1` uses the least GPU memory.
+
+**Lost WebGL context.** If the GPU drops a module's context (out of GPU memory, driver reset, GPU
+process crash), nothing is drawn but nothing throws either. The tool watches for it: the module is
+re-initialized on a fresh canvas (new instance, `init` again) and the frame rendered again, with a
+warning `module clip "x": WebGL context lost before clip frame 20 …; re-initializing the module`. If it
+is lost again right away, the render stops with the clip, module file, frame and advice — never with
+black frames.
 
 ## Rules (determinism is the module's job)
 

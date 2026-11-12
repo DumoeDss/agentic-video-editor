@@ -9,6 +9,7 @@ import { cacheSubdir } from '../../server/paths.ts';
 import { outputSizeFor } from '../../render/size.ts';
 import { formatTime } from '../../core/time.ts';
 import { openSession, prefetchVideoFrames } from '../session.ts';
+import { needsGpu } from '../../server/browser.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseBoundary, printIssues, printJson, splitIssues } from '../util.ts';
 
 export const usage =
@@ -57,7 +58,11 @@ export async function renderCmd(argv: string[]): Promise<number> {
   const crf = values.crf ?? (preview ? '28' : '18');
   const preset = values.preset ?? (preview ? 'ultrafast' : 'medium');
   const cpus = os.cpus().length;
-  const parallel = values.parallel ? Math.max(1, parseInt(values.parallel, 10)) : Math.max(1, Math.min(4, Math.floor(cpus / 4)));
+  // Every worker is its own Chrome and initializes its own copy of each module clip (a heavy three.js
+  // scene: ~1 GB of GPU memory each), and they all share one GPU: with module clips 2 workers are as
+  // fast as 4 (film3: 52 s vs 56 s) at half the GPU memory.
+  const defaultParallel = Math.max(1, Math.min(needsGpu(p) ? 2 : 4, Math.floor(cpus / 4)));
+  const parallel = values.parallel ? Math.max(1, parseInt(values.parallel, 10)) : defaultParallel;
   const { width, height } = outputSizeFor(p, scale);
   const frameBytes = (width * height * 3) / 2; // I420
   const total = to - from;
@@ -95,6 +100,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
   prefetch.catch(() => {});
   let ffErr = '';
   let encoder: ReturnType<typeof spawn> | null = null;
+  const retriedLog: string[] = [];
   try {
     const audioFile = await audioP;
     mark('audio ready');
@@ -125,10 +131,18 @@ export async function renderCmd(argv: string[]): Promise<number> {
     let encFailed: Error | null = null;
     enc.stdin!.on('error', (e) => (encFailed = new Error(`ffmpeg stopped accepting frames (${e.message}): ${ffErr.trim().slice(-400)}`)));
 
+    // ---- work queue: batches of consecutive frames; a worker takes the next batch when it is free.
+    // A batch that fails in a way that may not repeat (upload cut, page crash) is rendered again.
+    const workers = session.pages.length;
+    const BATCH = 8;
+    const queue: Job[] = [];
+    for (let f = from, id = 0; f < to; f += BATCH, id++) queue.push({ id, frames: Array.from({ length: Math.min(BATCH, to - f) }, (_, i) => f + i), attempts: 0 });
+
     // ---- ordered sink: pages POST frames in any order; we write them to ffmpeg in order
-    const WINDOW = parallel * 4 + 4;
+    const WINDOW = workers * BATCH * 2 + BATCH;
     const pending = new Map<number, Buffer>();
     let next = from;
+    let lastAdvance = Date.now();
     let waiters: Array<() => void> = [];
     let chain = Promise.resolve();
     const tStart = Date.now();
@@ -140,6 +154,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
           pending.delete(next);
           if (!enc.stdin!.write(buf)) await new Promise<void>((r) => enc.stdin!.once('drain', () => r()));
           next++;
+          lastAdvance = Date.now();
           const done = next - from;
           if (done % 5 === 0 || done === total) {
             const el = (Date.now() - tStart) / 1000;
@@ -151,27 +166,81 @@ export async function renderCmd(argv: string[]): Promise<number> {
         waiters = [];
         w.forEach((f) => f());
       }));
+    const retried = retriedLog;
+    let fatal = null as Error | null;
+    // one worker failed for good: stop the others (their uploads may be waiting for its frames)
+    const abort = (e: Error) => {
+      fatal ??= e;
+      const w = waiters;
+      waiters = [];
+      w.forEach((f) => f());
+    };
     session.server.addSink('video', async (key, body) => {
       const f = parseInt(key, 10);
       if (body.length !== frameBytes) throw new Error(`frame ${f}: got ${body.length} bytes, expected ${frameBytes}`);
-      while (f >= next + WINDOW) await new Promise<void>((r) => waiters.push(r));
+      // a batch rendered again after a failure re-sends frames that already arrived: ignore those
+      if (f < next || pending.has(f)) return;
+      while (f >= next + WINDOW && !fatal) {
+        // a frame that never arrives must not hang the render: give up after 5 minutes without progress
+        if (Date.now() - lastAdvance > 300_000) throw new Error(`frame ${f} waited 5 minutes for frame ${next}, which never arrived from its worker`);
+        await new Promise<void>((r) => {
+          waiters.push(r);
+          setTimeout(r, 10_000);
+        });
+      }
+      if (fatal) throw new Error('render aborted (another worker failed)');
       if (encFailed) throw encFailed;
       pending.set(f, body);
       await flush();
     });
-    const all = Array.from({ length: total }, (_, i) => from + i);
     mark('render start');
-    await Promise.all(
-      session.pages.map((page, r) =>
-        page.evaluate((o) => (window as any).__ave.renderFrames(o), {
-          frames: all.filter((_, i) => i % session.pages.length === r),
-          scale,
-          sink: '/api/sink/video',
-          format: 'yuv420',
-        }),
-      ),
-    );
-    await chain;
+    const runWorker = async (w: number) => {
+      while (!fatal) {
+        const job = queue.shift();
+        if (!job) return;
+        try {
+          await session.pages[w].evaluate((o) => (window as any).__ave.renderFrames(o), { frames: job.frames, scale, sink: '/api/sink/video', format: 'yuv420' });
+        } catch (e) {
+          if (fatal) return;
+          const why = classifyPageError(e, session.server.sinkEvents);
+          const where = `worker ${w + 1} of ${workers}, frame ${why.frame ?? job.frames[0]} (batch ${job.frames[0]}–${job.frames[job.frames.length - 1]})`;
+          if (!why.retriable || job.attempts >= 2) {
+            abort(new Error(`render failed in ${where}${job.attempts ? `, after ${job.attempts} retr${job.attempts > 1 ? 'ies' : 'y'}` : ''}: ${why.message}`));
+            return;
+          }
+          job.attempts++;
+          const short = why.message
+            .split('\n')
+            .filter((l) => !/^\s+at /.test(l))
+            .map((l) => l.trim())
+            .join('; ');
+          retried.push(`${where}: ${short}`);
+          err(`warning: ${where}: ${short} — rendering the batch again (attempt ${job.attempts + 1} of 3)`);
+          try {
+            if (why.kind === 'crash' || session.pages[w].isClosed()) session.pages[w] = await session.reopenPage(w);
+          } catch (re) {
+            abort(new Error(`render failed in ${where}: ${why.message}; reopening the page failed: ${(re as Error).message}`));
+            return;
+          }
+          queue.unshift(job);
+        }
+      }
+    };
+    // every page said its frames were delivered; check that the encoder really got all of them
+    for (let round = 0; ; round++) {
+      await Promise.all(session.pages.map((_, w) => runWorker(w)));
+      if (fatal) throw fatal;
+      await chain;
+      if (next >= to) break;
+      const missing: number[] = [];
+      for (let f = next; f < to; f++) if (!pending.has(f)) missing.push(f);
+      const desc = frameRanges(missing);
+      const seen = session.server.sinkEvents.filter((s) => missing.includes(parseInt(s.key, 10))).map((s) => `frame ${s.key}: ${s.message}`);
+      if (round >= 2) throw new Error(`render failed: ${missing.length} frame(s) never reached the encoder (${desc}) although the render pages reported them as sent${seen.length ? `; server side: ${seen.slice(-3).join('; ')}` : ''}`);
+      err(`warning: ${missing.length} frame(s) never reached the encoder (${desc}) — rendering them again`);
+      retried.push(`frames ${desc}: never reached the encoder`);
+      for (let i = 0; i < missing.length; i += BATCH) queue.push({ id: -1, frames: missing.slice(i, i + BATCH), attempts: 1 });
+    }
     mark('all frames written');
     if (process.env.AVE_PROFILE) {
       for (const page of session.pages) err(`page profile (ms): ${JSON.stringify(await page.evaluate(() => (window as any).__ave.lastProfile))}`);
@@ -183,7 +252,16 @@ export async function renderCmd(argv: string[]): Promise<number> {
     if (encFailed) throw encFailed;
     if (code !== 0) throw new Error(`ffmpeg exited with ${code}: ${ffErr.trim().slice(-600)}`);
   } catch (e) {
-    encoder?.kill();
+    if (encoder) {
+      // no half-written mp4 left behind (ffmpeg is killed before it writes the index)
+      const enc = encoder;
+      if (enc.exitCode === null && enc.signalCode === null) {
+        const closed = new Promise((r) => enc.once('close', r));
+        enc.kill();
+        await closed;
+      }
+      fs.rmSync(outFile, { force: true });
+    }
     throw e;
   } finally {
     const tc = Date.now();
@@ -191,6 +269,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
     mark(`closed (${Date.now() - tc}ms)`);
   }
   for (const e of session.pageErrors) err(`warning: ${e}`);
+  const retriedBatches = retriedLog;
   const audioResult = await audioCheck;
   for (const i of audioResult?.issues ?? []) err(`warning: audio: ${i.message}`);
   await import('../../server/cache.ts').then((m) => m.maintainCache()).catch(() => {});
@@ -213,12 +292,64 @@ export async function renderCmd(argv: string[]): Promise<number> {
     renderFps: Math.round((total / (elapsed / 1000)) * 10) / 10,
     secondsPerVideoSecond: Math.round((elapsed / 1000 / seconds) * 100) / 100,
     audioLevels: audioResult?.summary ?? null,
+    retries: retriedBatches,
     warnings: [...splitIssues(load.issues).warnings, ...(audioResult?.issues ?? [])],
   };
   if (values.json) printJson(result);
   else
     out(
-      `${outFile}  ${width}x${height} ${p.fps}fps ${formatTime(seconds)} (${total} frames${from ? `, from ${formatTime(from / p.fps)}` : ''})  ${(size / 1e6).toFixed(2)} MB  in ${ms(elapsed)} (${result.secondsPerVideoSecond}s per video second)`,
+      `${outFile}  ${width}x${height} ${p.fps}fps ${formatTime(seconds)} (${total} frames${from ? `, from ${formatTime(from / p.fps)}` : ''})  ${(size / 1e6).toFixed(2)} MB  in ${ms(elapsed)} (${result.secondsPerVideoSecond}s per video second)` +
+        (retriedBatches.length ? `; ${retriedBatches.length} batch${retriedBatches.length > 1 ? 'es' : ''} rendered again after a failure` : ''),
     );
   return EXIT.OK;
+}
+
+interface Job {
+  id: number;
+  frames: number[];
+  attempts: number;
+}
+
+/** "400–434, 440" for a sorted list of frame numbers. */
+export function frameRanges(frames: number[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < frames.length; ) {
+    let j = i;
+    while (j + 1 < frames.length && frames[j + 1] === frames[j] + 1) j++;
+    out.push(j > i ? `${frames[i]}–${frames[j]}` : String(frames[i]));
+    i = j + 1;
+  }
+  return out.join(', ');
+}
+
+/**
+ * What went wrong in a render page, from the error page.evaluate() threw. Pages tag their errors
+ * "[ave:<kind>:<retry|fatal>:<frame>]" (src/web/render-entry.ts, src/web/modules.ts); a crashed or
+ * closed page is retriable. For a failed upload the server's own record of that frame (if any) tells
+ * which side cut the connection.
+ */
+export function classifyPageError(
+  e: unknown,
+  sinkEvents: ReadonlyArray<{ key: string; message: string }> = [],
+): { kind: string; retriable: boolean; frame?: number; message: string } {
+  const raw = String((e as Error)?.message ?? e).replace(/^(?:page|frame)\.evaluate: (?:Error: )?/, '');
+  const m = /\[ave:(\w+):(retry|fatal):([^\]]*)\] ?/.exec(raw);
+  if (m) {
+    const frame = /^\d+$/.test(m[3]) ? parseInt(m[3], 10) : undefined;
+    // keep a module's own (source-mapped) stack; drop the tool's page frames
+    let message = raw
+      .slice(m.index + m[0].length)
+      .split('\n')
+      .filter((l) => !/^\s+at .*(\/bundle\/(render|preview)\.js|<anonymous>)/.test(l))
+      .join('\n');
+    if (m[1] === 'upload' && frame !== undefined) {
+      const seen = [...sinkEvents].reverse().find((s) => s.key === String(frame));
+      if (seen) message += `\n  server side: ${seen.message}`;
+      else if (m[2] === 'retry') message += '\n  server side: the local server never received this upload (it is running and accepted other frames)';
+    }
+    return { kind: m[1], retriable: m[2] === 'retry', frame, message: message.trim() };
+  }
+  if (/Target crashed|Page crashed|has been closed|Target closed|browser has disconnected/i.test(raw))
+    return { kind: 'crash', retriable: true, message: `the render page (Chrome) crashed or was closed: ${raw.split('\n')[0]}` };
+  return { kind: 'render', retriable: false, message: raw };
 }

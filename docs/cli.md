@@ -77,7 +77,7 @@ every decoded frame by a bar code in the picture):
 ## frame — still frames and contact sheets
 
 ```
-node ave.mjs frame <project.json> --time <t> [--time <t> …] -o <out.png> [--scale s] [--boxes] [--hash] [--json] [--no-daemon]
+node ave.mjs frame <project.json> --time <t> [--time <t> …] -o <out.png> [--suffix] [--scale s] [--boxes] [--hash] [--json] [--no-daemon]
 node ave.mjs frame <project.json> --sheet <N> -o <sheet.png> [--from t] [--to t] [--cols c] [--width px] [--waveform] [--boxes] [--json]
 node ave.mjs frame <project.json> --every <sec> -o <sheet.png> [--from t] [--to t] …
 node ave.mjs frame <project.json> --at 1,4.0,10.967 -o <sheet.png> …          # chosen times on one sheet
@@ -94,8 +94,18 @@ node ave.mjs frame <project.json> --sheet auto -o <sheet.png> [--waveform] …  
   glyph area of texts (dashed) with `id  w×h`; clips involved in an overlap/off-canvas warning of
   `ave layout` are red.
 - `--time` is repeatable and accepts comma lists: `--time 1,2.5,90f`.
-- One time → exactly `-o`. Several → `-o out.png` becomes `out_f00030.png`, `out_f00075.png`, …;
-  or put `{frame}` / `{time}` in the name: `-o shots/{frame}.png`.
+- File names (the `--json` output always lists the files written):
+
+  | `-o` | one `--time` | several |
+  |---|---|---|
+  | `out/m.png` | `out/m.png` | `out/m_f00030.png`, `out/m_f00075.png`, … |
+  | `out/m.png --suffix` | `out/m_f00030.png` | `out/m_f00030.png`, `out/m_f00075.png`, … |
+  | `out/m_{frame}.png` | `out/m_00030.png` | `out/m_00030.png`, `out/m_00075.png`, … |
+  | `out/t{time}.png` | `out/t1.000.png` | `out/t1.000.png`, `out/t2.500.png`, … |
+
+  Scripts that pass a variable number of times should use `--suffix` or `{frame}`: the names then never
+  depend on how many frames were asked for. (Without them, one frame keeps the exact `-o` name — the
+  behaviour existing scripts rely on.)
 - `.png` (lossless) or `.jpg`.
 - `--scale 0.5` renders at half size (same picture, fewer pixels).
 - `--hash` prints the SHA-256 of the RGBA pixels — compare two runs, or the preview (`__avePreview.hash()`).
@@ -188,11 +198,33 @@ node ave.mjs render <project.json> -o <out.mp4> [--preview] [--scale s] [--from 
 - `--scale s`: output size `canvas × s` (rounded to even numbers).
 - `--from/--to`: render only `[from, to)`; audio is cut to the same range.
 - `--crf` (default 18; lower = better), `--preset` (default `medium`).
-- `--parallel n`: number of headless Chrome workers (default `min(4, cpus/4)`).
+- `--parallel n`: number of headless Chrome workers (default `min(4, cpus/4)`; **2** for projects with
+  [module clips](modules.md): every worker initializes its own copy of each module, and they share one
+  GPU — for a heavy three.js film 2 workers were as fast as 4 at half the GPU memory).
+- Workers take batches of 8 consecutive frames from a queue; frames are written to the encoder in order.
 - Progress on stderr; result line on stdout:
   `E:\…\demo.mp4  1920x1080 30fps 00:15.000 (450 frames)  7.96 MB  in 18.9s (1.26s per video second)`.
-- `--json`: `{ ok, file, width, height, fps, frames, from, to, duration, audio, sizeBytes, elapsedMs, renderFps, secondsPerVideoSecond, audioLevels, warnings }`; `audioLevels` and the audio warnings are the same as in `validate`.
+- `--json`: `{ ok, file, width, height, fps, frames, from, to, duration, audio, sizeBytes, elapsedMs, renderFps, secondsPerVideoSecond, audioLevels, retries, warnings }`; `audioLevels` and the audio warnings are the same as in `validate`; `retries` lists batches that were rendered again.
 - `AVE_PROFILE=1` prints phase timings and per-worker timings to stderr.
+
+**Failures.** A frame whose upload to the local server fails (connection cut) is re-sent by the page
+(up to 3 more times); if it still fails, the whole batch is rendered again (up to 2 more times), also
+after a crashed render page (a new page/Chrome is started). Errors that would repeat — a module that
+throws, a WebGL context that is lost again right after re-initializing, the encoder stopping — end the
+render at once (and no half-written mp4 is left). Frames a page reported as sent but the encoder never
+got are rendered again too. The message says which worker and frame, which side failed and why:
+
+```
+warning: worker 2 of 2, frame 400 (batch 398–405): browser side: could not send frame 400 to the local server after 4 attempts:
+  the connection to the local server failed or was cut (TypeError: Failed to fetch); server side: the server cut the connection … — rendering the batch again (attempt 2 of 3)
+error: render failed in worker 1 of 1, frame 20 (batch 16–23): module clip "scene" (E:\…\heavy.mjs): the WebGL context was lost at
+  clip frame 20 (project frame 20) and again after re-initializing the module. The GPU ran out of memory or its driver was reset; …
+```
+
+(Before round 4, every uploaded frame stayed in the render browser's blob storage — 3.1 MB per 1080p
+frame — until Chrome's 2 GB cap made the next upload fail with `TypeError: Failed to fetch`, after ~690
+frames in one worker. The pages now read each upload's answer and collect garbage every ~48 MB; the
+browser's memory stays flat.)
 
 ## preview — read-only web preview
 

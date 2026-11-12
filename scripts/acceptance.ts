@@ -35,7 +35,11 @@ function sh(cmd: string, args: string[], opts: { allowFail?: boolean } = {}) {
 const ave = (...args: string[]) => sh(process.execPath, ['ave.mjs', ...args]);
 const aveMayFail = (...args: string[]) => sh(process.execPath, ['ave.mjs', ...args], { allowFail: true });
 
+// AVE_ACCEPT_ONLY=<regex>: run only the steps whose name matches (for re-checking a few steps)
+const only = process.env.AVE_ACCEPT_ONLY ? new RegExp(process.env.AVE_ACCEPT_ONLY, 'i') : null;
+
 async function step(name: string, fn: () => Promise<string> | string) {
+  if (only && !only.test(name)) return;
   const t = Date.now();
   try {
     const detail = await fn();
@@ -436,7 +440,12 @@ await step('preview: URL position, narrow controls, loading veil, reload only fo
   const pf = path.join(dir, 'p.json');
   fs.writeFileSync(pf, JSON.stringify(proj));
   const port = 4900 + Math.floor(Math.random() * 90);
-  const srv = spawn(process.execPath, ['ave.mjs', 'preview', pf, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  // frame extraction can be faster than the veil's 80 ms delay: slow it down so the check is not about timing
+  const srv = spawn(process.execPath, ['ave.mjs', 'preview', pf, '--port', String(port)], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+    env: { ...process.env, AVE_TEST_VFRAME_DELAY_MS: '400' },
+  });
   let log = '';
   srv.stderr!.on('data', (d) => (log += d));
   try {
@@ -631,6 +640,115 @@ await step('round-3 examples (groups/comp, paths, masks, effects, text, beats, r
   assert(/@drop = 4\.25s \(frame 128\)/.test(info) && /← start "@drop\+1b\+3f"/.test(info), info);
   lines.push('info prints markers and converted beat/marker/ref expressions');
   return lines.join('\n');
+});
+
+/** Largest private memory (MB) of our headless Chrome browser processes (they hold the uploaded frames' blob storage). */
+function browserProcessMB(): number {
+  const r = spawnSync(
+    'powershell',
+    [
+      '-NoProfile',
+      '-Command',
+      `Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'agent-video-editor' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { [int]($_.PrivatePageCount/1MB) }`,
+    ],
+    { encoding: 'utf8', windowsHide: true },
+  );
+  return Math.max(0, ...r.stdout.split(/\s+/).filter(Boolean).map(Number));
+}
+
+await step('heavy module clip, long film: 936 frames at 1080p in ONE worker with flat memory; cut uploads retried; lost WebGL context recovered or explained', async () => {
+  const dir = path.join(outDir, 'heavy');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync('scripts/fixtures/heavy.mjs', path.join(dir, 'heavy.mjs'));
+  const proj = (params: Record<string, unknown>) =>
+    JSON.stringify({
+      schemaVersion: 1,
+      canvas: { width: 1920, height: 1080, fps: 30, background: '#000000' },
+      duration: 31.2,
+      tracks: [
+        {
+          id: 'v',
+          type: 'visual',
+          clips: [
+            { id: 'scene', type: 'module', src: 'heavy.mjs', start: 0, duration: 31.2, params },
+            { type: 'shape', size: [520, 8], position: [960, 1030], fill: '#5eead4', start: 0, duration: 31.2 },
+            { type: 'text', text: 'heavy module · long film', start: 0, duration: 31.2, fontSize: 64, fontWeight: 700, position: [960, 980] },
+          ],
+        },
+      ],
+    });
+  const film = path.join(dir, 'film.json');
+  fs.writeFileSync(film, proj({}));
+  const lines: string[] = [];
+  // 1) the whole film in one worker: before the fix the upload failed at ~frame 690 ("Failed to fetch"),
+  //    when the browser's blob storage reached its 2 GB cap
+  const mp4 = path.join(dir, 'film.mp4');
+  const t0 = Date.now();
+  const child = spawn(process.execPath, ['ave.mjs', 'render', film, '-o', mp4, '--parallel', '1'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  let so = '';
+  let se = '';
+  child.stdout!.on('data', (d) => (so += d));
+  child.stderr!.on('data', (d) => (se += d));
+  let peak = 0;
+  const done = new Promise<number>((res) => child.on('close', (c) => res(c ?? -1)));
+  for (;;) {
+    const r = await Promise.race([done, new Promise<null>((res) => setTimeout(() => res(null), 3000))]);
+    if (r !== null) break;
+    peak = Math.max(peak, browserProcessMB());
+  }
+  const code = await done;
+  assert(code === 0, `render failed (exit ${code}):\n${se.slice(-1500)}`);
+  const frames = sh('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', mp4]).stdout.trim();
+  assert(frames === '936', `frames in the mp4: ${frames}`);
+  assert(peak > 0 && peak < 1000, `browser process memory peaked at ${peak} MB (blob storage not released?)`);
+  lines.push(`1920x1080 936 frames, --parallel 1: ok in ${((Date.now() - t0) / 1000).toFixed(1)} s; 936 frames in the mp4; render browser process peaked at ${peak} MB (before the fix: grew 3.1 MB per frame to 2 GB, upload failed at ~frame 690)`);
+
+  // 2) uploads cut by the server: retried inside the page (2 cuts) and as a whole batch (5 cuts)
+  const short = (extra: string[], env: Record<string, string>) => spawnSync(process.execPath, ['ave.mjs', 'render', film, '--from', '13', '--to', '14.5', ...extra], { encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env } });
+  const cut2 = short(['-o', path.join(dir, 'cut2.mp4'), '--parallel', '2'], { AVE_TEST_SINK_DROP: 'video/400*2' });
+  assert(cut2.status === 0 && /frame 400: upload succeeded on attempt 3/.test(cut2.stderr) && !/rendering the batch again/.test(cut2.stderr), `2 cuts: exit ${cut2.status}\n${cut2.stderr.slice(-1200)}`);
+  lines.push('frame 400 cut twice by the server -> the page re-sent it (attempt 3), render ok');
+  const cut5 = short(['-o', path.join(dir, 'cut5.mp4'), '--parallel', '2'], { AVE_TEST_SINK_DROP: 'video/400*5' });
+  assert(cut5.status === 0 && /rendering the batch again/.test(cut5.stderr) && /batch rendered again/.test(cut5.stdout), `5 cuts: exit ${cut5.status}\n${cut5.stderr.slice(-1500)}`);
+  const n5 = sh('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', path.join(dir, 'cut5.mp4')]).stdout.trim();
+  assert(n5 === '45', `frames after the batch retry: ${n5}`);
+  lines.push(`frame 400 cut five times -> ${cut5.stderr.split('\n').find((l) => /rendering the batch again/.test(l))?.trim()}\n  -> 45/45 frames in the mp4`);
+  const cut20 = short(['-o', path.join(dir, 'cut20.mp4'), '--parallel', '2'], { AVE_TEST_SINK_DROP: 'video/400*20' });
+  assert(
+    cut20.status === 3 && /render failed in worker \d of 2, frame 400 \(batch 398–405\), after 2 retries: browser side: .*server side: the server cut the connection/s.test(cut20.stderr) && !fs.existsSync(path.join(dir, 'cut20.mp4')),
+    `20 cuts: exit ${cut20.status}\n${cut20.stderr.slice(-1500)}`,
+  );
+  lines.push(`frame 400 cut 20 times -> exit 3, no partial mp4:\n  ${cut20.stderr.split('\n').filter((l) => /^error:|^  server side/.test(l)).join('\n  ')}`);
+
+  // 3) WebGL context lost once at clip frame 20: the module is re-initialized and the frames are identical
+  const lostOnce = path.join(dir, 'lost-once.json');
+  fs.writeFileSync(lostOnce, proj({ loseContextAt: 20 }));
+  const clean = json(ave('frame', film, '--time', '15f', '--time', '20f', '--time', '25f', '-o', path.join(dir, 'clean_{frame}.png'), '--hash', '--json', '--no-daemon'));
+  const rec = sh(process.execPath, ['ave.mjs', 'frame', lostOnce, '--time', '15f', '--time', '20f', '--time', '25f', '-o', path.join(dir, 'rec_{frame}.png'), '--hash', '--json', '--no-daemon']);
+  const recJ = JSON.parse(rec.stdout);
+  assert(/WebGL context lost before clip frame 20/.test(rec.stderr), rec.stderr);
+  clean.files.forEach((f: any, i: number) => assert(f.hash === recJ.files[i].hash, `frame ${f.frame}: recovered frame differs from the clean one`));
+  lines.push('context lost at clip frame 20 -> warning "WebGL context lost before clip frame 20 …; re-initializing the module"; frames 15/20/25 identical to a clean render');
+
+  // 4) context lost again and again: a clear error, no black frames
+  const lostAlways = path.join(dir, 'lost-always.json');
+  fs.writeFileSync(lostAlways, proj({ loseContextAt: 20, loseAlways: true }));
+  const bad = aveMayFail('render', lostAlways, '--to', '1.5', '-o', path.join(dir, 'lost.mp4'), '--parallel', '1');
+  const msg = bad.stdout + bad.stderr;
+  assert(bad.code !== 0 && /render failed in worker 1 of 1, frame 20 \(batch 16–23\)/.test(msg) && /WebGL context was lost at clip frame 20/.test(msg) && /again after re-initializing/.test(msg), msg);
+  lines.push(`context lost every time -> exit ${bad.code}: ${msg.split('\n').find((l) => /render failed/.test(l))?.slice(0, 400)}`);
+  return lines.join('\n');
+});
+
+await step('frame: output names — one frame exactly -o, several _fNNNNN, --suffix always, {frame} placeholder', () => {
+  const dir = path.join(outDir, 'names');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const one = json(ave('frame', demo, '--time', '2', '-o', path.join(dir, 'one.png'), '--json')).files.map((f: any) => path.basename(f.file));
+  const suf = json(ave('frame', demo, '--time', '2', '--suffix', '-o', path.join(dir, 'suf.png'), '--json')).files.map((f: any) => path.basename(f.file));
+  const two = json(ave('frame', demo, '--time', '2', '--time', '3', '-o', path.join(dir, 'two.png'), '--json')).files.map((f: any) => path.basename(f.file));
+  const pat = json(ave('frame', demo, '--time', '2', '-o', path.join(dir, 'p_{frame}.png'), '--json')).files.map((f: any) => path.basename(f.file));
+  assert(one.join() === 'one.png' && suf.join() === 'suf_f00060.png' && two.join() === 'two_f00060.png,two_f00090.png' && pat.join() === 'p_00060.png', [one, suf, two, pat].join(' | '));
+  return `-o one.png -> ${one}; --suffix -> ${suf}; two times -> ${two.join(', ')}; -o p_{frame}.png -> ${pat}`;
 });
 
 await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {

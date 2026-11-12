@@ -145,6 +145,11 @@ clip cube 4 s 720p 14 s with the GPU / 22 s with SwiftShader; `e8-tilt` (several
 frame) 4 s 720p ~15 s; `e4-effects` (glow, grain, pixelate, motion blurs, sub-frame motion blur) 3 s
 720p ~13 s. Motion blur costs `samples` × the clip's draw only while the clip moves.
 
+A heavy three.js module film (1920×1080, 936 frames: shadows, transmission, a reflector, MSAA
+half-float post with bokeh and bloom, 12 textures): 52 s with the default 2 workers (each worker
+initializes its own copy of the scene, ~1 GB of GPU memory each), 56 s with 4, 62 s with 1. The render
+browsers' memory stays flat (~0.3 GB each) however long the film.
+
 First use of a video file adds a one-time frame extraction (ffmpeg, cached afterwards; ~1–3 s per
 few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the slowest effects.
 

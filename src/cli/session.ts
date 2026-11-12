@@ -12,6 +12,8 @@ export interface Session {
   browsers: Browser[];
   pages: Page[];
   pageErrors: string[];
+  /** Replace worker `i`'s page (after a crash): a new page in its browser, or a new browser if that one is gone. */
+  reopenPage(i: number): Promise<Page>;
   /** graceful shutdown (Chrome can take ~2 s to exit on Windows) */
   close(): Promise<void>;
   /**
@@ -48,7 +50,16 @@ export async function openSession(load: LoadResult, pageCount = 1): Promise<Sess
     await closeAll();
     throw e;
   }
-  return { server, browsers, pages, pageErrors, close: closeAll, closeFast: () => server.close().catch(() => {}) };
+  const reopenPage = async (i: number): Promise<Page> => {
+    await pages[i]?.context().close().catch(() => {});
+    if (!browsers[i]?.isConnected()) {
+      await browsers[i]?.close().catch(() => {});
+      browsers[i] = await launchBrowser({ gpu });
+    }
+    pages[i] = await openRenderPage(browsers[i], server.url, (m) => pageErrors.push(m));
+    return pages[i];
+  };
+  return { server, browsers, pages, pageErrors, reopenPage, close: closeAll, closeFast: () => server.close().catch(() => {}) };
 }
 
 /** Pre-extract (in the background, batched) every exact video frame the given timeline frames need. */

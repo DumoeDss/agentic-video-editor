@@ -13,6 +13,10 @@ const ARGS = [
   '--disable-features=CalculateNativeWinOcclusion,Translate',
   '--disable-extensions',
   '--mute-audio',
+  // pages call gc() to release uploaded frames: a Blob's bytes stay in the browser's blob storage
+  // (capped at 2 GB in a throw-away profile) until its wrapper is garbage-collected, and nothing else
+  // in a render page makes V8 collect them
+  '--js-flags=--expose-gc',
   '--disable-gpu',
 ];
 

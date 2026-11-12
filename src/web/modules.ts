@@ -62,6 +62,32 @@ interface Instance {
   busy: boolean;
   snaps: Map<string, HTMLCanvasElement>;
   latest: HTMLCanvasElement | null;
+  /** the WebGL context of `canvas` was lost (GPU out of memory, driver reset, GPU process crash) */
+  lost: boolean;
+  /** module instance generation: bumped when the module is re-initialized after a lost context */
+  generation: number;
+}
+
+/** A fresh canvas for a module; records the WebGL context it gets and whether that context is lost. */
+function moduleCanvas(inst: Pick<Instance, 'gl' | 'lost' | 'canvas'>): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  const orig = canvas.getContext.bind(canvas) as (t: string, a?: unknown) => any;
+  (canvas as any).getContext = (type: string, attrs?: unknown) => {
+    const c = orig(type, attrs);
+    if (c && type !== '2d' && inst.canvas === canvas) inst.gl = c;
+    return c;
+  };
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    // the event arrives asynchronously: it may be the canvas the module was just moved away from
+    if (inst.canvas === canvas) inst.lost = true;
+  });
+  return canvas;
+}
+
+/** "[ave:<kind>:<retry|fatal>:<frame>] message": an error the render CLI can classify (see render-entry.ts). */
+function taggedError(kind: string, frame: number, retriable: boolean, msg: string): Error {
+  return new Error(`[ave:${kind}:${retriable ? 'retry' : 'fatal'}:${frame}] ${msg}`);
 }
 
 async function mapStack(stack: string): Promise<string> {
@@ -100,7 +126,9 @@ export class ModuleHost {
     let inst = this.instances.get(clipKey(clip));
     if (!inst) {
       const asset = this.project.assets[clip.asset!];
-      inst = { asset, clip, canvas: document.createElement('canvas'), state: {}, queue: Promise.resolve(), busy: false, snaps: new Map(), latest: null };
+      const partial = { gl: undefined, lost: false };
+      inst = { asset, clip, ...partial, canvas: null as unknown as HTMLCanvasElement, state: {}, queue: Promise.resolve(), busy: false, snaps: new Map(), latest: null, generation: 0 };
+      inst.canvas = moduleCanvas(inst);
       this.instances.set(clipKey(clip), inst);
     }
     return inst;
@@ -159,7 +187,9 @@ export class ModuleHost {
   private ensureReady(inst: Instance, scale: number): Promise<void> {
     inst.ready ??= (async () => {
       try {
-        inst.mod = await import(/* @vite-ignore */ `${inst.asset.url}&i=${encodeURIComponent(clipKey(inst.clip))}`);
+        // one module instance per clip (and per generation: a lost WebGL context gets a fresh instance)
+        const g = inst.generation ? `&g=${inst.generation}` : '';
+        inst.mod = await import(/* @vite-ignore */ `${inst.asset.url}&i=${encodeURIComponent(clipKey(inst.clip))}${g}`);
       } catch (e) {
         await this.fail(inst, 'import', 0, e);
       }
@@ -174,6 +204,22 @@ export class ModuleHost {
       }
     })();
     return inst.ready;
+  }
+
+  /** Drop a module instance's state and canvas so the next render initializes it again (fresh module instance). */
+  private reset(inst: Instance): void {
+    try {
+      inst.mod?.dispose?.(this.context(inst, 0, 1, true));
+    } catch {
+      /* the old instance may be unusable */
+    }
+    inst.mod = undefined;
+    inst.ready = undefined;
+    inst.state = {};
+    inst.gl = undefined;
+    inst.lost = false;
+    inst.generation++;
+    inst.canvas = moduleCanvas(inst);
   }
 
   private readCanvas: HTMLCanvasElement | null = null;
@@ -210,19 +256,57 @@ export class ModuleHost {
       if (inst.snaps.has(k)) return;
       inst.busy = true;
       try {
-        await this.ensureReady(inst, scale);
-        const ctx = this.context(inst, local, scale, exact);
-        let res: any;
-        try {
-          res = await inst.mod.render(ctx);
-        } catch (e) {
-          await this.fail(inst, 'render', local, e);
+        const fps = this.projectOf(clip).fps;
+        const clipFrame = Math.round(local * fps * 100) / 100;
+        const projectFrame = Math.round(clip.startFrame + local * fps);
+        let src: any;
+        for (let attempt = 0; ; attempt++) {
+          if (inst.lost) {
+            // the GPU dropped this clip's context (out of memory, driver reset, GPU process crash):
+            // re-initialize the module on a new canvas; frames are pure functions of time, so this is safe
+            if (attempt > 1)
+              throw taggedError(
+                'webgl',
+                projectFrame,
+                false,
+                `module clip "${clip.id}" (${inst.asset.path}): the WebGL context was lost at clip frame ${clipFrame} (project frame ${projectFrame}) ` +
+                  `and again after re-initializing the module. The GPU ran out of memory or its driver was reset; render with fewer workers (--parallel 1) or AVE_GPU=software.`,
+              );
+            console.error(`[ave] module clip "${clip.id}": WebGL context lost before clip frame ${clipFrame} (project frame ${projectFrame}); re-initializing the module`);
+            this.reset(inst);
+          }
+          await this.ensureReady(inst, scale);
+          const ctx = this.context(inst, local, scale, exact);
+          let res: any;
+          try {
+            res = await inst.mod.render(ctx);
+          } catch (e) {
+            if (inst.lost || inst.gl?.isContextLost?.()) {
+              inst.lost = true;
+              continue;
+            }
+            await this.fail(inst, 'render', local, e);
+          }
+          // a lost context draws nothing (no exception): never keep that picture
+          if (inst.lost || inst.gl?.isContextLost?.()) {
+            inst.lost = true;
+            continue;
+          }
+          // copy NOW, in the same task as the module's last drawing call
+          src = res && (res instanceof HTMLCanvasElement || res instanceof ImageBitmap || (typeof OffscreenCanvas !== 'undefined' && res instanceof OffscreenCanvas)) ? res : inst.canvas;
+          break;
         }
-        // copy NOW, in the same task as the module's last drawing call
-        const src: any = res && (res instanceof HTMLCanvasElement || res instanceof ImageBitmap || (typeof OffscreenCanvas !== 'undefined' && res instanceof OffscreenCanvas)) ? res : inst.canvas;
-        const snap = document.createElement('canvas');
-        snap.width = src.width;
-        snap.height = src.height;
+        // reuse the canvas of the snapshot that drops out (6 are kept): no 8 MB canvas per frame
+        let snap: HTMLCanvasElement | null = null;
+        while (inst.snaps.size >= 6) {
+          const oldest = inst.snaps.keys().next().value as string;
+          const old = inst.snaps.get(oldest)!;
+          inst.snaps.delete(oldest);
+          if (old !== inst.latest) snap ??= old;
+        }
+        snap ??= document.createElement('canvas');
+        if (snap.width !== src.width) snap.width = src.width;
+        if (snap.height !== src.height) snap.height = src.height;
         const sctx = snap.getContext('2d', { willReadFrequently: true, alpha: true, colorSpace: 'srgb' })!;
         // Pixels go through getImageData/putImageData, never drawImage(GPU canvas) into the renderer's
         // canvases: with the GPU on, Chrome moves a CPU canvas that receives a GPU-backed image onto the
@@ -231,7 +315,6 @@ export class ModuleHost {
         sctx.putImageData(this.readback(src), 0, 0);
         inst.snaps.set(k, snap);
         inst.latest = snap;
-        while (inst.snaps.size > 6) inst.snaps.delete(inst.snaps.keys().next().value as string);
       } finally {
         inst.busy = false;
       }
