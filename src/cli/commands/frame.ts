@@ -109,7 +109,8 @@ export async function frameCmd(argv: string[]): Promise<number> {
       }
       return EXIT.INVALID;
     }
-    if (r?.error) throw new Error(r.error);
+    // a daemon-side failure (e.g. its Chrome crashed): retry once in-process with a fresh Chrome
+    if (r?.error) err(`warning: render daemon failed (${r.error}); rendering in-process`);
     if (r?.written) {
       written = r.written;
       pageErrors = r.pageErrors ?? [];

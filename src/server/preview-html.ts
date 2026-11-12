@@ -24,8 +24,8 @@ export const PREVIEW_HTML = `<!doctype html>
   #issues { display: none; max-height: 30vh; overflow: auto; background: #2a1215; border-bottom: 1px solid #5c2329; padding: 8px 14px; font: 12px/1.5 Consolas, "Cascadia Mono", monospace; }
   #issues.show { display: block; }
   #issues .e { color: #ffb4b4; } #issues .w { color: #ffd591; }
-  #viewer { flex: 1; min-height: 120px; display: flex; align-items: center; justify-content: center; position: relative; background: #08090c; }
-  #canvas { display: block; background: #000; box-shadow: 0 0 0 1px var(--line); cursor: copy; image-rendering: auto; }
+  #viewer { flex: 1 1 0; min-height: 120px; display: flex; align-items: center; justify-content: center; position: relative; background: #08090c; overflow: hidden; }
+  #canvas { display: block; max-width: 100%; max-height: 100%; background: #000; box-shadow: 0 0 0 1px var(--line); cursor: copy; image-rendering: auto; }
   #toast { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: rgba(20,24,32,.92); border: 1px solid var(--line); padding: 6px 12px; border-radius: 6px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   #toast.show { opacity: 1; }
   #controls { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--panel); border-top: 1px solid var(--line); }

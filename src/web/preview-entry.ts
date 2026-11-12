@@ -406,8 +406,8 @@ async function loadProject() {
   const fontErrors = await media.loadFonts();
   for (const e of fontErrors) console.warn(e);
   frame = Math.min(frame, project.frameCount - 1);
-  fitCanvas();
   buildTimeline();
+  fitCanvas();
   await drawExact();
   void loadAudio();
   if (wasPlaying) void togglePlay();
@@ -428,10 +428,11 @@ $('bnext').onclick = () => seek(frame + 1);
 $('bstart').onclick = () => seek(0);
 $('time').onclick = () => void copyTimecode();
 canvas.onclick = () => void copyTimecode();
-window.addEventListener('resize', () => {
+// refit whenever the viewer box changes (window resize, timeline/issue panel height changes)
+new ResizeObserver(() => {
   fitCanvas();
   updateTimeUi();
-});
+}).observe(viewer);
 window.addEventListener('keydown', (e) => {
   if (!project) return;
   const sec = Math.round(project.fps);
