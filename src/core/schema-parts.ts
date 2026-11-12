@@ -1,0 +1,334 @@
+// Reusable zod building blocks for the project schema and for plugins.
+// Everything that depends on the registries is resolved lazily via reg().
+import { z } from 'zod';
+import { reg } from './hub.ts';
+import { COLOR_FORMATS_HINT, isColor } from './color.ts';
+import { isEasingName } from './anim.ts';
+import { didYouMean, preview, typeLabel } from './strings.ts';
+import type { Registry, EntryBase } from './registry.ts';
+
+// ------------------------------------------------------------------ messages
+// One global error map so every message says what was expected and what was found.
+function describeGot(input: unknown): string {
+  if (input === undefined) return 'nothing (field missing)';
+  return `${typeLabel(input)} ${preview(input)}`;
+}
+
+z.config({
+  customError: (iss: any) => {
+    const input = iss.input;
+    switch (iss.code) {
+      case 'invalid_type':
+        if (input === undefined) return `required field is missing (expected ${iss.expected})`;
+        return `expected ${iss.expected}, got ${describeGot(input)}`;
+      case 'too_small': {
+        const op = iss.inclusive ? '>=' : '>';
+        if (iss.origin === 'array') return `needs at least ${iss.minimum} item(s), got ${Array.isArray(input) ? input.length : '?'}`;
+        if (iss.origin === 'string') return `must not be empty`;
+        return `must be ${op} ${iss.minimum}, got ${preview(input)}`;
+      }
+      case 'too_big': {
+        const op = iss.inclusive ? '<=' : '<';
+        if (iss.origin === 'array') return `allows at most ${iss.maximum} item(s), got ${Array.isArray(input) ? input.length : '?'}`;
+        return `must be ${op} ${iss.maximum}, got ${preview(input)}`;
+      }
+      case 'invalid_value': {
+        const vals: unknown[] = iss.values ?? [];
+        const list = vals.map((v) => JSON.stringify(v)).join(', ');
+        const dym = typeof input === 'string' ? didYouMean(input, vals.filter((v): v is string => typeof v === 'string')) : '';
+        return vals.length === 1 ? `must be ${list}, got ${preview(input)}` : `expected one of ${list}, got ${preview(input)}${dym}`;
+      }
+      case 'not_multiple_of':
+        return `must be a multiple of ${iss.divisor}, got ${preview(input)}`;
+      case 'invalid_format':
+        return `invalid format (${iss.format}), got ${preview(input)}`;
+      default:
+        return undefined;
+    }
+  },
+});
+
+// ------------------------------------------------------------------ helpers
+export function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Forward issues from a nested safeParse into the current context. */
+export function forwardIssues(ctx: any, issues: readonly any[], base: PropertyKey[] = []): void {
+  for (const iss of issues) {
+    ctx.addIssue({
+      ...iss,
+      code: 'custom',
+      params: iss.params ?? { origCode: iss.code, keys: iss.keys },
+      path: [...base, ...iss.path],
+    });
+  }
+}
+
+/**
+ * Strict object: unknown keys are errors, with a "did you mean" suggestion.
+ * (Message lines are "key\tmessage"; src/core/errors.ts splits them per key.)
+ */
+export function obj<S extends z.ZodRawShape>(shape: S) {
+  const keys = Object.keys(shape);
+  return z.strictObject(shape, {
+    error: (iss: any) => {
+      if (iss.code === 'unrecognized_keys') {
+        return (iss.keys as string[])
+          .map((k) => `${k}\tunknown field "${k}"${didYouMean(k, keys)}; allowed fields: ${keys.join(', ')}`)
+          .join('\n');
+      }
+      if (iss.code === 'invalid_type' && iss.input !== undefined) return `expected an object, got ${describeGot(iss.input)}`;
+      return undefined;
+    },
+  });
+}
+
+export const num = () => z.number();
+
+export const colorSchema = z.string().superRefine((s, ctx) => {
+  if (!isColor(s)) ctx.addIssue({ code: 'custom', message: `invalid color ${preview(s)}; expected a ${COLOR_FORMATS_HINT}`, input: s });
+});
+
+export const easeSchema = z.string().superRefine((s, ctx) => {
+  if (!isEasingName(s)) {
+    const names = reg().easings.names();
+    ctx.addIssue({
+      code: 'custom',
+      input: s,
+      message: `unknown easing "${s}"${didYouMean(s, names)}; use one of: ${names.join(', ')}, or "cubic-bezier(x1,y1,x2,y2)"`,
+    });
+  }
+});
+
+/** Keyframe time: clip-local seconds, or "end" / "end-0.5" (relative to the clip end). */
+export const keyTimeSchema = z.union([z.number(), z.string().regex(/^end(\s*-\s*\d*\.?\d+)?$/)], {
+  error: (iss: any) => `keyframe "t" must be seconds (number) or "end" / "end-0.5", got ${preview(iss.input)}`,
+});
+
+function looksLikeKeyframes(input: unknown): boolean {
+  return Array.isArray(input) && input.length > 0 && input.every((x) => isPlainObject(x));
+}
+
+/**
+ * Animatable value: either a static value, or an array of keyframes
+ *   [{ "t": 0, "v": 0 }, { "t": 1.5, "v": 1, "ease": "easeOut" }]
+ * Output: the static value, or { kf: Key[] } (t may still be "end-x" until resolve()).
+ */
+export function anim<T extends z.ZodType>(value: T, what: string) {
+  const key = obj({ t: keyTimeSchema, v: value, ease: easeSchema.optional() });
+  const keys = z.array(key).min(1);
+  return z.unknown().transform((input, ctx) => {
+    if (looksLikeKeyframes(input)) {
+      const r = keys.safeParse(input, { reportInput: true });
+      if (!r.success) {
+        forwardIssues(ctx, r.error.issues);
+        return z.NEVER;
+      }
+      return { kf: r.data };
+    }
+    const r = value.safeParse(input, { reportInput: true });
+    if (!r.success) {
+      const top = r.error.issues.find((i) => i.path.length === 0 && (i.code === 'invalid_type' || i.code === 'invalid_union'));
+      if (top) {
+        ctx.addIssue({
+          code: 'custom',
+          input,
+          message:
+            input === undefined
+              ? `required field is missing (expected ${what})`
+              : `expected ${what} or a keyframe array like [{"t":0,"v":…},{"t":1,"v":…,"ease":"easeOut"}], got ${describeGot(input)}`,
+        });
+      } else forwardIssues(ctx, r.error.issues);
+      return z.NEVER;
+    }
+    return r.data;
+  });
+}
+
+export const vec2 = z.tuple([z.number(), z.number()], {
+  error: (iss: any) => `expected [x, y] (two numbers), got ${describeGot(iss.input)}`,
+});
+
+export const animNum = (what = 'a number', min?: number, max?: number) => {
+  let s = z.number();
+  if (min !== undefined) s = s.min(min);
+  if (max !== undefined) s = s.max(max);
+  return anim(s, what);
+};
+
+export const animColor = (what = 'a color') => anim(colorSchema, what);
+
+// ------------------------------------------------------------------ paint (color or gradient)
+const stop = obj({ offset: z.number().min(0).max(1), color: animColor() });
+
+export const linearGradient = obj({
+  type: z.literal('linear'),
+  /** CSS semantics: 0 = to top, 90 = to right, 180 = to bottom (default) */
+  angle: animNum('an angle in degrees').optional(),
+  stops: z.array(stop).min(2),
+});
+
+export const radialGradient = obj({
+  type: z.literal('radial'),
+  /** center as fractions of the box, default [0.5, 0.5] */
+  center: anim(vec2, '[x, y] as fractions of the box').optional(),
+  /** radius as a fraction of the distance from center to the farthest corner, default 1 */
+  radius: animNum('a positive number', 0).optional(),
+  stops: z.array(stop).min(2),
+});
+
+export const gradientSchema = z.discriminatedUnion('type', [linearGradient, radialGradient], {
+  error: (iss: any) =>
+    iss.code === 'invalid_union'
+      ? `gradient "type" must be "linear" or "radial", got ${preview(iss.input?.type)}`
+      : undefined,
+});
+
+/** A paint is an (animatable) color or a gradient object. */
+export const paintSchema = z.unknown().transform((input, ctx) => {
+  const schema = isPlainObject(input) && 'type' in input ? gradientSchema : animColor('a color or a gradient {"type":"linear",…}');
+  const r = schema.safeParse(input, { reportInput: true });
+  if (!r.success) {
+    forwardIssues(ctx, r.error.issues);
+    return z.NEVER;
+  }
+  return r.data;
+});
+
+// ------------------------------------------------------------------ registry-dispatched unions
+/**
+ * Validate an object whose `type` selects a registry entry, with a precise error for
+ * unknown types (lists registered names + did-you-mean) and per-entry param validation.
+ */
+export function registryUnion<E extends EntryBase>(
+  what: string,
+  getRegistry: () => Registry<E>,
+  build: (entry: E) => z.ZodType,
+  filter?: (entry: E) => string | null,
+) {
+  const cache = new Map<string, z.ZodType>();
+  return z.unknown().transform((input, ctx) => {
+    if (!isPlainObject(input)) {
+      ctx.addIssue({ code: 'custom', input, message: `expected a ${what} object like {"type": "…", …}, got ${describeGot(input)}` });
+      return z.NEVER;
+    }
+    const r = getRegistry();
+    const t = input.type;
+    const names = r.list().filter((e) => !filter || filter(e) === null).map((e) => e.name);
+    if (typeof t !== 'string' || !r.has(t)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['type'],
+        input: t,
+        message:
+          t === undefined
+            ? `required field is missing: ${what} "type"; registered: ${names.join(', ')}`
+            : `unknown ${what} type ${preview(t)}${typeof t === 'string' ? didYouMean(t, names) : ''}; registered: ${names.join(', ')}`,
+      });
+      return z.NEVER;
+    }
+    const entry = r.get(t)!;
+    const rejected = filter?.(entry);
+    if (rejected) {
+      ctx.addIssue({ code: 'custom', path: ['type'], input: t, message: rejected });
+      return z.NEVER;
+    }
+    let schema = cache.get(t);
+    if (!schema) {
+      schema = build(entry);
+      cache.set(t, schema);
+    }
+    const res = schema.safeParse(input, { reportInput: true });
+    if (!res.success) {
+      forwardIssues(ctx, res.error.issues);
+      return z.NEVER;
+    }
+    return res.data;
+  });
+}
+
+export const transitionSchema = registryUnion(
+  'transition',
+  () => reg().transitions,
+  (e) =>
+    obj({
+      type: z.literal(e.name),
+      duration: z.number().positive(),
+      ease: easeSchema.optional(),
+      align: z.enum(['center', 'start', 'end']).optional(),
+      ...e.params,
+    }),
+);
+
+export const effectSchema = registryUnion(
+  'filter/effect',
+  () => reg().effects,
+  (e) => obj({ type: z.literal(e.name), ...e.params }),
+);
+
+export const textAnimationSchema = registryUnion(
+  'text animation',
+  () => reg().textAnimations,
+  (e) =>
+    obj({
+      type: z.literal(e.name),
+      duration: z.number().positive().optional(),
+      ease: easeSchema.optional(),
+      ...e.params,
+    }),
+);
+
+// ------------------------------------------------------------------ common clip fields
+const sizeDim = z.union([z.number().positive(), z.literal('auto')], {
+  error: (iss: any) => `size entries must be positive numbers or "auto", got ${preview(iss.input)}`,
+});
+
+/** Fields shared by every clip (visual and audio). */
+export function clipBase() {
+  return {
+    id: z.string().min(1).optional(),
+    label: z.string().optional(),
+    notes: z.string().optional(),
+    start: z.number().min(0),
+    duration: z.number().positive().optional(),
+    end: z.number().positive().optional(),
+  };
+}
+
+/** Fields shared by every visual clip. Plugins may omit some (e.g. text has no size/fit/crop). */
+export function visualBase() {
+  return {
+    ...clipBase(),
+    position: anim(vec2, '[x, y] in canvas pixels').optional(),
+    anchor: anim(vec2, '[ax, ay] as fractions of the clip box').optional(),
+    size: z.tuple([sizeDim, sizeDim], { error: (iss: any) => `expected [width, height] (numbers or "auto"), got ${describeGot(iss.input)}` }).optional(),
+    scale: anim(z.union([z.number(), vec2]), 'a number or [sx, sy]').optional(),
+    rotation: animNum('degrees').optional(),
+    opacity: animNum('a number 0..1', 0, 1).optional(),
+    flipX: z.boolean().optional(),
+    flipY: z.boolean().optional(),
+    radius: animNum('corner radius in pixels', 0).optional(),
+    fadeIn: z.number().min(0).optional(),
+    fadeOut: z.number().min(0).optional(),
+    blend: z.enum(['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'add', 'difference', 'soft-light', 'hard-light', 'color-dodge', 'color-burn']).optional(),
+    filters: z.array(effectSchema).optional(),
+    transitionIn: transitionSchema.optional(),
+  };
+}
+
+/** Fields for clips that show media (video/image). */
+export function mediaFields() {
+  return {
+    src: z.string().min(1),
+    fit: z.enum(['cover', 'contain', 'fill', 'none']).optional(),
+    crop: obj({
+      left: animNum('a fraction 0..1', 0, 1).optional(),
+      top: animNum('a fraction 0..1', 0, 1).optional(),
+      right: animNum('a fraction 0..1', 0, 1).optional(),
+      bottom: animNum('a fraction 0..1', 0, 1).optional(),
+    }).optional(),
+  };
+}
+
+export { z };

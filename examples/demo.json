@@ -1,0 +1,269 @@
+{
+  "schemaVersion": 1,
+  "name": "feature demo",
+  "notes": "15 s tour of most features. Assets come from: node scripts/make-test-assets.mjs",
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#05070c" },
+  "duration": 15,
+  "fonts": [{ "family": "Brand Mono", "src": "assets/fonts/CascadiaCode.ttf", "weight": "200 900" }],
+  "tracks": [
+    {
+      "id": "bg",
+      "type": "visual",
+      "notes": "main sequence, back-to-back clips joined by transitions",
+      "clips": [
+        {
+          "id": "intro-bg",
+          "type": "gradient",
+          "start": 0,
+          "duration": 4,
+          "gradient": {
+            "type": "linear",
+            "angle": [{ "t": 0, "v": 120 }, { "t": 4, "v": 210, "ease": "easeInOut" }],
+            "stops": [
+              { "offset": 0, "color": "#0b1020" },
+              { "offset": 0.55, "color": "#1d2b53" },
+              { "offset": 1, "color": "#0e7490" }
+            ]
+          }
+        },
+        {
+          "id": "shot-720",
+          "type": "video",
+          "src": "assets/clip-720p30.mp4",
+          "start": 4,
+          "duration": 4,
+          "in": 1,
+          "volume": 0.12,
+          "scale": [{ "t": 0, "v": 1 }, { "t": "end", "v": 1.08, "ease": "linear" }],
+          "transitionIn": { "type": "crossfade", "duration": 0.6 }
+        },
+        {
+          "id": "shot-1080-fast",
+          "type": "video",
+          "src": "assets/clip-1080p25.mp4",
+          "start": 8,
+          "duration": 3,
+          "speed": 1.5,
+          "muted": true,
+          "filters": [{ "type": "saturation", "value": 1.3 }, { "type": "contrast", "value": 1.1 }],
+          "transitionIn": { "type": "slide", "duration": 0.5, "direction": "left", "mode": "push" }
+        },
+        {
+          "id": "still-kenburns",
+          "type": "image",
+          "src": "assets/photo-mandelbrot.jpg",
+          "start": 11,
+          "duration": 2,
+          "scale": [{ "t": 0, "v": 1.05 }, { "t": "end", "v": 1.2 }],
+          "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [880, 500], "ease": "easeInOutSine" }],
+          "filters": [{ "type": "brightness", "value": 0.85 }],
+          "transitionIn": { "type": "wipe", "duration": 0.6, "direction": "right", "softness": 160 }
+        },
+        {
+          "id": "outro-bg",
+          "type": "image",
+          "src": "assets/photo-gradient.png",
+          "start": 13,
+          "duration": 2,
+          "fit": "cover",
+          "filters": [{ "type": "blur", "radius": [{ "t": 0, "v": 24 }, { "t": 1, "v": 4, "ease": "easeOut" }] }, { "type": "brightness", "value": 0.6 }],
+          "fadeOut": 0.6,
+          "transitionIn": { "type": "fadeBlack", "duration": 0.6 }
+        }
+      ]
+    },
+    {
+      "id": "pip",
+      "type": "visual",
+      "notes": "picture-in-picture: cropped, rounded, shadowed video, then a spinning ring (zoom transition between them)",
+      "clips": [
+        {
+          "id": "pip-vertical",
+          "type": "video",
+          "src": "assets/clip-vertical-60.mp4",
+          "start": 1,
+          "duration": 2.4,
+          "size": [420, 560],
+          "position": [1560, 540],
+          "fit": "cover",
+          "crop": { "top": 0.1, "bottom": 0.1 },
+          "radius": 28,
+          "scale": [{ "t": 0, "v": 0.6 }, { "t": 0.5, "v": 1, "ease": "easeOutBack" }],
+          "opacity": [{ "t": 0, "v": 0 }, { "t": 0.3, "v": 1 }],
+          "filters": [{ "type": "dropShadow", "blur": 24, "offsetY": 12, "color": "rgba(0,0,0,0.55)" }]
+        },
+        {
+          "id": "pip-ring",
+          "type": "image",
+          "src": "assets/logo-ring.png",
+          "start": 3.4,
+          "duration": 2,
+          "size": [360, 360],
+          "position": [1560, 540],
+          "rotation": [{ "t": 0, "v": 0 }, { "t": "end", "v": 180 }],
+          "fadeOut": 0.5,
+          "transitionIn": { "type": "zoom", "duration": 0.6, "mode": "in" }
+        }
+      ]
+    },
+    {
+      "id": "shapes",
+      "type": "visual",
+      "clips": [
+        {
+          "id": "lower-third-bar",
+          "type": "shape",
+          "start": 4.6,
+          "duration": 3.2,
+          "size": [1040, 124],
+          "anchor": [0, 0.5],
+          "position": [120, 900],
+          "radius": 22,
+          "opacity": 0.92,
+          "fill": { "type": "linear", "angle": 90, "stops": [{ "offset": 0, "color": "#0ea5e9" }, { "offset": 1, "color": "#6366f1" }] },
+          "scale": [{ "t": 0, "v": [0, 1] }, { "t": 0.5, "v": [1, 1], "ease": "easeOutCubic" }],
+          "fadeOut": 0.3
+        }
+      ]
+    },
+    {
+      "id": "titles",
+      "type": "visual",
+      "clips": [
+        {
+          "id": "title",
+          "type": "text",
+          "start": 0.4,
+          "duration": 3.2,
+          "text": "Agent Video Editor",
+          "fontFamily": "Brand Mono",
+          "fontSize": 120,
+          "fontWeight": 700,
+          "letterSpacing": 4,
+          "color": { "type": "linear", "angle": 180, "stops": [{ "offset": 0, "color": "#ffffff" }, { "offset": 1, "color": "#7dd3fc" }] },
+          "stroke": { "color": "#0f172a", "width": 3 },
+          "shadow": { "color": "rgba(0,0,0,0.6)", "blur": 18, "offsetY": 8 },
+          "position": [960, 470],
+          "animIn": { "type": "chars", "duration": 1.0 },
+          "animOut": { "type": "fade", "duration": 0.4 }
+        },
+        {
+          "id": "subtitle",
+          "type": "text",
+          "start": 0.9,
+          "duration": 2.7,
+          "text": "deterministic · frame-accurate · JSON-driven",
+          "fontSize": 42,
+          "fontWeight": 500,
+          "color": "#cbd5e1",
+          "position": [960, 600],
+          "animIn": { "type": "slideUp", "duration": 0.6 },
+          "animOut": { "type": "fade", "duration": 0.4 }
+        },
+        {
+          "id": "lower-third-text",
+          "type": "text",
+          "start": 4.8,
+          "duration": 3.0,
+          "text": "确定性渲染 · 帧级精确 · 中文字幕",
+          "fontSize": 56,
+          "fontWeight": 700,
+          "align": "left",
+          "anchor": [0, 0.5],
+          "position": [160, 900],
+          "color": "#ffffff",
+          "animIn": { "type": "typewriter", "cps": 12 },
+          "animOut": { "type": "fade", "duration": 0.3 }
+        },
+        {
+          "id": "speed-label",
+          "type": "text",
+          "start": 8.3,
+          "duration": 2.4,
+          "text": "Speed ×1.5 · saturation 1.3",
+          "fontSize": 50,
+          "fontWeight": 600,
+          "position": [960, 150],
+          "color": "#ffffff",
+          "background": { "color": "rgba(0,0,0,0.55)", "padding": [14, 30], "radius": 18 },
+          "animIn": { "type": "pop", "duration": 0.5 },
+          "animOut": { "type": "slideUp", "duration": 0.4 }
+        },
+        {
+          "id": "caption-words",
+          "type": "text",
+          "start": 11.2,
+          "duration": 1.6,
+          "text": "A soft-edged wipe, a Ken Burns move on a still, and words that appear one by one.",
+          "fontSize": 54,
+          "fontWeight": 600,
+          "maxWidth": 1000,
+          "lineHeight": 1.3,
+          "position": [960, 540],
+          "color": "#ffffff",
+          "shadow": { "blur": 12, "offsetY": 4 },
+          "animIn": { "type": "words", "duration": 0.8 },
+          "animOut": { "type": "fade", "duration": 0.3 }
+        },
+        {
+          "id": "logo",
+          "type": "image",
+          "src": "assets/logo.svg",
+          "start": 13.2,
+          "duration": 1.8,
+          "size": [480, "auto"],
+          "position": [960, 470],
+          "fadeIn": 0.5
+        },
+        {
+          "id": "outro-text",
+          "type": "text",
+          "start": 13.5,
+          "duration": 1.5,
+          "text": "agent-video-editor",
+          "fontFamily": "Brand Mono",
+          "fontSize": 48,
+          "color": "#e2e8f0",
+          "position": [960, 640],
+          "animIn": { "type": "blurIn", "duration": 0.7 }
+        }
+      ]
+    },
+    {
+      "id": "music",
+      "type": "audio",
+      "clips": [
+        {
+          "id": "bgm",
+          "type": "audio",
+          "src": "assets/music.mp3",
+          "start": 0,
+          "duration": 15,
+          "fadeIn": 1,
+          "fadeOut": 1.5,
+          "volume": [
+            { "t": 0, "v": 0.8 },
+            { "t": 4.4, "v": 0.8 },
+            { "t": 4.7, "v": 0.25, "ease": "easeOut" },
+            { "t": 8.6, "v": 0.25 },
+            { "t": 9.0, "v": 0.8, "ease": "easeIn" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "voice",
+      "type": "audio",
+      "clips": [{ "id": "vo", "type": "audio", "src": "assets/voice.wav", "start": 4.6, "volume": 0.9 }]
+    },
+    {
+      "id": "sfx",
+      "type": "audio",
+      "clips": [
+        { "id": "beep-1", "type": "audio", "src": "assets/beep.wav", "start": 0.4, "volume": 0.5 },
+        { "id": "beep-2", "type": "audio", "src": "assets/beep.wav", "start": 8.0, "volume": 0.5 },
+        { "id": "beep-3", "type": "audio", "src": "assets/beep.wav", "start": 11.0, "volume": 0.5 }
+      ]
+    }
+  ]
+}

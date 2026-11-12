@@ -1,0 +1,72 @@
+// CLI entry. Exit codes: 0 ok, 1 invalid project/media, 2 usage error, 3 runtime failure.
+import '../core/registries.ts';
+import { EXIT, UsageError, err, out } from './util.ts';
+
+// commands are loaded lazily so that e.g. `validate` does not pay for loading Playwright
+const lazy = (file: string, fn: string) => async (argv: string[]) => (await import(`./commands/${file}.ts`))[fn](argv) as Promise<number>;
+
+const USAGE = {
+  validate: 'ave validate <project.json> [--json]',
+  info: 'ave info <project.json> [--json]',
+  probe: 'ave probe <media...> [--json]',
+  frame:
+    'ave frame <project.json> --time <t> [--time <t> ...] -o <out.png> [--scale s] [--hash] [--json]\n' +
+    '       ave frame <project.json> --sheet <N> | --every <sec>  -o <sheet.png> [--from t] [--to t] [--cols c] [--width px] [--json]\n' +
+    '   time formats: 2.5 | 2.5s | 75f | 0:02.5',
+  render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--json]',
+  preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',
+  list: 'ave list [transitions|effects|text-animations|easings|clip-types] [--json]',
+  init: 'ave init <new-project.json> [--width 1920] [--height 1080] [--fps 30] [--force]',
+};
+
+const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage: string; about: string }> = {
+  validate: { run: lazy('validate', 'validateCmd'), usage: USAGE.validate, about: 'check a project file; errors name the JSON path, the value found and what is expected' },
+  info: { run: lazy('info', 'infoCmd'), usage: USAGE.info, about: 'timeline summary: every clip with start/end, type and source' },
+  probe: { run: lazy('probe', 'probeCmd'), usage: USAGE.probe, about: 'media facts: duration, size, fps, audio' },
+  frame: { run: lazy('frame', 'frameCmd'), usage: USAGE.frame, about: 'export still frames, or a contact sheet with timestamps' },
+  render: { run: lazy('render', 'renderCmd'), usage: USAGE.render, about: 'export an mp4 (use --preview for a fast low-res draft)' },
+  preview: { run: lazy('preview', 'previewCmd'), usage: USAGE.preview, about: 'start the read-only web preview (hot reload)' },
+  list: { run: lazy('list', 'listCmd'), usage: USAGE.list, about: 'list registered transitions, effects, text animations, easings, clip types' },
+  init: { run: lazy('init', 'initCmd'), usage: USAGE.init, about: 'write a minimal starter project' },
+};
+
+function help(): void {
+  out('ave — agent-first video editor (JSON project -> frames / mp4)\n');
+  for (const [name, c] of Object.entries(commands)) out(`  ${name.padEnd(9)} ${c.about}\n            ${c.usage.split('\n').join('\n            ')}\n`);
+  out('exit codes: 0 ok · 1 invalid project or media · 2 bad command-line usage · 3 runtime failure (ffmpeg/browser)');
+  out('docs: docs/schema.md (project format), docs/cli.md, docs/extending.md');
+}
+
+async function main(): Promise<number> {
+  const [cmd, ...rest] = process.argv.slice(2);
+  if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
+    help();
+    return cmd ? EXIT.OK : EXIT.USAGE;
+  }
+  const c = commands[cmd];
+  if (!c) {
+    err(`unknown command "${cmd}". Commands: ${Object.keys(commands).join(', ')} (ave help)`);
+    return EXIT.USAGE;
+  }
+  if (rest.includes('--help') || rest.includes('-h')) {
+    out(`usage: ${c.usage}`);
+    return EXIT.OK;
+  }
+  try {
+    return await c.run(rest);
+  } catch (e) {
+    if (e instanceof UsageError) {
+      err(`error: ${e.message}`);
+      return EXIT.USAGE;
+    }
+    err(`error: ${(e as Error).message ?? e}`);
+    if (process.env.AVE_DEBUG) err((e as Error).stack ?? '');
+    return EXIT.RUNTIME;
+  }
+}
+
+main().then((code) => {
+  process.exitCode = code;
+  // make sure stray handles (child processes, watchers) never keep a finished command alive
+  setTimeout(() => process.exit(code), 3000).unref();
+});

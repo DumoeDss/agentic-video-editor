@@ -1,0 +1,149 @@
+// Interfaces implemented by plugins (one file per plugin under src/plugins/<kind>/).
+// See docs/extending.md for a walkthrough.
+import type { z } from 'zod';
+import type { EntryBase } from './registry.ts';
+import type { Box, MediaNeed, RClip, RProject } from './types.ts';
+
+export type Ctx2D = CanvasRenderingContext2D;
+
+/** Access to decoded media for the frame being drawn (filled before drawing). */
+export interface MediaAccess {
+  /** decoded still image for an image asset, or null if not loaded */
+  image(asset: string): CanvasImageSource | null;
+  /** the video frame of `asset` displayed at source time `time` (seconds), or null */
+  videoFrame(clip: RClip, asset: string, time: number): CanvasImageSource | null;
+}
+
+export interface DrawEnv {
+  project: RProject;
+  /** output pixels per project pixel (root render scale) */
+  scale: number;
+  frame: number;
+  /** project time in seconds */
+  time: number;
+  media: MediaAccess;
+  /** a 2D context used only for text measurement (never drawn to the output) */
+  measure: Ctx2D;
+}
+
+// ---------------------------------------------------------------- easings
+export interface EasingDef extends EntryBase {
+  /** maps linear progress 0..1 to eased progress (may overshoot for back/elastic) */
+  fn: (t: number) => number;
+}
+
+// ---------------------------------------------------------------- transitions
+export interface TransitionArgs {
+  /** output layer: already cleared, identity transform, device pixels */
+  ctx: Ctx2D;
+  /** fully rendered outgoing clip (A) and incoming clip (B), same size as ctx.canvas */
+  from: HTMLCanvasElement;
+  to: HTMLCanvasElement;
+  /** eased progress 0..1 (0 = only A, 1 = only B) */
+  progress: number;
+  /** validated params with defaults (animatable params already evaluated) */
+  params: any;
+  /** output size in device pixels */
+  width: number;
+  height: number;
+  /** device pixels per project pixel; multiply lengths given in project px by this */
+  scale: number;
+  frame: number;
+}
+
+export interface TransitionDef extends EntryBase {
+  /** zod shape of the extra params accepted next to {type, duration, ease, align} */
+  params: z.ZodRawShape;
+  /** easing applied to progress when the project does not specify one */
+  defaultEase: string;
+  render(args: TransitionArgs): void;
+}
+
+// ---------------------------------------------------------------- effects / filters
+export interface EffectEnv {
+  /** device pixels per project pixel */
+  scale: number;
+  /** clip-local time (s) */
+  local: number;
+  frame: number;
+}
+
+export interface EffectDef extends EntryBase {
+  params: z.ZodRawShape;
+  /**
+   * CSS filter function(s) appended to ctx.filter, e.g. `blur(4px)`.
+   * Lengths in params are project pixels: multiply by env.scale.
+   */
+  filter?(params: any, env: EffectEnv): string;
+  /** Extra drawing over the clip content, in the clip's local box coordinates (box is clipped). */
+  postDraw?(ctx: Ctx2D, params: any, box: Box, env: EffectEnv): void;
+  /** How far (device px) the effect can spread pixels beyond the content; used for layer bounds. */
+  spread?(params: any, env: EffectEnv): number;
+}
+
+// ---------------------------------------------------------------- text animations
+export interface UnitStyle {
+  opacity?: number;
+  /** offset in project px (before clip scale) */
+  dx?: number;
+  dy?: number;
+  /** uniform scale around the unit center */
+  scale?: number;
+  /** degrees, around the unit center */
+  rotate?: number;
+  /** blur radius in project px */
+  blur?: number;
+  /** false hides the unit completely */
+  visible?: boolean;
+}
+
+export interface TextAnimArgs {
+  /** linear progress 0..1 of the whole in/out window; for "out" it runs 1 -> 0 */
+  progress: number;
+  /** easing function chosen by the project (or the animation default) */
+  ease: (t: number) => number;
+  /** index of this unit and the number of units (chars/words/lines; 1 for "block") */
+  index: number;
+  count: number;
+  params: any;
+  phase: 'in' | 'out';
+  fontSize: number;
+}
+
+export interface TextAnimationDef extends EntryBase {
+  /** what one animated unit is */
+  unit: 'block' | 'line' | 'word' | 'char';
+  params: z.ZodRawShape;
+  defaultDuration: number;
+  defaultEase: string;
+  /** optional: window length derived from params + unit count (used when the project gives no duration) */
+  durationFor?(params: any, unitCount: number): number | undefined;
+  apply(args: TextAnimArgs): UnitStyle;
+}
+
+// ---------------------------------------------------------------- clip types
+export interface ClipTypeDef extends EntryBase {
+  track: 'visual' | 'audio';
+  /** full zod schema of the clip object (use helpers from src/core/schema-parts.ts) */
+  schema: z.ZodType;
+  /** if the clip has `src`, what kind of media it must be */
+  media?: 'video' | 'image' | 'audio';
+  /** box size when `size` is omitted: full canvas, required, or measured at render time (text) */
+  defaultSize: 'canvas' | 'required' | 'measured';
+  /** true when draw() paints with one drawing operation, so opacity/filters apply directly */
+  singleDraw: boolean;
+  /** clip to the (rounded) box before draw() */
+  clipToBox: boolean;
+  /** measured box size (project px) for defaultSize = 'measured' */
+  measure?(clip: RClip, env: DrawEnv): Box;
+  /** media that must be loaded before drawing this clip at local time `local` */
+  needs?(clip: RClip, local: number, project: RProject): MediaNeed[];
+  /** draw the clip content into its box (0,0)-(box.w,box.h); transform/opacity are already applied */
+  draw(ctx: Ctx2D, clip: RClip, local: number, box: Box, env: DrawEnv): void;
+  /** extra local-space margin beyond the box that draw() may paint (for layer bounds) */
+  overflow?(clip: RClip, local: number, box: Box, env: DrawEnv): number;
+  /** whole-clip style (extra opacity/offset/scale/rotation/blur) applied on top of the clip transform */
+  blockStyle?(clip: RClip, local: number, env: DrawEnv): UnitStyle | null;
+  /** adjust validated props once at resolve time (e.g. turn a shorthand into filters) */
+  normalize?(props: Record<string, any>): Record<string, any>;
+}

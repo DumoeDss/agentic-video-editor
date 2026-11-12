@@ -1,0 +1,7 @@
+// Clip type registry: one line per plugin file (a file may export one entry or an array).
+export { default as video } from './video.ts';
+export { default as image } from './image.ts';
+export { default as color } from './color.ts';
+export { default as shape } from './shape.ts';
+export { default as text } from './text.ts';
+export { default as audio } from './audio.ts';

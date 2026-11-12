@@ -1,0 +1,130 @@
+import path from 'node:path';
+import { loadProject } from '../../server/project-loader.ts';
+import { isKeyframed } from '../../core/anim.ts';
+import { fmtSec } from '../../core/time.ts';
+import type { RClip, RProject } from '../../core/types.ts';
+import { EXIT, UsageError, err, out, parse, printIssues, printJson, splitIssues } from '../util.ts';
+
+export const usage = 'ave info <project.json> [--json]';
+
+function animatedProps(c: RClip): string[] {
+  const outp: string[] = [];
+  const walk = (v: unknown, name: string) => {
+    if (isKeyframed(v as any)) outp.push(name);
+    else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${name}[${i}]`));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, name ? `${name}.${k}` : k);
+  };
+  walk(c.props, '');
+  return outp;
+}
+
+function clipJson(p: RProject, c: RClip) {
+  const a = c.asset ? p.assets[c.asset] : undefined;
+  const speed = c.props.speed ?? 1;
+  const src = a
+    ? {
+        src: c.props.src,
+        file: a.path,
+        in: c.type === 'video' || c.type === 'audio' ? (c.props.in ?? 0) : undefined,
+        out: c.type === 'video' || c.type === 'audio' ? (c.props.in ?? 0) + c.duration * speed : undefined,
+        speed: speed !== 1 ? speed : undefined,
+        mediaDuration: a.duration,
+      }
+    : undefined;
+  return {
+    id: c.id,
+    type: c.type,
+    label: c.label,
+    start: c.start,
+    end: c.end,
+    duration: c.duration,
+    startFrame: c.startFrame,
+    endFrame: c.endFrame,
+    ...(src ? { source: src } : {}),
+    text: c.type === 'text' ? c.props.text : undefined,
+    size: c.size ?? undefined,
+    animIn: c.props.animIn?.type,
+    animOut: c.props.animOut?.type,
+    filters: c.props.filters?.map((f: any) => f.type),
+    animated: animatedProps(c),
+    transitionIn: c.transitionIn
+      ? { type: c.transitionIn.type, start: c.transitionIn.startFrame / p.fps, end: c.transitionIn.endFrame / p.fps, startFrame: c.transitionIn.startFrame, endFrame: c.transitionIn.endFrame, from: p.tracks[c.trackIndex].clips[c.transitionIn.from].id }
+      : undefined,
+  };
+}
+
+export async function infoCmd(argv: string[]): Promise<number> {
+  const { values, positionals } = parse(argv, { json: { type: 'boolean' } }, usage);
+  if (positionals.length !== 1) throw new UsageError(`expected one project file\nusage: ${usage}`);
+  const load = await loadProject(positionals[0]);
+  if (!load.ok || !load.project) {
+    if (values.json) printJson({ ok: false, file: load.file, ...splitIssues(load.issues) });
+    else {
+      printIssues(load.issues);
+      err('project is invalid; fix the errors above (see: ave validate)');
+    }
+    return EXIT.INVALID;
+  }
+  const p = load.project;
+  const dir = path.dirname(p.file);
+  if (values.json) {
+    printJson({
+      ok: true,
+      file: p.file,
+      canvas: { width: p.width, height: p.height, fps: p.fps, background: p.background },
+      duration: p.duration,
+      frames: p.frameCount,
+      fonts: p.fonts.map((f) => ({ family: f.family, file: p.assets[f.asset].path, weight: f.weight, style: f.style })),
+      tracks: p.tracks.map((t) => ({
+        id: t.id,
+        type: t.type,
+        index: t.index,
+        hidden: t.type === 'visual' ? t.hidden : undefined,
+        muted: t.type === 'audio' ? t.muted : undefined,
+        clips: t.clips.map((c) => clipJson(p, c)),
+      })),
+      warnings: splitIssues(load.issues).warnings,
+    });
+    return EXIT.OK;
+  }
+  out(`project  ${p.file}`);
+  out(`canvas   ${p.width}x${p.height} @ ${p.fps} fps, background ${p.background}`);
+  out(`duration ${fmtSec(p.duration)}s (${p.frameCount} frames, last frame ${p.frameCount - 1} = ${fmtSec((p.frameCount - 1) / p.fps)}s)`);
+  for (const f of p.fonts) out(`font     "${f.family}" ${f.weight} ${f.style} <- ${path.relative(dir, p.assets[f.asset].path)}`);
+  const pad = (s: string, n: number) => (s.length >= n ? s + ' ' : s + ' '.repeat(n - s.length));
+  for (const t of p.tracks) {
+    const flags = t.type === 'visual' ? (t.hidden ? ' HIDDEN' : '') : t.muted ? ' MUTED' : '';
+    out(`\ntrack ${t.index} "${t.id}" (${t.type}${t.index === 0 && t.type === 'visual' ? ', bottom' : ''})${flags}`);
+    if (!t.clips.length) out('  (empty)');
+    for (const c of t.clips) {
+      const j = clipJson(p, c);
+      let line = `  ${pad(c.id, 16)}${pad(c.type, 9)}${pad(`${fmtSec(c.start)}–${fmtSec(c.end)}s`, 16)}${pad(`(${fmtSec(c.duration)}s)`, 10)}${pad(`f${c.startFrame}–${c.endFrame}`, 12)}`;
+      if (j.source) {
+        line += path.relative(dir, j.source.file).replace(/\\/g, '/');
+        if (j.source.in !== undefined) line += ` [${fmtSec(j.source.in)}→${fmtSec(j.source.out!)}s${j.source.speed ? ` @${j.source.speed}x` : ''} of ${fmtSec(j.source.mediaDuration ?? 0)}s]`;
+      }
+      if (c.type === 'text') {
+        const s = String(c.props.text).replace(/\n/g, '⏎');
+        line += `"${s.length > 40 ? s.slice(0, 39) + '…' : s}"`;
+      }
+      if (c.label) line += `  (${c.label})`;
+      out(line);
+      const extra: string[] = [];
+      if (j.animIn || j.animOut) extra.push(`anim ${j.animIn ?? '-'} / ${j.animOut ?? '-'}`);
+      if (j.filters?.length) extra.push(`filters ${j.filters.join(',')}`);
+      if (j.animated.length) extra.push(`keyframed ${j.animated.join(',')}`);
+      if (c.props.fadeIn || c.props.fadeOut) extra.push(`fade ${c.props.fadeIn ?? 0}/${c.props.fadeOut ?? 0}s`);
+      if (c.type === 'video' && c.props.muted) extra.push('muted');
+      if (extra.length) out(`  ${' '.repeat(16)}${extra.join(' · ')}`);
+      if (j.transitionIn) {
+        out(`  ${' '.repeat(16)}↳ transitionIn ${j.transitionIn.type} from "${j.transitionIn.from}" ${fmtSec(j.transitionIn.start)}–${fmtSec(j.transitionIn.end)}s (f${j.transitionIn.startFrame}–${j.transitionIn.endFrame})`);
+      }
+    }
+  }
+  const { warnings } = splitIssues(load.issues);
+  if (warnings.length) {
+    err('');
+    printIssues(warnings);
+  }
+  return EXIT.OK;
+}
