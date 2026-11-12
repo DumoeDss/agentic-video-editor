@@ -51,6 +51,7 @@ node ave.mjs render examples/demo.json -o out/draft.mp4 --preview             # 
 node ave.mjs render examples/demo.json -o out/part.mp4 --from 10 --to 12      # just a range
 node ave.mjs preview examples/demo.json                  # http://127.0.0.1:4870/ (hot reload)
 node ave.mjs list                                        # registered transitions/effects/text animations/easings/clip types
+node ave.mjs gpu                                         # WebGL backend used for module clips (hardware / SwiftShader)
 node ave.mjs init my/project.json                        # starter project
 node ave.mjs daemon stop                                 # stop the warm render daemon that `frame` keeps (10 idle min)
 node ave.mjs cache                                       # cache sizes; `cache clear`, `cache limit 5GB`
@@ -69,6 +70,13 @@ project/media, `2` usage error, `3` runtime failure (ffmpeg/Chrome).
   transitions, text, audio, an annotated minimal example, validation rules. Complete examples:
   [examples/demo.json](examples/demo.json) (15 s, almost every feature), [examples/transitions.json](examples/transitions.json).
 - [docs/cli.md](docs/cli.md) — all commands, flags, outputs, environment variables.
+- [docs/modules.md](docs/modules.md) — **module clips**: your own ES module (2D canvas or WebGL, npm packages
+  such as three.js) drawn every frame as a layer; contract, determinism rules, GPU, errors.
+- Small examples, one per capability: `examples/e1-groups/` (card groups with clipping, whole-scene
+  filters/transitions/camera move, nested `comp`), `e2-paths.json`, `e3-masks.json`, `e4-effects.json`
+  (glow, grain, RGB split, shake, pixelate, motion blurs), `e5-text.json` (counter, decode, highlight,
+  underline/strike, custom per-char), `e6-beats.json` (bpm, markers, clip references), `e7-repeat.json`,
+  `e8-tilt.json` (3D tilt), `module-cube/` (WebGL module).
 - [docs/extending.md](docs/extending.md) — how to add a transition / effect / text animation / easing / clip type
   (one file + one registration line), with the `iris` transition as worked example.
 - `examples/errors/` — deliberately broken projects and the messages they produce.
@@ -132,6 +140,11 @@ Measured with `node scripts/acceptance.ts` and by hand on `examples/demo.json` (
 | `render --preview` (960×540, ultrafast) | ~6.5–8 s ≈ 0.45–0.55 s per second of video |
 | `render --from 10 --to 12` (2 s at 1080p) | ~11 s (≈ 4–5 s is fixed start-up: 4 Chrome workers + encoder) |
 
+Round-3 features, measured under heavy background load (so slower than the table above): module
+clip cube 4 s 720p 14 s with the GPU / 22 s with SwiftShader; `e8-tilt` (several tilted layers every
+frame) 4 s 720p ~15 s; `e4-effects` (glow, grain, pixelate, motion blurs, sub-frame motion blur) 3 s
+720p ~13 s. Motion blur costs `samples` × the clip's draw only while the clip moves.
+
 First use of a video file adds a one-time frame extraction (ffmpeg, cached afterwards; ~1–3 s per
 few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the slowest effects.
 
@@ -155,4 +168,10 @@ few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the
   do not affect the audio inside a group.
 - **Layout check**: boxes follow keyframes and whole-block text animations; per-character offsets and
   transition motion are not included; ink boxes cover all glyphs even while a typewriter is mid-way.
+- **3D**: `rotateX`/`rotateY` tilt flat layers (CPU warp, ~30–60 ms per frame-sized layer); there is no
+  3D scene (no depth sorting between clips, no lighting) — use a module clip with WebGL for that.
+- **Module clips** run your code in the page: with `AVE_GPU=hardware` (default) WebGL pixels depend on the
+  GPU/driver (identical between preview, `frame` and `render` on one machine); `AVE_GPU=software` for
+  machine-independent output. While playing, the preview renders module frames best-effort (it may skip).
+- **Nested comps** mix their audio only at speed 1 (a warning says so otherwise).
 - **Platform**: developed and verified on Windows 11 only.

@@ -121,6 +121,8 @@ async function drawExact() {
   if (!project || !media) return;
   const seq = ++exactSeq;
   const f = frame;
+  media.renderScale = 1;
+  media.approximate = false;
   const ready = media.isReady(f);
   if (!ready) {
     setStatus(`loading f${f}…`, 'warn');
@@ -156,7 +158,7 @@ function schedulePrefetch(f: number) {
     for (let d = -15; d <= 45; d++) if (f + d >= 0 && f + d < project.frameCount) near.push(f + d);
     // server side: extract a window of exact frames in one batch; client side: decode the next few
     void m.warm(near).catch(() => {});
-    for (const g of [f + 1, f + 2, f - 1, f + 3, f + 4, f + 5]) if (g >= 0 && g < project.frameCount) void m.prepare(g).catch(() => {});
+    for (const g of [f + 1, f + 2, f - 1, f + 3, f + 4, f + 5]) if (g >= 0 && g < project.frameCount) void m.prepare(g, { modules: false }).catch(() => {});
   }, 150);
 }
 
@@ -296,6 +298,8 @@ function startPlayback() {
       frame = Math.max(0, f);
       const scale = displayScale();
       sizeCanvas(scale);
+      media!.renderScale = scale;
+      media!.approximate = true;
       // still images only: while playing, video clips come from <video> elements (no per-frame extraction requests)
       media!.prepareImages(frame).catch(() => {});
       renderFrame(rendererFor(scale), ctx, frame);

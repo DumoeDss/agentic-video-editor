@@ -1,7 +1,7 @@
 // A render session: local server + headless browser + N initialized render pages.
 import type { Browser, Page } from 'playwright-core';
 import { startServer, type AveServer } from '../server/server.ts';
-import { launchBrowser, openRenderPage } from '../server/browser.ts';
+import { launchBrowser, needsGpu, openRenderPage } from '../server/browser.ts';
 import { ensureFrames, getPtsIndex } from '../server/vframes.ts';
 import { frameIndexAt, frameNeeds } from '../core/timeline.ts';
 import type { LoadResult } from '../server/project-loader.ts';
@@ -28,7 +28,8 @@ export interface Session {
 export async function openSession(load: LoadResult, pageCount = 1): Promise<Session> {
   const pageErrors: string[] = [];
   const serverP = startServer({ projectFile: load.file, initial: load });
-  const browsersP = Promise.allSettled(Array.from({ length: pageCount }, () => launchBrowser()));
+  const gpu = needsGpu(load.project);
+  const browsersP = Promise.allSettled(Array.from({ length: pageCount }, () => launchBrowser({ gpu })));
   const [server, settled] = await Promise.all([serverP, browsersP]);
   const browsers = settled.filter((r): r is PromiseFulfilledResult<Browser> => r.status === 'fulfilled').map((r) => r.value);
   const closeAll = async () => {

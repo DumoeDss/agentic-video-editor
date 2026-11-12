@@ -1,0 +1,30 @@
+{
+  // E1: a UI card (group with clip + rounded corners) holding a nested composition and a text that
+  // is cut at the card edge; an outer "camera" group pushes in and drifts (scale/position keyframes).
+  "schemaVersion": 1,
+  "name": "groups: clipping, camera, nested composition",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#05070c" },
+  "tracks": [
+    {
+      "id": "stage", "type": "visual",
+      "clips": [
+        { "type": "gradient", "start": 0, "duration": 4,
+          "gradient": { "type": "radial", "center": [0.5, 0.4], "stops": [{ "offset": 0, "color": "#1e293b" }, { "offset": 1, "color": "#020617" }] } },
+        { "id": "camera", "type": "group", "start": 0, "duration": 4,
+          "scale": [{ "t": 0, "v": 0.92 }, { "t": "end", "v": 1.12, "ease": "easeInOutCubic" }],
+          "position": [{ "t": 0, "v": [640, 360] }, { "t": "end", "v": [600, 380], "ease": "easeInOutCubic" }],
+          "rotation": [{ "t": 0, "v": -2 }, { "t": "end", "v": 1, "ease": "easeInOutSine" }],
+          "clips": [
+            { "id": "card", "type": "group", "size": [880, 540], "position": [640, 360], "clip": true, "radius": 36,
+              "filters": [{ "type": "dropShadow", "color": "rgba(0,0,0,0.6)", "blur": 60, "offsetY": 30 }],
+              "clips": [
+                { "id": "card-bg", "type": "color", "color": "#e2e8f0" },
+                { "id": "screen", "type": "comp", "src": "screen.json", "size": [800, 450], "position": [440, 260], "radius": 18 },
+                { "id": "ticker", "type": "text", "text": "this line is cut at the card edge  ·  this line is cut at the card edge", "fontSize": 26,
+                  "fontWeight": 700, "color": "#0f172a", "anchor": [0, 0.5], "position": [{ "t": 0, "v": [600, 512] }, { "t": "end", "v": [-700, 512] }] }
+              ] }
+          ] }
+      ]
+    }
+  ]
+}

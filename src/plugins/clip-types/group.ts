@@ -6,13 +6,14 @@ import { z } from 'zod';
 import type { ClipTypeDef } from '../../core/plugin-types.ts';
 import { obj, visualBase } from '../../core/schema-parts.ts';
 
-const { radius: _radius, ...base } = visualBase();
+const base = visualBase();
 
 const group: ClipTypeDef = {
   name: 'group',
   description:
     'a scene: `clips` inside use times relative to the group start (start defaults to 0; "end": "end"/"end-0.5" = relative to the group end; ' +
-    'no duration = until the group ends). The group moves/scales/fades/filters as one layer and can transition as a whole. ' +
+    'no duration = until the group ends). The group moves/scales/fades/filters as one layer and can transition as a whole ' +
+    '(animating its position/scale = a camera move). `clip: true` cuts the children to the group box (`radius` = rounded corners). ' +
     '`sequence: true` places children back to back. Box = `size` (default: the canvas), so children use canvas coordinates',
   track: 'visual',
   defaultSize: 'canvas',
@@ -23,6 +24,8 @@ const group: ClipTypeDef = {
     type: z.literal('group'),
     /** children start one after another (start = end of the previous child unless given) */
     sequence: z.boolean().optional(),
+    /** cut the children to the group box (with `radius` rounded corners) */
+    clip: z.boolean().optional(),
     clips: z.array(z.unknown()),
   }),
   draw() {

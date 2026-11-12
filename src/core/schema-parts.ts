@@ -292,18 +292,31 @@ const sizeDim = z.union([z.number().positive(), z.literal('auto')], {
 /** "end" / "end-0.5": a time relative to the end of the enclosing group. */
 export const REL_END_RE = /^end(?:\s*-\s*(\d*\.?\d+))?$/;
 
-const endSchema = z.union([z.number().positive(), z.string().regex(REL_END_RE)], {
+/**
+ * Time expression: terms joined by + / -, e.g. "8b", "2bar+1b", "@drop-2b", "@title.end+0.3", "45f".
+ * Checked term by term in resolve (src/core/timeexpr.ts).
+ */
+const TERM = String.raw`(@[A-Za-z_][\w-]*(\.(start|end))?|\d*\.?\d+(s|f|b|bar|bars)?)`;
+export const TIME_EXPR_RE = new RegExp(String.raw`^\s*[-+]?\s*${TERM}(\s*[-+]\s*${TERM})*\s*$`);
+const timeExpr = z.string().regex(TIME_EXPR_RE);
+
+const endSchema = z.union([z.number().positive(), z.string().regex(REL_END_RE), timeExpr], {
   error: (iss: any) =>
     typeof iss.input === 'number'
       ? `must be > 0, got ${preview(iss.input)}`
-      : `"end" must be seconds (number), or "end" / "end-0.5" (relative to the end of the enclosing group), got ${describeGot(iss.input)}`,
+      : `"end" must be seconds (number), "end" / "end-0.5" (relative to the end of the enclosing group), or a time like "8b", "2bar+1b", "@marker", "@clip.end+0.5", got ${describeGot(iss.input)}`,
 });
 
-const startSchema = z.union([z.number().min(0), z.string().regex(REL_END_RE)], {
+const durationSchema = z.union([z.number().positive(), timeExpr], {
+  error: (iss: any) =>
+    typeof iss.input === 'number' ? `must be > 0, got ${preview(iss.input)}` : `"duration" must be seconds (number) or a length like "4b", "2bar", "45f", got ${describeGot(iss.input)}`,
+});
+
+const startSchema = z.union([z.number().min(0), z.string().regex(REL_END_RE), timeExpr], {
   error: (iss: any) =>
     typeof iss.input === 'number'
       ? `must be >= 0, got ${preview(iss.input)}`
-      : `"start" must be seconds >= 0, or "end-0.5" (inside a group: that long before the group ends), got ${describeGot(iss.input)}`,
+      : `"start" must be seconds >= 0, "end-0.5" (inside a group: that long before the group ends), or a time like "8b", "2bar+1b", "@marker", "@clip.end+0.5", got ${describeGot(iss.input)}`,
 });
 
 /**
@@ -317,10 +330,48 @@ export function clipBase() {
     label: z.string().optional(),
     notes: z.string().optional(),
     start: startSchema.optional(),
-    duration: z.number().positive().optional(),
+    duration: durationSchema.optional(),
     end: endSchema.optional(),
   };
 }
+
+// ------------------------------------------------------------------ masks, motion blur
+const maskCommon = {
+  /** keep what is OUTSIDE the mask instead */
+  invert: z.boolean().optional(),
+  /** soft edge in pixels */
+  feather: animNum('feather radius in pixels', 0).optional(),
+};
+
+const rect4 = z.tuple([z.number(), z.number(), z.number(), z.number()], {
+  error: (iss: any) => `expected [x, y, width, height], got ${describeGot(iss.input)}`,
+});
+
+export const maskSchema = z.discriminatedUnion(
+  'type',
+  [
+    obj({ type: z.literal('rect'), rect: anim(rect4, '[x, y, width, height]'), radius: animNum('corner radius', 0).optional(), ...maskCommon }),
+    obj({ type: z.literal('ellipse'), center: anim(vec2, '[x, y]'), radius: anim(z.union([z.number().min(0), vec2]), 'a radius or [rx, ry]'), ...maskCommon }),
+    obj({
+      type: z.literal('path'),
+      d: z.string().min(1).optional(),
+      points: z.array(vec2).min(2).optional(),
+      smooth: z.boolean().optional(),
+      ...maskCommon,
+    }),
+    /** another clip (any type, defined inline) whose alpha is the mask; its times are relative to this clip */
+    obj({ type: z.literal('clip'), clip: z.unknown(), ...maskCommon }),
+  ],
+  {
+    error: (iss: any) =>
+      iss.code === 'invalid_union' ? `mask "type" must be "rect", "ellipse", "path" or "clip", got ${preview(iss.input?.type)}` : undefined,
+  },
+);
+
+/** true, or { samples (default 8), shutter (fraction of a frame, default 0.5) } */
+export const motionBlurSchema = z.union([z.boolean(), obj({ samples: z.number().int().min(2).max(64).optional(), shutter: z.number().positive().max(2).optional() })], {
+  error: (iss: any) => `"motionBlur" must be true/false or { "samples": 8, "shutter": 0.5 }, got ${describeGot(iss.input)}`,
+});
 
 /** Fields shared by every visual clip. Plugins may omit some (e.g. text has no size/fit/crop). */
 export function visualBase() {
@@ -331,6 +382,12 @@ export function visualBase() {
     size: z.tuple([sizeDim, sizeDim], { error: (iss: any) => `expected [width, height] (numbers or "auto"), got ${describeGot(iss.input)}` }).optional(),
     scale: anim(z.union([z.number(), vec2]), 'a number or [sx, sy]').optional(),
     rotation: animNum('degrees').optional(),
+    /** 3D tilt around the anchor (degrees): > 0 tips the top edge away; past 90 the back (mirrored) shows */
+    rotateX: animNum('degrees').optional(),
+    /** 3D turn around the anchor (degrees): > 0 turns the right edge away; past 90 the back (mirrored) shows */
+    rotateY: animNum('degrees').optional(),
+    /** camera distance for rotateX/rotateY, in canvas pixels (default 1000; smaller = stronger perspective) */
+    perspective: animNum('camera distance in pixels', 50).optional(),
     opacity: animNum('a number 0..1', 0, 1).optional(),
     flipX: z.boolean().optional(),
     flipY: z.boolean().optional(),
@@ -340,6 +397,10 @@ export function visualBase() {
     blend: z.enum(['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'add', 'difference', 'soft-light', 'hard-light', 'color-dodge', 'color-burn']).optional(),
     filters: z.array(effectSchema).optional(),
     transitionIn: transitionSchema.optional(),
+    /** show the clip only inside (or outside) a shape or another clip's alpha */
+    mask: maskSchema.optional(),
+    /** sub-frame motion blur for this clip (overrides the project's "motionBlur") */
+    motionBlur: motionBlurSchema.optional(),
   };
 }
 

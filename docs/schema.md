@@ -92,6 +92,9 @@ New fields at a glance (all optional; existing projects are unchanged):
 | `constants` | object | – | named values, used as `"$name"`, see [styles & constants](#styles-and-constants) |
 | `styles` | object | – | named bundles of clip fields, used with `"style"` |
 | `audio` | object | – | master audio: `loudness`, `truePeak`, `limiter`, see [master](#master-audio-loudness-normalization-and-limiter) |
+| `motionBlur` | `true` or `{ samples, shutter }` | off | sub-frame motion blur for every moving clip, see [motion blur](#motion-blur) |
+| `bpm`, `beatOffset`, `beatsPerBar` | number | –, `0`, `4` | beat grid for times like `"8b"` / `"2bar"`, see [time expressions](#time-expressions-beats-markers-references) |
+| `markers` | `{ name: time }` | – | named times, used as `"@name"` |
 | `name`, `notes`, `$schema` | string | – | free text, ignored by the renderer |
 
 ### fonts
@@ -140,9 +143,17 @@ Every visual clip (`video`, `image`, `color`, `gradient`, `shape`, `text`) accep
 | `blend` | `normal multiply screen overlay darken lighten add difference soft-light hard-light color-dodge color-burn` | `normal` | composite mode onto the layers below |
 | `filters` | array | `[]` | color/blur/shadow effects, see [filters](#filters--effects) |
 | `transitionIn` | object | – | transition from the previous clip on the same track, see [transitions](#transitions) |
+| `mask` | object | – | show the clip only inside (or outside) a shape or another clip's alpha, see [masks](#masks) |
+| `motionBlur` | `true` / `false` / `{ samples, shutter }` | project's | sub-frame motion blur of this clip, see [motion blur](#motion-blur) |
+| `rotateX`, `rotateY`, `perspective` | animatable degrees / px | `0`, `0`, `1000` | 3D tilt around the anchor, see [3D tilt](#3d-tilt) |
+| `repeat` | object | – | make N staggered copies of this clip, see [repeat](#repeat-copies-with-stagger) |
 | `label`, `notes` | string | – | free text (label is shown in the preview timeline) |
 
-Transform order: translate to `position` → rotate → scale → offset by `-anchor × size`.
+`start`, `end` and `duration` may also be [time expressions](#time-expressions-beats-markers-references)
+(`"8b"`, `"@drop+1b"`, `"@intro.end+0.2"`).
+
+Transform order: translate to `position` → rotate → scale → offset by `-anchor × size`; then the 3D
+tilt (if any) turns the drawn result around the anchor point.
 
 ## Animatable values and keyframes
 
@@ -182,7 +193,14 @@ transitioning a scene is then **one number**.
 | `duration` / `end` | the latest explicit end among the children | group length; children are cut at the group end |
 | `sequence` | `false` | children without `start` follow one another (see below) |
 | `size` | the canvas | the group box: children use its coordinates. With the default, children use canvas coordinates and the group sits exactly on the canvas |
-| `position`, `anchor`, `scale`, `rotation`, `opacity`, `fadeIn`, `fadeOut`, `flipX/Y`, `filters`, `blend`, `transitionIn` | as for clips | apply to the whole group. With opacity < 1, fades, filters or a blend mode the group is drawn as **one layer** (overlapping children do not show through each other while it fades) |
+| `position`, `anchor`, `scale`, `rotation`, `opacity`, `fadeIn`, `fadeOut`, `flipX/Y`, `filters`, `blend`, `transitionIn`, `mask`, `rotateX/Y` | as for clips | apply to the whole group. With opacity < 1, fades, filters, a blend mode, a mask or a tilt the group is drawn as **one layer** (overlapping children do not show through each other while it fades; a glow or blur acts on the whole scene) |
+| `clip` | `false` | `true` = cut the children to the group box (e.g. a ticker that scrolls inside a card) |
+| `radius` | `0` | rounds the cut of `clip: true` |
+
+Children without `position` are centred in the group box, and clips without `size` (color, gradient,
+media) fill the group box — so a card is `{ "type": "group", "size": [480, 300], "clip": true,
+"radius": 24, "clips": [{ "type": "color", "color": "#1e293b" }, { "type": "text", "text": "…" }] }`.
+Moving the group (`position`/`scale`/`rotation` keyframes) is a camera move over the whole scene.
 
 Children's times:
 - `start` is relative to the group start, default `0`; `"start": "end-0.45"` = 0.45 s before the group ends (useful for a whoosh that leads into the next scene).
@@ -255,11 +273,47 @@ CSS semantics: angle 0 = towards top, 90 = towards right, 180 (default) = toward
 `size` **required**. `shape`: `rect` (default; use `radius` for rounded corners) or `ellipse`. `fill`: color or gradient (default white; gradient coordinates are relative to the shape box). `stroke`: `{ "color": "#fff", "width": 4 }` (both animatable).
 Tip: a bar that grows from the left = `anchor: [0, 0.5]` + `scale` keyframes from `[0, 1]` to `[1, 1]`.
 
+### path
+A vector line or shape in canvas coordinates (the box is the canvas; inside a sized group, the group's
+coordinates). Give exactly one of:
+- `points`: `[[x, y], …]` (≥ 2, animatable as a whole), with `smooth: true` for a curve through the points
+  and `closed: true` to close it;
+- `d`: SVG path data (`"M 100 400 C 300 100, 500 700, 700 400"`).
+
+| field | default | meaning |
+|---|---|---|
+| `stroke` | – | `{ color, width (4), cap butt/round/square, join miter/round/bevel, miterLimit, dash [on, off, …], dashOffset }`; color/width/dashOffset animatable |
+| `fill` | – | color or gradient |
+| `trimStart`, `trimEnd` | `0`, `1` | animatable fractions of the length: the stroke is drawn between them (`trimEnd` 0 → 1 = draw on) |
+| `arrow` | – | `{ start, end, size (4 × width), shape filled/open }`: heads at the drawn ends, they follow the trim |
+
+```json
+{ "type": "path", "points": [[200, 500], [500, 300], [800, 450]], "smooth": true, "start": 0, "duration": 3,
+  "stroke": { "color": "#5eead4", "width": 6, "cap": "round" }, "arrow": { "end": true },
+  "trimEnd": [{ "t": 0, "v": 0 }, { "t": 1.2, "v": 1, "ease": "easeInOutCubic" }] }
+```
+
+### comp (nested project)
+`src` = another project file. It is rendered with its own canvas size, frame rate and timeline and placed
+like a video: `fit`, `crop`, `in` (seconds of the nested timeline), `speed`; `duration` defaults to the rest
+of the nested project. Its audio is mixed (at `speed` 1; `volume`, `muted`). Nested comps may contain comps;
+a file that (indirectly) contains itself is an error naming the cycle. Paths inside the nested project are
+relative to its own file.
+
+```json
+{ "type": "comp", "src": "screen.json", "start": 1, "size": [640, 360], "position": [960, 540], "radius": 16 }
+```
+
+### module (code)
+`src` = an ES module (`.js`/`.mjs`/`.ts`) in the project folder that draws each frame on its own 2D or
+WebGL canvas; `params` (any JSON, keyframe arrays are animated), `pixelRatio`. See
+[modules.md](modules.md) for the contract.
+
 ## Text
 
 | field | type | default | meaning |
 |---|---|---|---|
-| `text` | string | **required** | `\n` = line break |
+| `text` | string or runs | **required** (unless `counter`) | `\n` = line break |
 | `fontFamily` | string or string[] | system UI font | declared `fonts` family or any installed font; fallback chain is appended |
 | `fontSize` | px | `64` | |
 | `fontWeight` | 1–1000, `normal`, `bold` | `600` | |
@@ -273,6 +327,9 @@ Tip: a bar that grows from the left = `anchor: [0, 0.5]` + `scale` keyframes fro
 | `shadow` | `{ color, blur, offsetX, offsetY }` | color `rgba(0,0,0,0.6)`, blur 8, offsetY 4 | shadow of the whole text block |
 | `background` | `{ color, padding, radius }` | padding `[0.25em, 0.5em]` | plate behind the text; `padding` = number, `[v, h]` or `[t, r, b, l]`; color may be a gradient |
 | `animIn`, `animOut` | `{ type, duration?, ease?, …params }` | – | entrance / exit animation; see below |
+| `counter` | `{ from, to, duration (1), delay (0), ease (easeOutCubic), decimals (0), prefix, suffix, separator }` | – | a number counting from → to; replaces `text` (`"separator": ","` → `1,280,000`) |
+| `highlight` | `{ color, progress, padding [v, h], radius }` | – | a colour band behind the text that sweeps in with `progress` 0→1 (animatable; line after line) |
+| `underline`, `strike` | `{ color, width, offset, progress }` | – | a line under / through the text that grows with `progress` 0→1 (animatable) |
 
 The clip box is the text block (plus padding when there is a background); `position`/`anchor` place that box. Left-aligned lower third: `"align": "left", "anchor": [0, 0.5], "position": [160, 900]`.
 
@@ -289,6 +346,14 @@ Text animations (`node ave.mjs list text-animations` for all params):
 | `words` | word | same per word |
 | `lines` | line | same per line |
 | `typewriter` | char | characters appear instantly one by one; `cps` (chars/second) instead of `duration` types at a fixed speed |
+| `scramble` | char | decode effect: characters cycle through random glyphs (`charset`, `rate` changes/s, `seed`) and settle one after another (`spread`); `reveal: true` hides not-yet-started characters |
+| `custom` | `unit` char/word/line | your own entrance: `from` `{ opacity, dx, dy, scale, rotate, blur }` → the normal state, `order` `forward reverse center edges random`, `spread`, `seed` |
+
+```json
+"animIn": { "type": "custom", "duration": 1.2, "order": "center", "from": { "opacity": 0, "dy": -40, "scale": 1.8, "rotate": -25 } }
+"counter": { "from": 0, "to": 99.9, "decimals": 1, "suffix": "%", "duration": 2 }
+"highlight": { "color": "#fde047", "progress": [{ "t": 0.3, "v": 0 }, { "t": 1.1, "v": 1 }] }
+```
 
 `animIn` runs from clip start for its `duration` (default per type); `animOut` ends exactly at clip end. As `animOut`, staggered animations remove units last-first (typewriter deletes from the end).
 
@@ -353,6 +418,112 @@ Transitions composite whole track layers, so a transition on an overlay track (e
 | `blur` | `radius` px | gaussian; the blur is clipped to the clip box for media |
 | `dropShadow` | `color`, `blur`, `offsetX`, `offsetY` | follows the alpha of the content (PNG logos, rounded boxes, text) |
 | `vignette` | `amount` 0–1, `size` 0–1, `color` | darkens the box edges |
+| `glow` | `radius` (18), `intensity` 0–4 (1), `color` (tint) | bloom: a blurred copy added on top |
+| `grain` | `amount` 0–1 (0.15), `size` px (1), `seed`, `mono` (true) | film grain, the same for the same frame number and seed |
+| `rgbSplit` | `amount` px (6), `angle` | chromatic aberration (red one way, blue the other) |
+| `shake` | `amount` px (8), `rotation` deg (0), `frequency` /s (12), `seed` | deterministic camera shake (moves the clip; on a group: the whole scene) |
+| `pixelate` | `size` px (12) | mosaic; animate down to 1 to resolve |
+| `directionalBlur` | `angle`, `distance` px (24), `samples` (12) | linear motion blur (a static smear; for real movement see [motion blur](#motion-blur)) |
+| `zoomBlur` | `amount` 0–1 (0.15), `center` `[x, y]` fractions, `samples` | radial blur |
+
+`glow`, `grain`, `rgbSplit`, `pixelate`, `directionalBlur`, `zoomBlur` work on the clip's pixels after
+it is drawn (on a group: on the whole scene). Everything is deterministic: the same frame renders the
+same pixels in the preview and the export.
+
+## Masks
+
+`mask` shows a clip (or a whole group) only inside a shape or another clip's alpha. Coordinates are
+canvas coordinates (inside a sized group, the group's), independent of the clip's own transform, so a
+title can rise from behind a fixed line.
+
+| type | fields |
+|---|---|
+| `rect` | `rect` `[x, y, w, h]` (animatable), `radius` |
+| `ellipse` | `center` `[x, y]`, `radius` (number or `[rx, ry]`), animatable |
+| `path` | `points` (`smooth`) or `d`, closed |
+| `clip` | `clip`: an inline clip of any visual type (text, shape, a group of bars …); its alpha is the mask. Its times are relative to the masked clip (default: the whole clip), keyframes are its own |
+
+Common: `invert: true` (show outside), `feather` px (animatable soft edge).
+
+```jsonc
+"mask": { "type": "rect", "rect": [0, 0, 1280, 148] }                                     // rise from behind a line
+"mask": { "type": "ellipse", "center": [960, 200], "radius": [{ "t": 0, "v": 0 }, { "t": 1.2, "v": 260 }], "feather": 6 }
+"mask": { "type": "clip", "clip": { "type": "text", "text": "VIDEO", "fontSize": 190, "fontWeight": 900 } }  // video inside text
+```
+
+## Motion blur
+
+`"motionBlur": true` (or `{ "samples": 8, "shutter": 0.5 }`) on the project or on one clip. A moving
+clip is drawn at `samples` instants spread over `shutter` × one frame (0.5 = 180° shutter) and averaged.
+Clips that do not move during the frame are drawn once, so the cost is only paid while something moves
+(roughly `samples` × the clip's draw cost). `"motionBlur": false` on a clip turns it off there.
+
+## 3D tilt
+
+`rotateX` (> 0 tips the top edge away), `rotateY` (> 0 turns the right edge away) and `perspective`
+(camera distance in canvas pixels, default 1000; smaller = stronger) turn the drawn clip — or a whole
+group, as one layer — in 3D around its anchor point, seen through a pinhole camera placed in front of
+the anchor. Past 90° the back side (mirrored) shows; to flip a card, end the front at 90° and start the
+back (often a group) at −90°.
+
+```json
+{ "type": "image", "src": "photo.jpg", "size": [340, 230], "position": [230, 240], "perspective": 800,
+  "rotateY": [{ "t": 0, "v": -40 }, { "t": 2, "v": 40, "ease": "easeInOutSine" }] }
+```
+
+It is a projective warp of the clip's pixels (bilinear, edges supersampled), done on the CPU so preview
+and export match: a few ms for a card, ~30–60 ms per frame for a frame-sized layer. Limits: it is not a
+3D scene — no depth sorting between clips, no lighting; parts of a clip outside the canvas before the
+tilt are not brought in by it; `ave layout` boxes ignore the tilt. For real 3D use a
+[module clip](modules.md) (WebGL).
+
+## Time expressions: beats, markers, references
+
+`start`, `end` and `duration` accept expressions; `ave info` prints the resulting seconds and frames
+next to what you wrote.
+
+```jsonc
+"bpm": 120, "beatOffset": 0.25, "beatsPerBar": 4,          // beat 0 at 0.25 s
+"markers": { "drop": "8b", "outro": 6.25 },
+…
+{ "start": "8b", "duration": "2b" }                          // beat 8 (= 4.25 s), 2 beats long
+{ "start": "1bar+1b" }                                       // bar 1, beat 1
+{ "start": "@drop", "end": "@outro" }                        // markers
+{ "start": "@drop+1b+3f" }                                   // drop + 1 beat + 3 frames
+{ "start": "@title.end+0.2" }                                // 0.2 s after clip "title" ends
+```
+
+| term | as the first term of `start`/`end` | as a later term, or in `duration` |
+|---|---|---|
+| `8b`, `2bar` | beat / bar position on the grid (includes `beatOffset`) | a length of beats / bars |
+| `@name` | marker time | – |
+| `@clip.start`, `@clip.end` | where that clip starts / ends (it must appear earlier in the file) | – |
+| `1.5`, `1.5s`, `45f` | seconds / frames | seconds / frames |
+
+Terms are joined with `+` / `-`. Inside a group, positions are still project time (converted to the
+group's time). Errors name the expression: `unknown marker "@drp" in "@drp+1b"; markers: @drop, @outro`.
+
+## Repeat: copies with stagger
+
+`repeat` on a clip expands it into `count` copies before validation:
+
+```json
+{ "id": "thumb-{n}", "type": "image", "src": "photo.jpg", "start": 0.2, "duration": 3, "size": [260, 150], "position": [250, 175],
+  "repeat": { "count": 12, "stagger": 0.08, "grid": { "columns": 4, "spacing": [260, 185] },
+              "vars": { "rotation": [-2, 1.5, -1], "crop": [{ "left": 0 }, { "left": 0.2 }] } } }
+```
+
+| field | meaning |
+|---|---|
+| `count` | 1–1000 copies |
+| `stagger` | seconds added to `start` per copy |
+| `offset` | `[dx, dy]` added to `position` per copy (also to every position keyframe) |
+| `grid` | `{ columns, spacing: [dx, dy] }`: copies fill rows of `columns` |
+| `vars` | field → array of values, copy *i* gets value *i* mod length |
+
+In any string of the template, `{n}` is the 1-based copy number, `{i}` the 0-based index and `{n:2}`
+pads to 2 digits (`"#{n:2}"` → `#01`). An `id` without `{n}`/`{i}` gets `-1`, `-2`, … appended. Errors in
+a copy are reported at the template.
 
 ## Audio
 

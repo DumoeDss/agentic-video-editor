@@ -1,0 +1,37 @@
+{
+  // E2: vector paths drawn on with keyframed trimEnd: underline, check mark, curved arrow,
+  // an easing curve, a dashed connector and a circle from SVG path data.
+  "schemaVersion": 1,
+  "name": "paths: stroke growth",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#0b1020" },
+  "styles": {
+    "drawOn": { "trimEnd": [{ "t": 0, "v": 0 }, { "t": 0.8, "v": 1, "ease": "easeInOutCubic" }] }
+  },
+  "tracks": [
+    {
+      "id": "main", "type": "visual",
+      "clips": [
+        { "id": "title", "type": "text", "text": "Draw it on", "start": 0, "duration": 3, "fontSize": 72, "fontWeight": 800, "align": "left",
+          "anchor": [0, 0.5], "position": [120, 120] },
+        { "id": "underline", "type": "path", "style": "drawOn", "start": 0.2, "duration": 2.8, "points": [[120, 170], [520, 170]],
+          "stroke": { "color": "#5eead4", "width": 8, "cap": "round" } },
+        { "id": "check", "type": "path", "start": 0.6, "duration": 2.4, "points": [[150, 330], [210, 390], [330, 260]],
+          "stroke": { "color": "#4ade80", "width": 18, "cap": "round", "join": "round" },
+          "trimEnd": [{ "t": 0, "v": 0 }, { "t": 0.5, "v": 1, "ease": "easeOutCubic" }] },
+        { "id": "arrow", "type": "path", "style": "drawOn", "start": 0.8, "duration": 2.2,
+          "d": "M 420 380 C 560 220, 760 520, 900 300", "stroke": { "color": "#f472b6", "width": 6 }, "arrow": { "end": true, "size": 26 } },
+        { "id": "easing", "type": "path", "start": 1, "duration": 2, "smooth": true,
+          "points": [[120, 650], [200, 645], [280, 620], [340, 560], [380, 480], [430, 470], [520, 466]],
+          "stroke": { "color": "#facc15", "width": 5 },
+          "trimEnd": [{ "t": 0, "v": 0 }, { "t": 1.2, "v": 1, "ease": "linear" }] },
+        { "id": "connector", "type": "path", "start": 1.2, "duration": 1.8, "points": [[620, 600], [820, 600], [820, 480], [1080, 480]],
+          "stroke": { "color": "#94a3b8", "width": 4, "dash": [14, 10], "dashOffset": [{ "t": 0, "v": 0 }, { "t": "end", "v": -96 }] },
+          "trimEnd": [{ "t": 0, "v": 0 }, { "t": 0.7, "v": 1 }], "arrow": { "end": true, "shape": "open", "size": 18 } },
+        { "id": "ring", "type": "path", "start": 0.4, "duration": 2.6, "d": "M 1080 200 a 110 110 0 1 0 0.01 0",
+          "stroke": { "color": "#60a5fa", "width": 14, "cap": "round" }, "fill": "rgba(96,165,250,0.12)",
+          "trimStart": [{ "t": 0, "v": 0 }, { "t": 2, "v": 0.6, "ease": "easeInOutSine" }],
+          "trimEnd": [{ "t": 0, "v": 0.05 }, { "t": 1.2, "v": 1, "ease": "easeOutCubic" }] }
+      ]
+    }
+  ]
+}

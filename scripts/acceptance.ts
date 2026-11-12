@@ -205,7 +205,7 @@ await step('error reports for broken projects (exit code 1, path + expectation i
     ['wrong-type.json', [/canvas\.width: expected number, got string "1280"/, /opacity: expected a number 0\.\.1/, /color: invalid color "blurple"/]],
     ['missing-media.json', [/clips\[0\]\.src: file not found: .*clip-720p3O\.mp4.*did you mean "\.\.\/assets\/clip-720p30\.mp4"/, /has no audio stream/]],
     ['negative-time.json', [/clips\[0\]\.start: must be >= 0, got -1/]],
-    ['unknown-transition.json', [/transitionIn\.type: unknown transition type "swirl"; registered: .*crossfade/, /filters\[0\]\.type: unknown filter\/effect type "glow"/]],
+    ['unknown-transition.json', [/transitionIn\.type: unknown transition type "swirl"; registered: .*crossfade/, /filters\[0\]\.type: unknown filter\/effect type "sparkle"/]],
     ['bad-json.json', [/invalid JSON at line 4, column 3/]],
   ];
   const lines: string[] = [];
@@ -461,10 +461,10 @@ await step('preview: URL position, narrow controls, loading veil, reload only fo
       }));
       assert(ui.hash.startsWith('#f=195'), ui.hash);
       assert(ui.controlsH < 50 && ui.buttonsH.every((h) => h < 32) && ui.timeH < 26, JSON.stringify(ui));
-      // a frame never extracted: the veil shows while waiting
+      // a frame never extracted (outside the prefetch window 180..240 around 195): the veil shows while waiting
       const veil = await page.evaluate(async () => {
         const p = (window as any).__avePreview;
-        const wait = p.seekExact(233);
+        const wait = p.seekExact(100);
         await new Promise((r) => setTimeout(r, 120));
         const shown = p.loadingShown;
         await wait;
@@ -477,7 +477,7 @@ await step('preview: URL position, narrow controls, loading veil, reload only fo
       fs.writeFileSync(pf, JSON.stringify(proj, null, 1));
       await page.waitForFunction(() => /reloaded/.test(document.getElementById('toast')!.textContent ?? ''), null, { timeout: 10000 });
       const after = await page.evaluate(() => ({ frame: (window as any).__avePreview.frame, toast: document.getElementById('toast')!.textContent }));
-      assert(revA === 0 && after.frame === 233, `reloads before: ${revA}, frame after reload ${after.frame}`);
+      assert(revA === 0 && after.frame === 100, `reloads before: ${revA}, frame after reload ${after.frame}`);
       assert(veil.shown && !veil.after, `loading veil ${JSON.stringify(veil)}`);
       await page.screenshot({ path: path.join(outDir, 'preview-800px.png') });
       return `#t=6.5 -> frame 195, URL ${ui.hash}; at 800 px controls ${ui.controlsH}px high, buttons ${ui.buttonsH.join('/')}px; loading veil while extracting: ${veil.shown} (hidden after: ${!veil.after}); unrelated file: no reload; project saved -> "${after.toast}", still at frame ${after.frame}`;
@@ -509,6 +509,128 @@ await step('cache: status, limit, LRU eviction of extracted frames', () => {
   assert(j.removed.map((x: any) => x.name).join() === 'old,mid', JSON.stringify(j));
   const st = json(ave('cache', 'status', '--json'));
   return `limit 700 KB, 3 folders of 400 KB used 3/2/1 h ago -> evicted ${j.removed.map((x: any) => x.name).join(', ')}; real cache: ${(st.total / 1e6).toFixed(0)} MB, vframes limit ${(st.vframes.limit / 1024 ** 3).toFixed(1)} GB (${st.vframes.limitSource})`;
+});
+
+/** RGB of one pixel of a PNG (via ffmpeg). */
+function pixel(png: string, x: number, y: number): number[] {
+  const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', png, '-vf', `crop=1:1:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { windowsHide: true });
+  return [...(r.stdout as Buffer)];
+}
+
+await step('module clips (WebGL): not blank, warm daemon == fresh Chrome, errors name module + frame + source line, missing render(), GPU report', () => {
+  const cube = 'examples/module-cube/project.json';
+  const a = json(ave('frame', cube, '--time', '1', '--time', '2.5', '-o', path.join(outDir, 'cube-a.png'), '--hash', '--json'));
+  const b = json(ave('frame', cube, '--time', '1', '--time', '2.5', '-o', path.join(outDir, 'cube-b.png'), '--hash', '--json', '--no-daemon'));
+  const lines: string[] = [];
+  a.files.forEach((fa: any, i: number) => {
+    assert(fa.hash === b.files[i].hash, `frame ${fa.frame}: warm daemon != fresh Chrome`);
+    // the background there is about rgb(29,43,85); the cube is #4cc9f0 shaded
+    const px = pixel(fa.file, 640, 330);
+    assert(px[1] > 60 && px[1] > px[0] + 30, `frame ${fa.frame}: no cube at the centre (rgb ${px})`);
+    lines.push(`frame ${fa.frame}: sha256 ${fa.hash.slice(0, 16)}… warm daemon == fresh Chrome; centre pixel rgb(${px}) = cube`);
+  });
+  assert(a.files[0].hash !== a.files[1].hash, 'the cube does not move');
+
+  const dir = path.join(outDir, 'mod');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'boom.mjs'),
+    "export function render(ctx) {\n  const g = ctx.getContext('2d');\n  g.fillStyle = '#f00';\n  g.fillRect(0, 0, ctx.width, ctx.height);\n  if (ctx.frame === 5) explode(ctx);\n}\nfunction explode(ctx) {\n  throw new Error('boom at ' + ctx.frame);\n}\n",
+  );
+  fs.writeFileSync(path.join(dir, 'half.mjs'), 'export function init() {}\n');
+  const proj = (src: string) => JSON.stringify({ schemaVersion: 1, canvas: { width: 320, height: 180, fps: 30 }, tracks: [{ id: 'v', type: 'visual', clips: [{ id: 'm', type: 'module', src, start: 1, duration: 1 }] }] });
+  fs.writeFileSync(path.join(dir, 'boom.json'), proj('boom.mjs'));
+  fs.writeFileSync(path.join(dir, 'half.json'), proj('half.mjs'));
+  const ok = json(ave('frame', path.join(dir, 'boom.json'), '--time', '34f', '-o', path.join(dir, 'ok.png'), '--json'));
+  assert(pixel(ok.files[0].file, 160, 90).join() === '255,0,0', 'a 2D module did not draw');
+  const r = aveMayFail('frame', path.join(dir, 'boom.json'), '--time', '35f', '-o', path.join(dir, 'boom.png'));
+  const msg = r.stdout + r.stderr;
+  assert(r.code !== 0 && /boom\.mjs/.test(msg) && /clip frame 5\b/.test(msg) && /project frame 35/.test(msg) && /boom at 5/.test(msg) && /boom\.mjs:8:\d+/.test(msg), msg);
+  lines.push(`runtime error -> exit ${r.code}:\n  ${msg.trim().split('\n').slice(0, 4).join('\n  ')}`);
+  const h = aveMayFail('validate', path.join(dir, 'half.json'));
+  assert(h.code === 1 && /render/.test(h.stdout + h.stderr), h.stdout + h.stderr);
+  lines.push(`module without render(): ${(h.stdout + h.stderr).trim().split('\n')[0]}`);
+  const g = json(ave('gpu', '--json'));
+  lines.push(...g.rows.map((x: any) => `gpu: ${x.use}: ${x.mode} -> ${x.renderer}`));
+  return lines.join('\n');
+});
+
+await step('preview with a module clip: paused frame == `frame` export; saving the module hot-reloads it', async () => {
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  const dir = path.join(outDir, 'pvmod');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync('examples/module-cube/cube.mjs', path.join(dir, 'cube.mjs'));
+  fs.copyFileSync('examples/module-cube/project.json', path.join(dir, 'project.json'));
+  const pf = path.join(dir, 'project.json');
+  const port = 4900 + Math.floor(Math.random() * 90);
+  const srv = spawn(process.execPath, ['ave.mjs', 'preview', pf, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  try {
+    await new Promise<void>((res, rej) => {
+      let buf = '';
+      srv.stdout!.on('data', (d) => {
+        buf += d;
+        if (buf.includes('preview:')) res();
+      });
+      setTimeout(() => rej(new Error('preview did not start')), 20000);
+    });
+    const browser = await launchBrowser({ gpu: true });
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+      await page.goto(`http://127.0.0.1:${port}/`);
+      await page.waitForFunction(() => (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
+      const seekHash = (f: number) =>
+        page.evaluate(async (fr) => {
+          await (window as any).__avePreview.seekExact(fr);
+          return (window as any).__avePreview.hash() as string;
+        }, f);
+      const cliHash = (tag: string) => json(ave('frame', pf, '--time', '45f', '-o', path.join(dir, `${tag}.png`), '--hash', '--json')).files[0].hash as string;
+      const h1 = await seekHash(45);
+      const c1 = cliHash('before');
+      assert(h1 === c1, `preview ${h1.slice(0, 12)} != frame ${c1.slice(0, 12)}`);
+      // redraws must stay exact too (a GPU-backed module canvas must never leak into the 2D canvases)
+      await seekHash(10);
+      const h1b = await seekHash(45);
+      assert(h1b === c1, `redraw: preview ${h1b.slice(0, 12)} != frame ${c1.slice(0, 12)}`);
+      // edit the module: brighter ambient light
+      const src = fs.readFileSync(path.join(dir, 'cube.mjs'), 'utf8');
+      assert(src.includes('0.22 + 0.78'), 'cube.mjs changed: update this test');
+      fs.writeFileSync(path.join(dir, 'cube.mjs'), src.replace('0.22 + 0.78', '0.6 + 0.4'));
+      await page.waitForFunction(() => /reloaded/.test(document.getElementById('toast')!.textContent ?? ''), null, { timeout: 15000 });
+      const toast = await page.evaluate(() => document.getElementById('toast')!.textContent);
+      const h2 = await seekHash(45);
+      const c2 = cliHash('after');
+      assert(h2 !== h1 && h2 === c2, `after the edit: preview ${h2.slice(0, 12)}, frame ${c2.slice(0, 12)}, before ${h1.slice(0, 12)}`);
+      await page.screenshot({ path: path.join(outDir, 'preview-module.png') });
+      return `GPU-enabled headless Chrome; frame 45: preview == frame (sha256 ${h1.slice(0, 16)}…), also when redrawn after a seek\nmodule saved -> "${toast}"; frame 45 now ${h2.slice(0, 16)}… == frame export of the edited module`;
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    srv.kill();
+  }
+});
+
+await step('round-3 examples (groups/comp, paths, masks, effects, text, beats, repeat, 3D tilt) validate and render; comp cycles are errors', () => {
+  const files = ['examples/e1-groups/main.json', 'examples/e2-paths.json', 'examples/e3-masks.json', 'examples/e4-effects.json', 'examples/e5-text.json', 'examples/e6-beats.json', 'examples/e7-repeat.json', 'examples/e8-tilt.json'];
+  const lines: string[] = [];
+  for (const f of files) {
+    ave('validate', f, '--no-audio-check');
+    const r = json(ave('frame', f, '--sheet', '6', '-o', path.join(outDir, `${path.basename(f, '.json')}-sheet.png`), '--json'));
+    lines.push(`${f}: valid, sheet of ${r.files[0].frames.length} frames`);
+  }
+  const dir = path.join(outDir, 'cycle');
+  fs.mkdirSync(dir, { recursive: true });
+  const comp = (src: string) => JSON.stringify({ schemaVersion: 1, canvas: { width: 320, height: 180, fps: 30 }, tracks: [{ id: 'v', type: 'visual', clips: [{ type: 'comp', src, start: 0, duration: 1 }] }] });
+  fs.writeFileSync(path.join(dir, 'a.json'), comp('b.json'));
+  fs.writeFileSync(path.join(dir, 'b.json'), comp('a.json'));
+  const c = aveMayFail('validate', path.join(dir, 'a.json'));
+  const msg = c.stdout + c.stderr;
+  assert(c.code === 1 && /composition cycle: a\.json → b\.json → a\.json/.test(msg), msg);
+  lines.push(`a.json -> b.json -> a.json: ${msg.trim().split('\n')[0]}`);
+  const info = ave('info', 'examples/e6-beats.json').stdout;
+  assert(/@drop = 4\.25s \(frame 128\)/.test(info) && /← start "@drop\+1b\+3f"/.test(info), info);
+  lines.push('info prints markers and converted beat/marker/ref expressions');
+  return lines.join('\n');
 });
 
 await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {

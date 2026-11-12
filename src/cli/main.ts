@@ -32,6 +32,7 @@ const USAGE = {
   init: 'ave init <new-project.json> [--width 1920] [--height 1080] [--fps 30] [--force]',
   daemon: 'ave daemon [status|stop] [--json]',
   cache: 'ave cache [status | clear [vframes|vindex|probe|audio|bundle|tmp|all] | prune | limit [size]] [--json]',
+  gpu: 'ave gpu [--json]',
 };
 
 const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage: string; about: string }> = {
@@ -47,6 +48,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   init: { run: lazy('init', 'initCmd'), usage: USAGE.init, about: 'write a minimal starter project' },
   daemon: { run: lazy('daemon', 'daemonCmd'), usage: USAGE.daemon, about: 'status / stop of the warm render daemon that `frame` keeps for 10 idle minutes' },
   cache: { run: lazy('cache', 'cacheCmd'), usage: USAGE.cache, about: 'cache size per kind, clear it, or set the size limit of extracted video frames (LRU eviction)' },
+  gpu: { run: lazy('gpu', 'gpuCmd'), usage: USAGE.gpu, about: 'which WebGL implementation (GPU or software) headless Chrome uses for module clips; AVE_GPU switches it' },
 };
 
 function help(): void {
@@ -79,7 +81,15 @@ async function main(): Promise<number> {
       err(`error: ${e.message}`);
       return EXIT.USAGE;
     }
-    err(`error: ${(e as Error).message ?? e}`);
+    // errors thrown inside the page arrive as "page.evaluate: Error: …" (Playwright's wrapper)
+    // (Playwright also re-appends the stack frames the message already contains: print each once)
+    const seen = new Set<string>();
+    const msg = String((e as Error).message ?? e)
+      .replace(/^(?:page|frame)\.evaluate: (?:Error: )?/, '')
+      .split('\n')
+      .filter((l) => !/^\s+at /.test(l) || (!seen.has(l) && !!seen.add(l)))
+      .join('\n');
+    err(`error: ${msg}`);
     if (process.env.AVE_DEBUG) err((e as Error).stack ?? '');
     return EXIT.RUNTIME;
   }

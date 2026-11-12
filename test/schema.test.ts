@@ -65,13 +65,13 @@ test('unregistered transition / effect / text animation / easing are named with 
     base([
       color({ id: 'a' }),
       color({ id: 'b', start: 2, transitionIn: { type: 'swirl', duration: 0.5 } }),
-      color({ id: 'c', start: 4, filters: [{ type: 'glow' }] }),
+      color({ id: 'c', start: 4, filters: [{ type: 'sparkle' }] }),
       { type: 'text', text: 'x', start: 6, duration: 1, animIn: { type: 'explode' }, opacity: [{ t: 0, v: 0 }, { t: 1, v: 1, ease: 'easeOutBouncy' }] },
     ]),
   );
   const msgs = r.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
   assert.match(msgs, /clips\[1\]\.transitionIn\.type: unknown transition type "swirl"; registered: .*crossfade/);
-  assert.match(msgs, /clips\[2\]\.filters\[0\]\.type: unknown filter\/effect type "glow"/);
+  assert.match(msgs, /clips\[2\]\.filters\[0\]\.type: unknown filter\/effect type "sparkle"/);
   assert.match(msgs, /clips\[3\]\.animIn\.type: unknown text animation type "explode"/);
   assert.match(msgs, /clips\[3\]\.opacity\[1\]\.ease: unknown easing "easeOutBouncy" \(did you mean "easeOutBounce"\?\)/);
 });

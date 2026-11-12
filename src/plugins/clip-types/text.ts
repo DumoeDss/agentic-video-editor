@@ -2,7 +2,7 @@
 // and entrance/exit animations from the text-animation registry.
 import { z } from 'zod';
 import type { ClipTypeDef, Ctx2D, DrawEnv, TextAnimationDef, UnitStyle } from '../../core/plugin-types.ts';
-import { animColor, animNum, colorSchema, forwardIssues, obj, paintSchema, textAnimationSchema, visualBase } from '../../core/schema-parts.ts';
+import { animColor, animNum, colorSchema, easeSchema, forwardIssues, obj, paintSchema, textAnimationSchema, visualBase } from '../../core/schema-parts.ts';
 import { clamp01, evalAnim, getEasing } from '../../core/anim.ts';
 import { reg } from '../../core/hub.ts';
 import type { RClip } from '../../core/types.ts';
@@ -17,6 +17,15 @@ const padding = z.union([z.number().min(0), z.tuple([z.number().min(0), z.number
 
 const fontFamilySchema = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 const fontWeightSchema = z.union([z.number().int().min(1).max(1000), z.enum(['normal', 'bold'])]);
+
+/** underline / strike-through, growing with `progress` (0..1, line after line) */
+const decoration = obj({
+  color: animColor().optional(),
+  width: z.number().positive().optional(),
+  /** distance from the baseline (px, + = down) */
+  offset: z.number().optional(),
+  progress: animNum('0..1', 0, 1).optional(),
+});
 
 /** One styled run of a rich text: unset fields inherit the clip's. */
 export const runSchema = obj({
@@ -38,10 +47,7 @@ const textSchema = z
       ctx.addIssue({
         code: 'custom',
         input,
-        message:
-          input === undefined
-            ? 'required field is missing (expected a string, or an array of runs like ["plain ", {"text": "accent", "color": "#5eead4"}])'
-            : `expected a string, or a non-empty array of runs like ["plain ", {"text": "accent", "color": "#5eead4"}], got ${Array.isArray(input) ? 'an empty array' : JSON.stringify(input)?.slice(0, 60)}`,
+        message: `expected a string, or a non-empty array of runs like ["plain ", {"text": "accent", "color": "#5eead4"}], got ${Array.isArray(input) ? 'an empty array' : JSON.stringify(input)?.slice(0, 60)}`,
       });
       return z.NEVER;
     }
@@ -77,8 +83,25 @@ export function clearTextLayoutCache(): void {
   cache.clear();
 }
 
-export function getLayout(clip: RClip, measure: Ctx2D): TextLayout {
-  const p = clip.props;
+/** The text of a "counter" at clip time `local`: from → to over its duration, formatted. */
+export function counterText(c: any, local: number): string {
+  const dur = c.duration ?? 1;
+  const u = clamp01((local - (c.delay ?? 0)) / Math.max(1e-6, dur));
+  const v = c.from + (c.to - c.from) * getEasing(c.ease ?? 'easeOutCubic')(u);
+  let str = v.toFixed(c.decimals ?? 0);
+  if (c.separator) {
+    const [i, d] = str.split('.');
+    str = i.replace(/\B(?=(\d{3})+(?!\d))/g, c.separator) + (d !== undefined ? '.' + d : '');
+  }
+  return `${c.prefix ?? ''}${str}${c.suffix ?? ''}`;
+}
+
+/** clip-local time of the frame being drawn (for measure/ink, which get no time) */
+export const localOf = (clip: RClip, env: DrawEnv) => (env.frame - clip.startFrame) / env.project.fps;
+
+export function getLayout(clip: RClip, measure: Ctx2D, local = 0): TextLayout {
+  const base = clip.props;
+  const p = base.counter ? { ...base, text: counterText(base.counter, local) } : base;
   const key = JSON.stringify([LAYOUT_KEYS.map((k) => p[k]), p.background?.padding ?? null, !!p.background]);
   let l = cache.get(key);
   if (!l) {
@@ -92,6 +115,7 @@ export function getLayout(clip: RClip, measure: Ctx2D): TextLayout {
 // ---------------------------------------------------------------- animation evaluation
 interface Phase {
   def: TextAnimationDef;
+  unit: 'block' | 'line' | 'word' | 'char';
   params: any;
   progress: number;
   phase: 'in' | 'out';
@@ -106,7 +130,8 @@ function activePhases(clip: RClip, local: number, unitCount: (unit: string) => n
     if (!a) continue;
     const def = reg().textAnimations.get(a.type);
     if (!def) continue;
-    const dur = a.duration ?? def.durationFor?.(a, unitCount(def.unit)) ?? def.defaultDuration;
+    const unit = def.unitFrom?.(a) ?? def.unit;
+    const dur = a.duration ?? def.durationFor?.(a, unitCount(unit)) ?? def.defaultDuration;
     let progress: number;
     if (phase === 'in') {
       if (local >= dur) continue;
@@ -116,12 +141,12 @@ function activePhases(clip: RClip, local: number, unitCount: (unit: string) => n
       if (local <= startOut) continue;
       progress = clamp01((clip.duration - local) / dur);
     }
-    out.push({ def, params: a, progress, phase, ease: getEasing(a.ease ?? def.defaultEase) });
+    out.push({ def, unit, params: a, progress, phase, ease: getEasing(a.ease ?? def.defaultEase) });
   }
   return out;
 }
 
-function combine(into: Required<UnitStyle>, s: UnitStyle): void {
+function combine(into: Required<Omit<UnitStyle, 'char'>> & { char?: string }, s: UnitStyle): void {
   if (s.opacity !== undefined) into.opacity *= s.opacity;
   if (s.dx) into.dx += s.dx;
   if (s.dy) into.dy += s.dy;
@@ -129,9 +154,11 @@ function combine(into: Required<UnitStyle>, s: UnitStyle): void {
   if (s.rotate) into.rotate += s.rotate;
   if (s.blur) into.blur = Math.max(into.blur, s.blur);
   if (s.visible === false) into.visible = false;
+  if (s.char !== undefined) into.char = s.char;
 }
 
-const neutral = (): Required<UnitStyle> => ({ opacity: 1, dx: 0, dy: 0, scale: 1, rotate: 0, blur: 0, visible: true });
+type Style = Required<Omit<UnitStyle, 'char'>> & { char?: string };
+const neutral = (): Style => ({ opacity: 1, dx: 0, dy: 0, scale: 1, rotate: 0, blur: 0, visible: true });
 
 function counts(l: TextLayout) {
   return (unit: string) => (unit === 'char' ? l.glyphs.length : unit === 'word' ? l.wordCount : unit === 'line' ? l.lines.length : 1);
@@ -139,12 +166,12 @@ function counts(l: TextLayout) {
 
 /** Block-level style (whole clip) from block-unit animations; applied by the renderer to the clip transform. */
 export function textBlockStyle(clip: RClip, local: number, env: DrawEnv): UnitStyle | null {
-  const l = getLayout(clip, env.measure);
-  const phases = activePhases(clip, local, counts(l)).filter((p) => p.def.unit === 'block');
+  const l = getLayout(clip, env.measure, local);
+  const phases = activePhases(clip, local, counts(l)).filter((p) => p.unit === 'block');
   if (!phases.length) return null;
   const st = neutral();
   for (const p of phases) {
-    combine(st, p.def.apply({ progress: p.progress, ease: p.ease, index: 0, count: 1, params: p.params, phase: p.phase, fontSize: l.fontSize }));
+    combine(st, p.def.apply({ progress: p.progress, ease: p.ease, index: 0, count: 1, params: p.params, phase: p.phase, fontSize: l.fontSize, time: local }));
   }
   return st;
 }
@@ -160,7 +187,7 @@ const text: ClipTypeDef = {
   schema: obj({
     ...base,
     type: z.literal('text'),
-    text: textSchema,
+    text: textSchema.optional(), // required unless "counter" (checked below)
     fontFamily: fontFamilySchema.optional(),
     fontSize: z.number().positive().optional(),
     fontWeight: fontWeightSchema.optional(),
@@ -180,6 +207,31 @@ const text: ClipTypeDef = {
     background: obj({ color: paintSchema, padding: padding.optional(), radius: z.number().min(0).optional() }).optional(),
     animIn: textAnimationSchema.optional(),
     animOut: textAnimationSchema.optional(),
+    /** a number that counts from `from` to `to` (replaces `text`) */
+    counter: obj({
+      from: z.number(),
+      to: z.number(),
+      decimals: z.number().int().min(0).max(8).optional(),
+      prefix: z.string().optional(),
+      suffix: z.string().optional(),
+      /** thousands separator, e.g. "," */
+      separator: z.string().optional(),
+      duration: z.number().positive().optional(),
+      delay: z.number().min(0).optional(),
+      ease: easeSchema.optional(),
+    }).optional(),
+    /** a colour band behind the text that sweeps in with `progress` (0..1, line after line) */
+    highlight: obj({
+      color: animColor(),
+      progress: animNum('0..1', 0, 1).optional(),
+      padding: z.tuple([z.number(), z.number()]).optional(),
+      radius: z.number().min(0).optional(),
+    }).optional(),
+    underline: decoration.optional(),
+    strike: decoration.optional(),
+  }).superRefine((v: any, ctx) => {
+    if (v.text === undefined && !v.counter)
+      ctx.addIssue({ code: 'custom', path: ['text'], message: 'required field is missing (expected a string, or an array of runs like ["plain ", {"text": "accent", "color": "#5eead4"}]; or give "counter")' });
   }),
   normalize(props) {
     // text shadow = a dropShadow filter on the whole (isolated) text layer
@@ -193,24 +245,24 @@ const text: ClipTypeDef = {
     return props;
   },
   measure(clip, env) {
-    const l = getLayout(clip, env.measure);
+    const l = getLayout(clip, env.measure, localOf(clip, env));
     return { w: Math.max(1, l.boxW), h: Math.max(1, l.boxH) };
   },
   ink(clip, env) {
-    return inkBounds(env.measure, getLayout(clip, env.measure));
+    return inkBounds(env.measure, getLayout(clip, env.measure, localOf(clip, env)));
   },
   blockStyle: textBlockStyle,
   overflow(clip, local, box, env) {
     const p = clip.props;
-    const l = getLayout(clip, env.measure);
+    const l = getLayout(clip, env.measure, local);
     const sw = p.stroke ? (evalAnim(p.stroke.width, local) as number) : 0;
-    const dist = Math.max(Math.abs(p.animIn?.distance ?? 0), Math.abs(p.animOut?.distance ?? 0));
-    return l.fontSize * 0.6 + sw + dist;
+    const dist = Math.max(Math.abs(p.animIn?.distance ?? 0), Math.abs(p.animOut?.distance ?? 0), Math.abs(p.animIn?.from?.dx ?? 0), Math.abs(p.animIn?.from?.dy ?? 0));
+    return l.fontSize * 0.6 + sw + dist + (p.highlight ? l.fontSize * 0.4 : 0);
   },
   draw(ctx, clip, local, box, env) {
     const p = clip.props;
-    const l = getLayout(clip, env.measure);
-    const phases = activePhases(clip, local, counts(l)).filter((ph) => ph.def.unit !== 'block');
+    const l = getLayout(clip, env.measure, local);
+    const phases = activePhases(clip, local, counts(l)).filter((ph) => ph.unit !== 'block');
     const [pt, , , pl] = l.padding;
 
     // background plate (fades with unit-level animations' overall progress)
@@ -230,14 +282,14 @@ const text: ClipTypeDef = {
     // per-glyph styles
     const styles = l.glyphs.map(() => neutral());
     for (const ph of phases) {
-      const unit = ph.def.unit;
+      const unit = ph.unit;
       const count = counts(l)(unit);
       for (const g of l.glyphs) {
         const index = unit === 'char' ? g.index : unit === 'word' ? g.word : g.line;
-        combine(styles[g.index], ph.def.apply({ progress: ph.progress, ease: ph.ease, index, count, params: ph.params, phase: ph.phase, fontSize: l.fontSize }));
+        combine(styles[g.index], ph.def.apply({ progress: ph.progress, ease: ph.ease, index, count, params: ph.params, phase: ph.phase, fontSize: l.fontSize, time: local }));
       }
     }
-    const unitOf = phases.find((ph) => ph.def.unit !== 'char')?.def.unit ?? 'char';
+    const unitOf = phases.find((ph) => ph.unit !== 'char')?.unit ?? 'char';
     const center = (gi: number): [number, number] => {
       const g = l.glyphs[gi];
       if (unitOf === 'word') return l.wordCenter.get(`${g.line}:${g.word}`) ?? [g.x + g.w / 2, g.baseline];
@@ -255,6 +307,32 @@ const text: ClipTypeDef = {
     ctx.letterSpacing = '0px';
     ctx.fontKerning = 'normal';
     const fill = makePaint(ctx, p.color ?? '#ffffff', local, { w: l.width, h: l.height });
+    if (p.highlight) {
+      const h = p.highlight;
+      const [pv, ph] = h.padding ?? [l.fontSize * 0.08, l.fontSize * 0.18];
+      ctx.save();
+      ctx.fillStyle = evalAnim(h.color, local) as string;
+      sweep(l, h.progress === undefined ? 1 : (evalAnim(h.progress, local) as number), (li, x0, w) => {
+        roundRectPath(ctx, { x: pl + x0 - ph, y: pt + li.top + ((li.height ?? l.lineHeightPx) - l.fontSize * 1.1) / 2 - pv, w: w + 2 * ph, h: l.fontSize * 1.1 + 2 * pv }, h.radius ?? l.fontSize * 0.12);
+        ctx.fill();
+      });
+      ctx.restore();
+    }
+    const decorate = (d: any, dy: number) => {
+      const plain = typeof p.color === 'string' || (p.color && 'kf' in p.color) ? (evalAnim(p.color, local) as string) : '#ffffff';
+      ctx.save();
+      ctx.strokeStyle = d.color === undefined ? plain : (evalAnim(d.color, local) as string);
+      ctx.lineWidth = d.width ?? Math.max(1, l.fontSize * 0.07);
+      ctx.lineCap = 'butt';
+      sweep(l, d.progress === undefined ? 1 : (evalAnim(d.progress, local) as number), (li, x0, w) => {
+        ctx.beginPath();
+        ctx.moveTo(pl + x0, pt + li.baseline + dy);
+        ctx.lineTo(pl + x0 + w, pt + li.baseline + dy);
+        ctx.stroke();
+      });
+      ctx.restore();
+    };
+    if (p.underline) decorate(p.underline, p.underline.offset ?? l.fontSize * 0.14);
     const strokeW = p.stroke ? (evalAnim(p.stroke.width, local) as number) : 0;
     const baseAlpha = ctx.globalAlpha;
     const passes: Array<'stroke' | 'fill'> = strokeW > 0 ? ['stroke', 'fill'] : ['fill'];
@@ -286,12 +364,26 @@ const text: ClipTypeDef = {
           ctx.translate(-cx, -cy);
         }
         if (st.blur > 0) ctx.filter = `blur(${st.blur * env.scale}px)`;
-        if (pass === 'stroke') ctx.strokeText(g.ch, g.x, g.baseline);
-        else ctx.fillText(g.ch, g.x, g.baseline);
+        const ch = st.char ?? g.ch;
+        if (pass === 'stroke') ctx.strokeText(ch, g.x, g.baseline);
+        else ctx.fillText(ch, g.x, g.baseline);
         ctx.restore();
       }
     }
+    if (p.strike) decorate(p.strike, p.strike.offset ?? -l.fontSize * 0.28);
   },
 };
+
+/** Call `fn` for the covered part of each line: `progress` 0..1 covers the lines one after another. */
+function sweep(l: TextLayout, progress: number, fn: (li: TextLayout['lines'][number], x: number, w: number) => void): void {
+  const total = l.lines.reduce((s, li) => s + li.width, 0);
+  let left = clamp01(progress) * total;
+  for (const li of l.lines) {
+    if (left <= 0) break;
+    const w = Math.min(li.width, left);
+    if (w > 0.5) fn(li, li.x, w);
+    left -= li.width;
+  }
+}
 
 export default text;

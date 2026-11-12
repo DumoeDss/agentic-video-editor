@@ -1,0 +1,36 @@
+{
+  // E5: counter, scramble/decode, highlight sweep, growing underline / strike-through,
+  // and custom per-unit animations (own start values, order, stagger).
+  "schemaVersion": 1,
+  "name": "advanced text",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#0b1020" },
+  "fonts": [{ "family": "Mono", "src": "assets/fonts/CascadiaCode.ttf", "weight": "200 900" }],
+  "tracks": [
+    {
+      "id": "text", "type": "visual",
+      "clips": [
+        { "id": "count", "type": "text", "start": 0, "duration": 3, "fontFamily": "Mono", "fontSize": 96, "fontWeight": 800, "color": "#5eead4",
+          "align": "left", "anchor": [0, 0.5], "position": [80, 110],
+          "counter": { "from": 0, "to": 1280000, "separator": ",", "prefix": "¥", "duration": 1.6, "ease": "easeOutExpo" } },
+        { "id": "pct", "type": "text", "start": 0, "duration": 3, "fontFamily": "Mono", "fontSize": 64, "fontWeight": 700, "color": "#fbbf24",
+          "align": "right", "anchor": [1, 0.5], "position": [1200, 110],
+          "counter": { "from": 0, "to": 99.9, "decimals": 1, "suffix": "%", "duration": 2 } },
+        { "id": "decode", "type": "text", "text": "DECODING SIGNAL", "start": 0, "duration": 3, "fontFamily": "Mono", "fontSize": 60, "fontWeight": 700,
+          "color": "#a7f3d0", "position": [640, 240], "animIn": { "type": "scramble", "duration": 1.6, "rate": 30 } },
+        { "id": "hl", "type": "text", "text": "highlight sweeps in behind", "start": 0, "duration": 3, "fontSize": 52, "fontWeight": 800,
+          "color": "#0b1020", "position": [640, 360],
+          "highlight": { "color": "#fde047", "progress": [{ "t": 0.3, "v": 0 }, { "t": 1.1, "v": 1, "ease": "easeInOutCubic" }], "radius": 6 } },
+        { "id": "ul", "type": "text", "text": "an underline that grows", "start": 0, "duration": 3, "fontSize": 44, "fontWeight": 700, "position": [380, 470],
+          "underline": { "color": "#f472b6", "width": 5, "progress": [{ "t": 0.5, "v": 0 }, { "t": 1.2, "v": 1, "ease": "easeOutCubic" }] } },
+        { "id": "st", "type": "text", "text": "old price ¥999", "start": 0, "duration": 3, "fontSize": 44, "fontWeight": 700, "color": "#94a3b8", "position": [960, 470],
+          "strike": { "color": "#ef4444", "width": 4, "progress": [{ "t": 0.8, "v": 0 }, { "t": 1.3, "v": 1 }] } },
+        { "id": "custom-chars", "type": "text", "text": "FROM THE CENTER OUT", "start": 0, "duration": 3, "fontSize": 54, "fontWeight": 900, "color": "#c4b5fd",
+          "position": [640, 580],
+          "animIn": { "type": "custom", "duration": 1.2, "order": "center", "spread": 0.7, "from": { "opacity": 0, "dy": -40, "scale": 1.8, "rotate": -25 } } },
+        { "id": "custom-words", "type": "text", "text": "words drift in, blurred", "start": 0.5, "duration": 2.5, "fontSize": 40, "fontWeight": 600, "color": "#e2e8f0",
+          "position": [640, 660],
+          "animIn": { "type": "custom", "unit": "word", "duration": 1, "from": { "opacity": 0, "dx": 60, "blur": 12 } } }
+      ]
+    }
+  ]
+}

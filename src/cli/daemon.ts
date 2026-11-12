@@ -13,7 +13,7 @@ import { CACHE_DIR } from '../server/paths.ts';
 import { sourceFingerprint } from '../server/fingerprint.ts';
 import { loadProject } from '../server/project-loader.ts';
 import { startServer, type AveServer } from '../server/server.ts';
-import { launchBrowser, openRenderPage } from '../server/browser.ts';
+import { launchBrowser, needsGpu, openRenderPage } from '../server/browser.ts';
 import { prefetchVideoFrames } from './session.ts';
 import { runFrameJob, type FrameJob } from './frame-job.ts';
 import { maintainCache } from '../server/cache.ts';
@@ -44,15 +44,25 @@ interface ProjectSession {
 export async function daemonMain(): Promise<number> {
   const log = (m: string) => fs.appendFileSync(logFile(), `${new Date().toISOString()} [${process.pid}] ${m}\n`);
   const fingerprint = sourceFingerprint();
-  let browser: Browser | null = null;
+  // one browser without GPU (the default, pixel-stable) and, when a project has module clips, one with WebGL on the GPU
+  const browsers = new Map<boolean, Promise<Browser>>();
   const sessions = new Map<string, ProjectSession>();
   let lastActivity = Date.now();
   let stopping = false;
 
-  const getBrowser = async () => (browser ??= await launchBrowser());
+  const getBrowser = (gpu = false) => {
+    let b = browsers.get(gpu);
+    if (!b) {
+      b = launchBrowser({ gpu });
+      browsers.set(gpu, b);
+      b.catch(() => browsers.delete(gpu));
+    }
+    return b;
+  };
 
   async function sessionFor(file: string, load: Awaited<ReturnType<typeof loadProject>>): Promise<ProjectSession> {
-    const key = file.toLowerCase();
+    const gpu = needsGpu(load.project);
+    const key = `${file.toLowerCase()}|${gpu}`;
     let s = sessions.get(key);
     if (s && !s.page.isClosed()) {
       s.server.setLoad(load);
@@ -69,7 +79,7 @@ export async function daemonMain(): Promise<number> {
     }
     const server = await startServer({ projectFile: file, initial: load });
     const pageErrors: string[] = [];
-    const page = await openRenderPage(await getBrowser(), server.url, (m) => pageErrors.push(m));
+    const page = await openRenderPage(await getBrowser(gpu), server.url, (m) => pageErrors.push(m));
     s = { server, page, pageErrors, lastUsed: Date.now() };
     sessions.set(key, s);
     return s;
@@ -106,7 +116,7 @@ export async function daemonMain(): Promise<number> {
       /* ignore */
     }
     for (const s of sessions.values()) await s.server.close().catch(() => {});
-    await browser?.close().catch(() => {});
+    for (const b of browsers.values()) await b.then((x) => x.close()).catch(() => {});
     process.exit(0);
   }
 

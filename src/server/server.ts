@@ -9,6 +9,7 @@ import { ensureFrames, framePath, frameExt, getPtsIndex } from './vframes.ts';
 import { mixToWavFile } from './audio.ts';
 import { maintainCache } from './cache.ts';
 import { probe } from './probe.ts';
+import { bundleModule, mapStack, type ModuleBundle } from './modules.ts';
 import { PREVIEW_HTML, RENDER_HTML } from './pages.ts';
 import type { AssetInfo, RProject } from '../core/types.ts';
 
@@ -141,6 +142,7 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
   let reloading: Promise<void> | null = null;
 
   const assetById = (id: string): AssetInfo | undefined => state.good?.assets[id];
+  const modBundles = new Map<string, ModuleBundle>();
 
   async function reload(reason = ''): Promise<void> {
     if (reloading) return reloading;
@@ -182,7 +184,10 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
   };
   const watchedFiles = () => {
     const files = new Set<string>([projectKey]);
-    for (const a of Object.values(state.good?.assets ?? {})) files.add(a.path.toLowerCase());
+    for (const a of Object.values(state.good?.assets ?? {})) {
+      files.add(a.path.toLowerCase());
+      for (const d of a.deps ?? []) files.add(d.toLowerCase()); // a module's own source files
+    }
     return files;
   };
   function snapshot() {
@@ -211,8 +216,13 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
       // a writer may pause (e.g. a render waiting for its browser): wait until the file is readable
       // media again, for up to a minute, before showing an error
       const unreadable: string[] = [];
+      const mediaFiles = new Set(
+        Object.values(state.good?.assets ?? {})
+          .filter((x) => x.kind === 'video' || x.kind === 'audio' || x.kind === 'image')
+          .map((x) => x.path.toLowerCase()),
+      );
       for (const f of media) {
-        if (!fs.existsSync(f)) continue;
+        if (!fs.existsSync(f) || !mediaFiles.has(f)) continue;
         try {
           await probe(f);
         } catch {
@@ -244,7 +254,7 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
           if (!watchedFiles().has(full)) return; // another file in the same folder
           if (sig(full) === known.get(full)) return; // touched/read, not changed
           const rel = path.relative(path.dirname(projectFile), full).replace(/\\/g, '/');
-          reasons.add(full === projectKey ? 'project file saved' : `media file changed: ${rel}`);
+          reasons.add(full === projectKey ? 'project file saved' : /\.(m?[jt]sx?|glsl|vert|frag)$/.test(full) ? `module source changed: ${rel}` : `media file changed: ${rel}`);
           schedule(full === projectKey ? 120 : 400);
         });
         watchers.set(d, w);
@@ -283,6 +293,29 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
           sse.delete(res);
         });
         return;
+      }
+      // ---- module clips: bundle, source map, files next to the module, stack mapping
+      let mm = /^\/mod\/([0-9a-f]+)\/(module\.js|module\.js\.map|file)$/.exec(p);
+      if (req.method === 'GET' && mm) {
+        const a = assetById(mm[1]);
+        if (!a || a.kind !== 'module') return send(res, 404, `unknown module ${mm[1]}`);
+        if (mm[2] === 'file') {
+          // a file the module loads (texture, font, model…), relative to the module; must stay in the project folder or the module's folder
+          const rel = url.searchParams.get('p') ?? '';
+          const f = path.resolve(path.dirname(a.path), rel);
+          const inside = (root: string) => !path.relative(root, f).startsWith('..') && !path.isAbsolute(path.relative(root, f));
+          if (!inside(path.dirname(projectFile)) && !inside(path.dirname(a.path))) return send(res, 403, `outside the project folder: ${rel}`);
+          if (!fs.existsSync(f) || !fs.statSync(f).isFile()) return send(res, 404, `module file not found: ${f}`);
+          return sendFile(req, res, f, MIME[path.extname(f).toLowerCase()] ?? 'application/octet-stream', false);
+        }
+        const b = await bundleModule(a.path);
+        modBundles.set(b.id, b);
+        if (mm[2] === 'module.js') return send(res, 200, b.code, 'text/javascript; charset=utf-8');
+        return send(res, 200, b.map, 'application/json');
+      }
+      if (req.method === 'POST' && p === '/api/mapstack') {
+        const { stack } = JSON.parse((await readBody(req)).toString('utf8'));
+        return send(res, 200, mapStack(String(stack ?? ''), (id) => modBundles.get(id)));
       }
       let m = /^\/media\/([0-9a-f]+)$/.exec(p);
       if (req.method === 'GET' && m) {

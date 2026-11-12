@@ -41,11 +41,56 @@ interface Contribution {
   trackVolume: AnimV<number>;
   fadeIn: number;
   fadeOut: number;
+  /** placement on the mixed timeline (seconds / frames of the top project) */
+  start: number;
+  duration: number;
+  startFrame: number;
+  endFrame: number;
+  /** clip-local time at the first sample (> 0 when a nested clip is trimmed by its composition) */
+  localOffset: number;
+  /** the clip's own length (for its fades) */
+  clipDuration: number;
+  /** time base of trackVolume keyframes: (track time) = trackTime0 + clip-local time */
+  trackTime0: number;
+  /** volume curves of enclosing composition clips, each with its local time at the first sample */
+  outer: Array<{ volume: AnimV<number>; offset: number }>;
+  /** cut by a composition: de-click the new edges */
+  trimmed: boolean;
+}
+
+function placed(c: RClip): Pick<Contribution, 'start' | 'duration' | 'startFrame' | 'endFrame' | 'localOffset' | 'clipDuration' | 'trackTime0' | 'outer' | 'trimmed'> {
+  return { start: c.start, duration: c.duration, startFrame: c.startFrame, endFrame: c.endFrame, localOffset: 0, clipDuration: c.duration, trackTime0: c.start, outer: [], trimmed: false };
 }
 
 function contributions(p: RProject): Contribution[] {
   const out: Contribution[] = [];
   for (const { clip: c, track: t } of allClips(p)) {
+    if (c.type === 'comp') {
+      // a nested composition's audio, placed at the comp clip and cut to its window (speed 1 only)
+      const np = p.comps?.[c.asset!];
+      if (!np || c.props.muted || (t.type === 'visual' && t.hidden) || Math.abs((c.props.speed ?? 1) - 1) > 1e-9) continue;
+      const off = c.start - (c.props.in ?? 0);
+      for (const nc of contributions(np)) {
+        const s0 = nc.start + off;
+        const a = Math.max(s0, c.start);
+        const b = Math.min(s0 + nc.duration, c.end);
+        if (b <= a) continue;
+        const d0 = a - s0;
+        out.push({
+          ...nc,
+          trackId: `${t.id}/${nc.trackId}`,
+          start: a,
+          duration: b - a,
+          startFrame: Math.round(a * p.fps),
+          endFrame: Math.round(b * p.fps),
+          seek: nc.seek + d0 * nc.speed,
+          localOffset: nc.localOffset + d0,
+          outer: [...nc.outer.map((o) => ({ ...o, offset: o.offset + d0 })), { volume: c.props.volume ?? 1, offset: a - c.start }],
+          trimmed: true, // nested: apply the composition volume and de-click the cut edges
+        });
+      }
+      continue;
+    }
     if (!c.asset) continue;
     const a = p.assets[c.asset];
     if (!a?.hasAudio) continue;
@@ -62,6 +107,7 @@ function contributions(p: RProject): Contribution[] {
         trackVolume: t.type === 'audio' ? t.volume : 1,
         fadeIn: c.props.fadeIn ?? 0,
         fadeOut: c.props.fadeOut ?? 0,
+        ...placed(c),
       });
     } else if (c.type === 'video') {
       if (t.hidden || c.props.muted) continue;
@@ -77,6 +123,7 @@ function contributions(p: RProject): Contribution[] {
         trackVolume: 1,
         fadeIn: c.props.fadeIn ?? 0,
         fadeOut: c.props.fadeOut ?? 0,
+        ...placed(c),
       });
     }
   }
@@ -140,25 +187,31 @@ async function mixRaw(p: RProject, fromFrame: number, toFrame: number, detail = 
   const t0 = fromFrame / fps;
   const total = Math.max(0, Math.round(((toFrame - fromFrame) / fps) * SAMPLE_RATE));
   const out = new Float32Array(total * 2);
-  const list = contributions(p).filter((c) => c.clip.startFrame < toFrame && c.clip.endFrame > fromFrame);
-  const pcms = await Promise.all(list.map((c) => decode(c, c.clip.duration)));
+  const list = contributions(p).filter((c) => c.startFrame < toFrame && c.endFrame > fromFrame);
+  const pcms = await Promise.all(list.map((c) => decode(c, c.duration)));
   const tracks = detail ? new Map<string, Float32Array>() : undefined;
   const clips: RawMix['clips'] = detail ? [] : undefined;
   const BLOCK = 64;
   const declick = 0.003;
   list.forEach((c, ci) => {
     const pcm = pcms[ci];
-    const clipStart = Math.round((c.clip.start - t0) * SAMPLE_RATE);
-    const len = Math.round(c.clip.duration * SAMPLE_RATE);
+    const clipStart = Math.round((c.start - t0) * SAMPLE_RATE);
+    const len = Math.round(c.duration * SAMPLE_RATE);
     const avail = pcm.length / 2;
     const gainAt = (i: number) => {
-      const local = i / SAMPLE_RATE;
-      let g = (evalAnim(c.volume, local) as number) * (evalAnim(c.trackVolume, c.clip.start + local) as number);
+      const local = i / SAMPLE_RATE + c.localOffset;
+      let g = (evalAnim(c.volume, local) as number) * (evalAnim(c.trackVolume, c.trackTime0 + local) as number);
       const fi = Math.max(c.fadeIn, declick);
       const fo = Math.max(c.fadeOut, declick);
       if (local < fi) g *= Math.max(0, local / fi);
-      const rem = c.clip.duration - local;
+      const rem = c.clipDuration - local;
       if (rem < fo) g *= Math.max(0, rem / fo);
+      if (c.trimmed) {
+        for (const o of c.outer) g *= evalAnim(o.volume, o.offset + i / SAMPLE_RATE) as number;
+        const e = i / SAMPLE_RATE;
+        if (e < declick) g *= e / declick;
+        if (c.duration - e < declick) g *= Math.max(0, (c.duration - e) / declick);
+      }
       return g;
     };
     const iStart = Math.max(0, -clipStart);
@@ -299,7 +352,7 @@ export function wavFromFloat(samples: Float32Array, channels = 2, rate = SAMPLE_
 
 /** Audio-relevant fingerprint of a project (for caching mixes and analyses). */
 export function audioKey(p: RProject, fromFrame = 0, toFrame = p.frameCount, what = 'mix'): string {
-  const parts = contributions(p).map((c) => [c.asset.id, c.asset.version, c.seek, c.speed, c.volume, c.trackVolume, c.fadeIn, c.fadeOut, c.clip.startFrame, c.clip.endFrame, c.trackId]);
+  const parts = contributions(p).map((c) => [c.asset.id, c.asset.version, c.seek, c.speed, c.volume, c.trackVolume, c.fadeIn, c.fadeOut, c.startFrame, c.endFrame, c.trackId, c.localOffset, c.outer]);
   return sha1(JSON.stringify(['m4', what, p.fps, p.frameCount, fromFrame, toFrame, what === 'raw' ? null : p.master, parts]));
 }
 
@@ -307,7 +360,7 @@ export function audioKey(p: RProject, fromFrame = 0, toFrame = p.frameCount, wha
 export async function mixToWavFile(p: RProject, fromFrame = 0, toFrame = p.frameCount): Promise<{ file: string | null; mix?: MixResult }> {
   const key = audioKey(p, fromFrame, toFrame);
   const file = path.join(cacheSubdir('audio'), key + '.wav');
-  const list = contributions(p).filter((c) => c.clip.startFrame < toFrame && c.clip.endFrame > fromFrame);
+  const list = contributions(p).filter((c) => c.startFrame < toFrame && c.endFrame > fromFrame);
   if (list.length === 0) return { file: null };
   if (fs.existsSync(file)) return { file };
   const mix = await mixAudio(p, fromFrame, toFrame);
@@ -402,7 +455,7 @@ export async function analyzeAudio(p: RProject, fromFrame = 0, toFrame = p.frame
       truePeakAt: tp.peak > 0 ? num(t0 + tp.at / SAMPLE_RATE, 3) : null,
     },
     tracks: trackStats.map((t) => ({ id: t.id, integrated: num(integratedFromPrefix(t.pre)), samplePeakDb: num(t.peak, 2) })),
-    clips: raw.clips!.map(({ c, integrated, peakDb }) => ({ id: c.clip.id, track: c.trackId, start: c.clip.start, end: c.clip.end, integrated: num(integrated), samplePeakDb: num(peakDb, 2) })),
+    clips: raw.clips!.map(({ c, integrated, peakDb }) => ({ id: c.clip.id, track: c.trackId, start: c.start, end: c.start + c.duration, integrated: num(integrated), samplePeakDb: num(peakDb, 2) })),
     levels: { step, start: t0, mix: series(outPre), tracks: Object.fromEntries(trackStats.map((t) => [t.id, series(t.pre)])) },
     warnings: [],
   };

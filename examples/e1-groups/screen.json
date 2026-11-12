@@ -1,0 +1,24 @@
+{
+  // Nested composition used by main.json: an 800×450 "app screen" with its own timeline and a transition.
+  "schemaVersion": 1,
+  "canvas": { "width": 800, "height": 450, "fps": 30, "background": "#0f172a" },
+  "tracks": [
+    {
+      "id": "screens", "type": "visual", "sequence": true,
+      "clips": [
+        { "id": "a", "type": "group", "duration": 2,
+          "clips": [
+            { "type": "gradient", "gradient": { "type": "linear", "angle": 135, "stops": [{ "offset": 0, "color": "#1d4ed8" }, { "offset": 1, "color": "#0f172a" }] } },
+            { "type": "text", "text": "Screen A", "fontSize": 84, "fontWeight": 800, "animIn": { "type": "chars", "duration": 0.6 } },
+            { "type": "text", "text": "inside a nested composition", "fontSize": 28, "color": "#bfdbfe", "position": [400, 300] }
+          ] },
+        { "id": "b", "type": "group", "duration": 2, "transitionIn": { "type": "slide", "duration": 0.6, "direction": "left", "mode": "push" },
+          "clips": [
+            { "type": "gradient", "gradient": { "type": "linear", "angle": 135, "stops": [{ "offset": 0, "color": "#9333ea" }, { "offset": 1, "color": "#1e1b4b" }] } },
+            { "type": "text", "text": "Screen B", "fontSize": 84, "fontWeight": 800 },
+            { "type": "video", "src": "../assets/clip-480p24.mp4", "size": [240, 135], "position": [640, 370], "radius": 10, "muted": true }
+          ] }
+      ]
+    }
+  ]
+}

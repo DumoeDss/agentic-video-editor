@@ -136,9 +136,17 @@ export function validateProject(raw: unknown): Validated {
     if (isGroup && Array.isArray((c as any).clips)) {
       children = validateClips((c as any).clips, [...path, 'clips'], 'group', noTiming || !r);
     }
+    // an inline mask clip is a clip too
+    let maskClip: any = undefined;
+    const rawMask = isPlainObject(c) && isPlainObject((c as any).mask) ? (c as any).mask : null;
+    if (rawMask && rawMask.type === 'clip' && rawMask.clip !== undefined) {
+      maskClip = validateClip(rawMask.clip, [...path, 'mask', 'clip'], 'group', noTiming || !r);
+      if (!maskClip) incomplete = true;
+    }
     if (!r) return null;
     const data = r.data;
     if (isGroup) data.clips = children ?? [];
+    if (data.mask?.type === 'clip') data.mask = { ...data.mask, clip: maskClip };
     clipMeta.set(pathToString(path), { degraded, noTiming });
     return data;
   }
@@ -183,6 +191,13 @@ export function* walkInputClips(input: any): Generator<{ clip: any; path: Array<
       const path = [...at, i];
       yield { clip: c, path };
       if (c.type === 'group' && Array.isArray(c.clips)) yield* walk(c.clips, [...path, 'clips']);
+      if (c.mask?.type === 'clip' && c.mask.clip) yield* walkOne(c.mask.clip, [...path, 'mask', 'clip']);
+    }
+  }
+  function* walkOne(c: any, path: Array<string | number>): Generator<{ clip: any; path: Array<string | number> }> {
+    yield { clip: c, path };
+    if (c.type === 'group' && Array.isArray(c.clips)) {
+      for (let i = 0; i < c.clips.length; i++) if (c.clips[i]) yield* walkOne(c.clips[i], [...path, 'clips', i]);
     }
   }
   for (let ti = 0; ti < (input?.tracks ?? []).length; ti++) {
@@ -193,6 +208,6 @@ export function* walkInputClips(input: any): Generator<{ clip: any; path: Array<
 }
 
 /** Media kind a clip's `src` must be. */
-export function mediaKindOf(type: string): 'video' | 'image' | 'audio' {
+export function mediaKindOf(type: string): 'video' | 'image' | 'audio' | 'module' | 'comp' {
   return reg().clipTypes.get(type)?.media ?? 'image';
 }

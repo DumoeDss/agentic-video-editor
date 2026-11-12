@@ -3,7 +3,7 @@
 // the issues of the others; these are the per-node schemas it uses.
 import { z } from 'zod';
 import { reg } from './hub.ts';
-import { anim, colorSchema, obj, registryUnion } from './schema-parts.ts';
+import { anim, colorSchema, motionBlurSchema, obj, registryUnion } from './schema-parts.ts';
 import { preview } from './strings.ts';
 
 export const SCHEMA_VERSION = 1;
@@ -85,6 +85,13 @@ export function schemas() {
     constants: z.unknown().optional(),
     styles: z.unknown().optional(),
     audio: master.optional(),
+    motionBlur: motionBlurSchema.optional(),
+    /** beat grid for times like "8b" / "2bar+1b" */
+    bpm: z.number().positive().max(999).optional(),
+    beatOffset: z.number().optional(),
+    beatsPerBar: z.number().int().min(1).max(32).optional(),
+    /** named points in time: seconds or a time expression ("16b", "@intro+2b") */
+    markers: z.record(z.string().regex(/^[A-Za-z_][\w-]*$/), z.union([z.number().min(0), z.string().min(1)])).optional(),
     fonts: z.array(z.unknown()).optional(),
     tracks: z.array(z.unknown()).min(1),
   });

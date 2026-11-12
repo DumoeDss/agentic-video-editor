@@ -90,9 +90,10 @@ const api = {
     const LOOKAHEAD = 3;
     const prof = { prepare: 0, draw: 0, read: 0, wait: 0 };
     (api as any).lastProfile = prof;
+    media!.renderScale = opts.scale;
     for (let i = 0; i < opts.frames.length; i++) {
       const f = opts.frames[i];
-      for (let j = 1; j <= LOOKAHEAD && i + j < opts.frames.length; j++) media!.prepare(opts.frames[i + j]).catch(() => {});
+      for (let j = 1; j <= LOOKAHEAD && i + j < opts.frames.length; j++) media!.prepare(opts.frames[i + j], { modules: false }).catch(() => {});
       let tp = performance.now();
       await media!.prepare(f);
       prof.prepare += performance.now() - tp;
@@ -159,10 +160,11 @@ const api = {
     sctx.fillText(opts.title, pad, headerH / 2 + 2);
     const thumb = newCanvas(tw, th);
     const tctx = ctx2d(thumb);
+    media!.renderScale = scale;
     for (let i = 0; i < opts.frames.length; i++) {
       const f = opts.frames[i];
       const nf = opts.frames[i + 1];
-      if (nf !== undefined) media!.prepare(nf).catch(() => {});
+      if (nf !== undefined) media!.prepare(nf, { modules: false }).catch(() => {});
       await media!.prepare(f);
       renderFrame(r, tctx, f);
       if (opts.boxes) overlayBoxes(tctx, f, scale);

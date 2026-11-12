@@ -61,7 +61,8 @@ function contains(outer: Rect, inner: Rect, tol = 1): boolean {
 
 /** Items that fill (almost) the whole canvas: backgrounds, full-frame video. Not checked. */
 export function isBackground(it: LayoutItem, W: number, H: number): boolean {
-  return it.bounds.w >= 0.9 * W && it.bounds.h >= 0.9 * H;
+  const a = area(it); // a path's box is the canvas, its ink is the drawing
+  return a.w >= 0.9 * W && a.h >= 0.9 * H;
 }
 
 export function checkLayout(items: LayoutItem[], W: number, H: number): LayoutWarning[] {

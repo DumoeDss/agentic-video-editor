@@ -7,9 +7,10 @@ import { validateProject } from '../core/validate.ts';
 import type { Issue } from '../core/errors.ts';
 import { collectMediaRefs, resolveProject, type MediaLookup } from '../core/resolve.ts';
 import { suggest } from '../core/strings.ts';
-import { assetFromProbe, probe } from './probe.ts';
+import { assetFromProbe, probe, sha1 } from './probe.ts';
 import { getPtsIndex } from './vframes.ts';
-import type { RProject } from '../core/types.ts';
+import { bundleModule } from './modules.ts';
+import type { RClip, RProject } from '../core/types.ts';
 
 export interface LoadResult {
   ok: boolean;
@@ -34,7 +35,11 @@ function missingFileMessage(abs: string, src: string): string {
   return msg;
 }
 
-export async function loadProject(file: string): Promise<LoadResult> {
+/**
+ * Load, validate, probe and resolve a project. `stack` = the chain of project files that include
+ * this one as a nested composition (cycle detection).
+ */
+export async function loadProject(file: string, stack: string[] = []): Promise<LoadResult> {
   const abs = path.resolve(file);
   if (!fs.existsSync(abs)) {
     return { ok: false, file: abs, issues: [{ severity: 'error', path: '', message: `project file not found: ${abs}` }] };
@@ -60,11 +65,55 @@ export async function loadProject(file: string): Promise<LoadResult> {
   const dir = path.dirname(abs);
   const media = new Map<string, MediaLookup>();
   const refs = collectMediaRefs(input);
+  const kindOf = new Map(refs.map((r) => [r.src, r.kind]));
+  const nestedProjects = new Map<string, RProject>();
   await Promise.all(
     [...new Set(refs.map((r) => r.src))].map(async (src) => {
       const p = path.resolve(dir, src);
       if (!fs.existsSync(p)) {
         media.set(src, { abs: p, error: missingFileMessage(p, src) });
+        return;
+      }
+      if (kindOf.get(src) === 'comp') {
+        const chain = [...stack, abs];
+        if (chain.some((x) => x.toLowerCase() === p.toLowerCase())) {
+          media.set(src, { abs: p, error: `composition cycle: ${[...chain, p].map((x) => path.basename(x)).join(' → ')}` });
+          return;
+        }
+        const nested = await loadProject(p, chain);
+        if (!nested.ok || !nested.project) {
+          const errs = nested.issues.filter((i) => i.severity === 'error');
+          media.set(src, {
+            abs: p,
+            error: `nested project "${src}" is invalid (${errs.length} error(s)): ${errs
+              .slice(0, 3)
+              .map((i) => `${i.path || '(root)'}: ${i.message}`)
+              .join(' | ')}`,
+          });
+          return;
+        }
+        const np = nested.project;
+        const id = sha1('comp|' + p.toLowerCase()).slice(0, 12);
+        scopeClips(np, id);
+        nestedProjects.set(id, np);
+        const deps = [p, ...Object.values(np.assets).flatMap((a) => [a.path, ...(a.deps ?? [])])];
+        const version = sha1(deps.map((d) => `${d}|${fileSig(d)}`).join('|')).slice(0, 12);
+        media.set(src, {
+          abs: p,
+          asset: { id, path: p, url: '', kind: 'comp', version, width: np.width, height: np.height, duration: np.duration, fps: np.fps, hasVideo: true, deps },
+        });
+        return;
+      }
+      if (kindOf.get(src) === 'module') {
+        try {
+          const b = await bundleModule(p);
+          media.set(src, {
+            abs: p,
+            asset: { id: b.id, path: p, url: `/mod/${b.id}/module.js?v=${b.version}`, kind: 'module', version: b.version, exports: b.exports, deps: b.deps },
+          });
+        } catch (e) {
+          media.set(src, { abs: p, error: `module "${src}" cannot be built: ${(e as Error).message}` });
+        }
         return;
       }
       try {
@@ -81,6 +130,43 @@ export async function loadProject(file: string): Promise<LoadResult> {
     }),
   );
   const res = resolveProject(input, v.rep, abs, media, v);
+  if (res.project && nestedProjects.size) {
+    attachComps(res.project, nestedProjects);
+    for (const t of res.project.tracks)
+      for (const c of t.clips)
+        if (c.type === 'comp' && !c.props.muted && Math.abs((c.props.speed ?? 1) - 1) > 1e-9 && Object.values(res.project.comps?.[c.asset!]?.assets ?? {}).some((a) => a.hasAudio))
+          v.rep.warn([...c.jsonPath, 'speed'], `the audio of a nested composition is only mixed at speed 1; at speed ${c.props.speed} it is left out`);
+  }
   const issues = v.rep.issues;
   return { ok: !!res.project && !issues.some((i) => i.severity === 'error'), file: abs, project: res.project, issues };
+}
+
+function fileSig(f: string): string {
+  try {
+    const st = fs.statSync(f);
+    return `${st.size}:${st.mtimeMs}`;
+  } catch {
+    return 'missing';
+  }
+}
+
+/** Mark every clip of a nested project with its composition id (ids of different files may repeat). */
+function scopeClips(p: RProject, id: string): void {
+  const mark = (c: RClip) => {
+    if (c.scope === undefined) c.scope = id;
+    c.children?.forEach(mark);
+    if (c.maskClip) mark(c.maskClip);
+  };
+  for (const t of p.tracks) t.clips.forEach(mark);
+}
+
+/** Make nested compositions (and theirs) available to the renderer, with their media and fonts. */
+function attachComps(p: RProject, nested: Map<string, RProject>): void {
+  p.comps ??= {};
+  for (const [id, np] of nested) {
+    p.comps[id] = np;
+    for (const [k, v] of Object.entries(np.comps ?? {})) p.comps[k] = v;
+    Object.assign(p.assets, np.assets);
+    for (const f of np.fonts) if (!p.fonts.some((x) => x.asset === f.asset && x.family === f.family && x.weight === f.weight && x.style === f.style)) p.fonts.push(f);
+  }
 }

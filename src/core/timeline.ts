@@ -63,7 +63,12 @@ export function groupContentFrame(group: RClip, local: number, fps: number): num
 export function frameNeeds(project: RProject, frame: number): MediaNeed[] {
   const out: MediaNeed[] = [];
   const seen = new Set<string>();
-  const add = (clip: RClip, local: number) => {
+  const add = (clip: RClip, local: number, sub = false) => {
+    // motion blur draws the clip at several instants around `local`
+    const mbv = clip.props.motionBlur;
+    const mb = sub || mbv === false ? null : mbv === true ? { samples: 8, shutter: 0.5 } : mbv && typeof mbv === 'object' ? { samples: mbv.samples ?? 8, shutter: mbv.shutter ?? 0.5 } : (project.motionBlur ?? null);
+    if (mb) for (let k = 0; k < mb.samples; k++) add(clip, local + ((k + 0.5) / mb.samples - 0.5) * (mb.shutter / project.fps), true);
+    if (clip.maskClip) add(clip.maskClip, local + (clip.startFrame - clip.maskClip.startFrame) / project.fps, sub);
     if (clip.children) {
       const f = groupContentFrame(clip, local, project.fps);
       visit(itemsAt(clip.children, f, project.fps));
@@ -72,7 +77,7 @@ export function frameNeeds(project: RProject, frame: number): MediaNeed[] {
     const def = reg().clipTypes.get(clip.type);
     if (!def?.needs || def.track !== 'visual') return;
     for (const n of def.needs(clip, local, project)) {
-      const k = n.kind === 'image' ? `i:${n.asset}` : `v:${n.asset}:${n.time}`;
+      const k = n.kind === 'image' ? `i:${n.asset}` : n.kind === 'module' ? `m:${n.clip}:${n.time}` : `v:${n.asset}:${n.time}`;
       if (seen.has(k)) continue;
       seen.add(k);
       out.push(n);

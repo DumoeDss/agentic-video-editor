@@ -1,0 +1,52 @@
+{
+  // E4: motion-design effects (all parameters keyframable) and sub-frame motion blur.
+  // Top row: glow, grain, RGB split, pixelate. Bottom row: shake, directional blur, zoom blur.
+  // Two cards fly in fast at 1.0 s: the lower one with "motionBlur": true, the upper one without.
+  "schemaVersion": 1,
+  "name": "effects and motion blur",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#0b1020" },
+  "styles": {
+    "tile": { "start": 0, "duration": 3, "size": [260, 160], "radius": 14, "fit": "cover" },
+    "label": { "start": 0, "duration": 3, "fontSize": 20, "fontWeight": 600, "color": "#94a3b8" }
+  },
+  "tracks": [
+    {
+      "id": "fx", "type": "visual",
+      "clips": [
+        { "id": "glow", "type": "text", "text": "GLOW", "start": 0, "duration": 3, "fontSize": 72, "fontWeight": 900, "color": "#7dd3fc", "position": [170, 130],
+          "filters": [{ "type": "glow", "radius": [{ "t": 0, "v": 4 }, { "t": 1.5, "v": 26 }], "intensity": 1.6 }] },
+        { "type": "text", "style": "label", "text": "glow", "position": [170, 220] },
+        { "id": "grain", "type": "image", "style": "tile", "src": "assets/photo-gradient.png", "position": [470, 130],
+          "filters": [{ "type": "grain", "amount": 0.45, "size": 1.5 }] },
+        { "type": "text", "style": "label", "text": "grain (per frame)", "position": [470, 230] },
+        { "id": "split", "type": "text", "text": "RGB", "start": 0, "duration": 3, "fontSize": 96, "fontWeight": 900, "position": [790, 130],
+          "filters": [{ "type": "rgbSplit", "amount": [{ "t": 0, "v": 2 }, { "t": 1.5, "v": 10 }], "angle": 20 }] },
+        { "type": "text", "style": "label", "text": "rgbSplit", "position": [790, 230] },
+        { "id": "pixel", "type": "image", "style": "tile", "src": "assets/photo-mandelbrot.jpg", "position": [1100, 130],
+          "filters": [{ "type": "pixelate", "size": [{ "t": 0, "v": 24 }, { "t": 2, "v": 1, "ease": "easeInCubic" }] }] },
+        { "type": "text", "style": "label", "text": "pixelate → sharp", "position": [1100, 230] },
+
+        { "id": "shake", "type": "text", "text": "SHAKE", "start": 0, "duration": 3, "fontSize": 64, "fontWeight": 900, "color": "#fca5a5", "position": [170, 330],
+          "filters": [{ "type": "shake", "amount": 10, "rotation": 3, "frequency": 14, "seed": 4 }] },
+        { "type": "text", "style": "label", "text": "shake (deterministic)", "position": [170, 400] },
+        { "id": "dblur", "type": "image", "style": "tile", "src": "assets/logo-ring.png", "fit": "contain", "position": [470, 330],
+          "filters": [{ "type": "directionalBlur", "angle": 0, "distance": 40 }] },
+        { "type": "text", "style": "label", "text": "directionalBlur", "position": [470, 420] },
+        { "id": "zblur", "type": "image", "style": "tile", "src": "assets/photo-mandelbrot.jpg", "position": [790, 330],
+          "filters": [{ "type": "zoomBlur", "amount": 0.2 }] },
+        { "type": "text", "style": "label", "text": "zoomBlur", "position": [790, 420] },
+
+        { "id": "fly-plain", "type": "shape", "start": 0.5, "duration": 2.5, "size": [300, 90], "radius": 18, "fill": "#f59e0b",
+          "position": [{ "t": 0, "v": [-200, 520] }, { "t": 0.7, "v": [640, 520], "ease": "easeOutCubic" }] },
+        { "type": "text", "text": "no motion blur", "start": 0.5, "duration": 2.5, "fontSize": 26, "fontWeight": 700, "color": "#111827",
+          "position": [{ "t": 0, "v": [-200, 520] }, { "t": 0.7, "v": [640, 520], "ease": "easeOutCubic" }] },
+        { "id": "fly-blur", "type": "group", "start": 0.5, "duration": 2.5, "motionBlur": { "samples": 12, "shutter": 1 },
+          "position": [{ "t": 0, "v": [-200, 640] }, { "t": 0.7, "v": [640, 640], "ease": "easeOutCubic" }],
+          "clips": [
+            { "type": "shape", "size": [300, 90], "radius": 18, "fill": "#22d3ee", "position": [640, 360] },
+            { "type": "text", "text": "motionBlur: true", "fontSize": 26, "fontWeight": 700, "color": "#111827", "position": [640, 360] }
+          ] }
+      ]
+    }
+  ]
+}

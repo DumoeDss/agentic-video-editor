@@ -254,6 +254,22 @@ least recently used folders are evicted when it exceeds the limit (default 5 GB;
 Eviction runs after `render`, in the warm daemon (at most once a minute) and every 5 min in `preview`.
 Old page bundles are pruned automatically (newest 6 kept). Evicted frames are re-extracted when needed.
 
+## gpu
+
+```
+node ave.mjs gpu [--json]
+```
+Which WebGL implementation headless Chrome uses for [module clips](modules.md), measured by starting
+it with each setup. Example (RTX 3080, Windows):
+
+```
+projects with module clips   AVE_GPU=hardware  HARDWARE  ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)
+all other projects           AVE_GPU=off       software  ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) …), SwiftShader driver)
+```
+Projects without module clips always render with the GPU disabled (pixels never depend on the
+machine's GPU). `AVE_GPU=software` renders module clips with SwiftShader too: slower, but the same
+pixels on every machine.
+
 ## init
 
 ```
@@ -273,3 +289,4 @@ Writes a small valid starter project (gradient background + animated title).
 | `AVE_DEBUG` | – | print stack traces for runtime errors and daemon diagnostics |
 | `AVE_NO_DAEMON` | – | `frame` renders in-process (same as `--no-daemon`) |
 | `AVE_CACHE_LIMIT` | `5GB` | size limit of extracted video frames (LRU eviction), overrides `ave cache limit` |
+| `AVE_GPU` | `hardware` | WebGL for module clips: `hardware` (the GPU via ANGLE/D3D11), `software` (SwiftShader, identical everywhere), `off`; see `ave gpu` |

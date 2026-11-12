@@ -11,6 +11,7 @@ export function fakeAsset(src: string): AssetInfo {
   if (src.endsWith('.png')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'image', version: '1', width: 800, height: 400 };
   if (src.endsWith('.wav')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'audio', version: '1', duration: 4, hasAudio: true };
   if (src.endsWith('.ttf')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'font', version: '1' };
+  if (/\.m?js$/.test(src)) return { id, path: '/abs/' + src, url: `/mod/${id}/module.js?v=1`, kind: 'module', version: '1', exports: src.includes('noexport') ? ['init'] : ['init', 'render'] };
   return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'video', version: '1', width: 1280, height: 720, duration: 10, fps: 30, hasVideo: true, hasAudio: true, videoStart: 0, formatStart: 0 };
 }
 

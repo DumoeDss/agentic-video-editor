@@ -12,6 +12,8 @@ export interface MediaAccess {
   image(asset: string): CanvasImageSource | null;
   /** the video frame of `asset` displayed at source time `time` (seconds), or null */
   videoFrame(clip: RClip, asset: string, time: number): CanvasImageSource | null;
+  /** the picture a module clip rendered for clip-local time `local`, or null */
+  moduleFrame?(clip: RClip, local: number): CanvasImageSource | null;
 }
 
 export interface DrawEnv {
@@ -24,6 +26,13 @@ export interface DrawEnv {
   media: MediaAccess;
   /** a 2D context used only for text measurement (never drawn to the output) */
   measure: Ctx2D;
+  /**
+   * Render frame `local` of a "comp" clip's nested project at `scale` (device px per nested px);
+   * returns its canvas (nested canvas size × scale).
+   */
+  comp?(clip: RClip, local: number, scale: number): HTMLCanvasElement | null;
+  /** inside a group: the group's box (children's default position is its center) */
+  parentBox?: Box;
 }
 
 // ---------------------------------------------------------------- easings
@@ -85,6 +94,22 @@ export interface EffectDef extends EntryBase {
   postDraw?(ctx: Ctx2D, params: any, box: Box, env: EffectEnv): void;
   /** How far (device px) the effect can spread pixels beyond the content; used for layer bounds. */
   spread?(params: any, env: EffectEnv): number;
+  /**
+   * Post-process the clip's own layer (device pixels, premultiplied RGBA) inside `rect`, after the
+   * clip is drawn and before it is composited (glow, grain, RGB split, pixelate, blurs …). Declaring
+   * it makes the clip drawn in isolation.
+   */
+  layer?(ctx: Ctx2D, rect: { x: number; y: number; w: number; h: number }, params: any, env: LayerEnv): void;
+  /** Jitter of the clip transform (project px / degrees), e.g. a deterministic camera shake. */
+  offset?(params: any, env: EffectEnv): { dx?: number; dy?: number; rotate?: number };
+}
+
+export interface LayerEnv extends EffectEnv {
+  /** the clip's matrix (box coordinates -> device pixels) and box */
+  matrix: [number, number, number, number, number, number];
+  box: Box;
+  /** a scratch canvas of the frame size (call release() when done) */
+  scratch(): { canvas: HTMLCanvasElement; ctx: Ctx2D; release(): void };
 }
 
 // ---------------------------------------------------------------- text animations
@@ -101,6 +126,8 @@ export interface UnitStyle {
   blur?: number;
   /** false hides the unit completely */
   visible?: boolean;
+  /** draw this character instead of the real one (scramble/decode effects; char units only) */
+  char?: string;
 }
 
 export interface TextAnimArgs {
@@ -114,11 +141,15 @@ export interface TextAnimArgs {
   params: any;
   phase: 'in' | 'out';
   fontSize: number;
+  /** clip-local time in seconds (for effects that change on their own clock, e.g. scramble) */
+  time: number;
 }
 
 export interface TextAnimationDef extends EntryBase {
   /** what one animated unit is */
   unit: 'block' | 'line' | 'word' | 'char';
+  /** optional: the unit chosen by a parameter (overrides `unit`) */
+  unitFrom?(params: any): 'block' | 'line' | 'word' | 'char';
   params: z.ZodRawShape;
   defaultDuration: number;
   defaultEase: string;
@@ -133,7 +164,7 @@ export interface ClipTypeDef extends EntryBase {
   /** full zod schema of the clip object (use helpers from src/core/schema-parts.ts) */
   schema: z.ZodType;
   /** if the clip has `src`, what kind of media it must be */
-  media?: 'video' | 'image' | 'audio';
+  media?: 'video' | 'image' | 'audio' | 'module' | 'comp';
   /** box size when `size` is omitted: full canvas, required, or measured at render time (text) */
   defaultSize: 'canvas' | 'required' | 'measured';
   /** true when draw() paints with one drawing operation, so opacity/filters apply directly */

@@ -1,0 +1,23 @@
+{
+  // E7: one template, 12 thumbnails popping in one after another on a 4×3 grid
+  // ("{n}" = 1-based copy number, "{i}" = 0-based; "vars" cycles values per copy).
+  "schemaVersion": 1,
+  "name": "repeat and stagger",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#0b1020" },
+  "tracks": [
+    {
+      "id": "grid", "type": "visual",
+      "clips": [
+        { "id": "thumb-{n}", "type": "image", "src": "assets/photo-mandelbrot.jpg", "start": 0.2, "duration": 3,
+          "size": [260, 150], "radius": 12, "position": [250, 175],
+          "scale": [{ "t": 0, "v": 0.4 }, { "t": 0.45, "v": 1, "ease": "easeOutBack" }], "fadeIn": 0.2,
+          "filters": [{ "type": "dropShadow", "color": "rgba(0,0,0,0.5)", "blur": 20, "offsetY": 10 }],
+          "repeat": { "count": 12, "stagger": 0.08, "grid": { "columns": 4, "spacing": [260, 185] },
+            "vars": { "rotation": [-2, 1.5, -1, 2.5, 0], "crop": [{ "left": 0 }, { "left": 0.2 }, { "left": 0.4 }] } } },
+        { "id": "label-{n}", "type": "text", "text": "#{n:2}", "start": 0.5, "duration": 2.7, "fontSize": 24, "fontWeight": 800, "color": "#ffffff",
+          "position": [160, 230], "animIn": { "type": "fade", "duration": 0.3 },
+          "repeat": { "count": 12, "stagger": 0.08, "grid": { "columns": 4, "spacing": [260, 185] } } }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  // E3: masks. A title rising from behind a line (rect mask), a photo revealed by a growing circle
+  // (ellipse mask), stripes reveal (mask = an inline group of bars), a video seen through text
+  // (mask = an inline text clip), and an inverted soft mask.
+  "schemaVersion": 1,
+  "name": "masks and reveals",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#0b1020" },
+  "tracks": [
+    {
+      "id": "main", "type": "visual",
+      "clips": [
+        { "id": "rise-line", "type": "shape", "start": 0, "duration": 3, "size": [520, 4], "position": [330, 150], "fill": "#5eead4" },
+        { "id": "rise", "type": "text", "text": "RISING TITLE", "start": 0, "duration": 3, "fontSize": 64, "fontWeight": 800, "anchor": [0.5, 1],
+          "position": [{ "t": 0.2, "v": [330, 240] }, { "t": 0.9, "v": [330, 146], "ease": "easeOutCubic" }],
+          "mask": { "type": "rect", "rect": [0, 0, 1280, 148] } },
+        { "id": "photo", "type": "image", "src": "assets/photo-mandelbrot.jpg", "start": 0, "duration": 3, "size": [420, 280], "position": [960, 200],
+          "mask": { "type": "ellipse", "center": [960, 200], "radius": [{ "t": 0, "v": 0 }, { "t": 1.2, "v": 260, "ease": "easeOutCubic" }], "feather": 6 } },
+        { "id": "stripes", "type": "image", "src": "assets/photo-gradient.png", "start": 0, "duration": 3, "size": [520, 280], "position": [330, 500],
+          "mask": { "type": "clip", "clip": { "type": "group", "clips": [
+            { "type": "shape", "size": [106, 280], "anchor": [0, 0.5], "position": [70, 500], "scale": [{ "t": 0.0, "v": [0, 1] }, { "t": 0.5, "v": [1, 1], "ease": "easeOutCubic" }] },
+            { "type": "shape", "size": [106, 280], "anchor": [0, 0.5], "position": [174, 500], "scale": [{ "t": 0.1, "v": [0, 1] }, { "t": 0.6, "v": [1, 1], "ease": "easeOutCubic" }] },
+            { "type": "shape", "size": [106, 280], "anchor": [0, 0.5], "position": [278, 500], "scale": [{ "t": 0.2, "v": [0, 1] }, { "t": 0.7, "v": [1, 1], "ease": "easeOutCubic" }] },
+            { "type": "shape", "size": [106, 280], "anchor": [0, 0.5], "position": [382, 500], "scale": [{ "t": 0.3, "v": [0, 1] }, { "t": 0.8, "v": [1, 1], "ease": "easeOutCubic" }] },
+            { "type": "shape", "size": [106, 280], "anchor": [0, 0.5], "position": [486, 500], "scale": [{ "t": 0.4, "v": [0, 1] }, { "t": 0.9, "v": [1, 1], "ease": "easeOutCubic" }] }
+          ] } } },
+        { "id": "through-text", "type": "video", "src": "assets/clip-720p30.mp4", "start": 0, "duration": 3, "size": [560, 315], "position": [960, 520], "muted": true,
+          "mask": { "type": "clip", "clip": { "type": "text", "text": "VIDEO", "fontSize": 190, "fontWeight": 900, "position": [960, 520] } } },
+        { "id": "vignette-hole", "type": "color", "color": "rgba(0,0,0,0.55)", "start": 2, "duration": 1,
+          "mask": { "type": "ellipse", "center": [960, 520], "radius": [300, 180], "invert": true, "feather": 40 } }
+      ]
+    }
+  ]
+}

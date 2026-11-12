@@ -2,3 +2,4 @@
 export { default as block } from './block.ts';
 export { default as staggered } from './staggered.ts';
 export { default as typewriter } from './typewriter.ts';
+export { default as advanced } from './advanced.ts';

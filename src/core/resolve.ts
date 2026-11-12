@@ -7,6 +7,7 @@ import { fmtSec } from './time.ts';
 import { isKeyframed } from './anim.ts';
 import { REL_END_RE } from './schema-parts.ts';
 import { walkInputClips, type ClipMeta } from './validate.ts';
+import { evalTime, TimeExprError, type BeatGrid, type TimeRefs } from './timeexpr.ts';
 import type { AssetInfo, RAudioTrack, RClip, RFont, RMaster, RProject, RTrack, RTransition, RVisualTrack, Vec2 } from './types.ts';
 
 export interface MediaRef {
@@ -14,7 +15,7 @@ export interface MediaRef {
   src: string;
   /** JSON path of the field */
   path: PropertyKey[];
-  kind: 'video' | 'image' | 'audio' | 'font';
+  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp';
 }
 
 export interface MediaLookup {
@@ -135,6 +136,20 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       err(path, `"${src}" is not a font file (.ttf, .otf, .woff, .woff2)`);
       return undefined;
     }
+    if (kind === 'comp' && a.kind !== 'comp') {
+      err(path, `"${src}" is not a project file (a .json project to use as a nested composition)`);
+      return undefined;
+    }
+    if (kind === 'module') {
+      if (a.kind !== 'module') {
+        err(path, `"${src}" is not an ES module (.js, .mjs, .ts)`);
+        return undefined;
+      }
+      if (!a.exports?.includes('render')) {
+        err(path, `module "${src}" must export a function render(ctx) (see docs/modules.md); it exports: ${a.exports?.length ? a.exports.join(', ') : 'nothing'}`);
+        return undefined;
+      }
+    }
     if (kind === 'video' && a.hdr)
       warn(path, `"${src}" is HDR (${a.hdr === 'pq' ? 'PQ/HDR10' : 'HLG'}); its frames are tone-mapped to SDR BT.709, so colors differ from an HDR display`);
     assets[a.id] = a;
@@ -149,18 +164,48 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     if (a) fonts.push({ family: f.family, asset: a.id, weight: String(f.weight ?? 'normal'), style: f.style ?? 'normal' });
   });
 
+  // ---------------------------------------------------------------- beat grid, markers, clip references
+  const grid: BeatGrid = { bpm: input.bpm, offset: input.beatOffset ?? 0, beatsPerBar: input.beatsPerBar ?? 4, fps };
+  const refs: TimeRefs = { markers: new Map(), clips: new Map() };
+  for (const [name, v] of Object.entries((input.markers ?? {}) as Record<string, number | string>)) {
+    try {
+      refs.markers.set(name, typeof v === 'number' ? v : evalTime(v, 'position', grid, refs));
+    } catch (e) {
+      err(['markers', name], (e as Error).message);
+    }
+  }
+  /** evaluate a time expression, reporting problems at `path` */
+  const timeOf = (expr: string, kind: 'position' | 'length', path: PropertyKey[]): number | undefined => {
+    try {
+      return evalTime(expr, kind, grid, refs);
+    } catch (e) {
+      if (!(e instanceof TimeExprError)) throw e;
+      err(path, e.message);
+      return undefined;
+    }
+  };
+
   // ---------------------------------------------------------------- timing plan (seconds, relative)
   /**
    * Plan the clips of one list: start (relative to the container) and end for each clip.
    * `inGroup`: clips may omit start (0) / duration (until the group ends) and use "end-x".
+   * `absStart`: absolute project time of the container start (for "@marker" / beat times).
    */
-  function planList(items: any[], listPath: Array<string | number>, inGroup: boolean, sequence: boolean, untimed: boolean): Plan[] {
+  function planList(
+    items: any[],
+    listPath: Array<string | number>,
+    inGroup: boolean,
+    sequence: boolean,
+    untimed: boolean,
+    itemPath?: Array<string | number>,
+    absStart = 0,
+  ): Plan[] {
     const plans: Plan[] = [];
     let prevEnd: number | undefined = 0;
     let prevOk = true;
     const containerKey = pathToString(listPath.slice(0, -1));
     items.forEach((c, i) => {
-      const path = [...listPath, i];
+      const path = itemPath ?? [...listPath, i];
       if (!c) {
         prevOk = false;
         return;
@@ -186,7 +231,15 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       // ---- start
       let start: number | undefined;
       let startFromEnd: number | undefined;
-      if (typeof c.start === 'string') {
+      if (typeof c.start === 'string' && !REL_END_RE.test(c.start)) {
+        // beat / marker / clip-reference time: absolute, converted to container time
+        const abs = timeOf(c.start, 'position', [...path, 'start']);
+        if (abs === undefined) plan.skip = true;
+        else if (abs - absStart < -1e-9) {
+          err([...path, 'start'], `"${c.start}" = ${fmtSec(abs)}s is before the start of its ${inGroup ? 'group' : 'project'} (${fmtSec(absStart)}s)`);
+          plan.skip = true;
+        } else start = Math.max(0, abs - absStart);
+      } else if (typeof c.start === 'string') {
         if (!inGroup || sequence) {
           err([...path, 'start'], `"start": "${c.start}" (relative to the end of the enclosing group) is only allowed inside a group that is not a sequence`);
           plan.skip = true;
@@ -219,12 +272,26 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       const speed: number = c.speed ?? 1;
       const inPt: number = c.in ?? 0;
       let end: RelEnd = null;
-      if (c.duration !== undefined && c.end !== undefined) {
+      const dur: number | undefined = typeof c.duration === 'string' ? timeOf(c.duration, 'length', [...path, 'duration']) : c.duration;
+      if (typeof c.duration === 'string' && (dur === undefined || dur <= 0)) {
+        if (dur !== undefined) err([...path, 'duration'], `"${c.duration}" = ${fmtSec(dur)}s; a duration must be > 0`);
+        plan.skip = true;
+      }
+      if (typeof c.end === 'string' && !REL_END_RE.test(c.end) && c.duration === undefined) {
+        const abs = timeOf(c.end, 'position', [...path, 'end']);
+        if (abs === undefined) plan.skip = true;
+        else if (start !== undefined && abs - absStart <= start) {
+          err([...path, 'end'], `"${c.end}" = ${fmtSec(abs)}s is not after the start (${fmtSec(absStart + start)}s)`);
+          plan.skip = true;
+        } else end = { sec: abs - absStart };
+      } else if (c.duration !== undefined && c.end !== undefined) {
         err([...path, 'end'], `give either "duration" or "end", not both (duration=${c.duration}, end=${JSON.stringify(c.end)})`);
         plan.skip = true;
       } else if (c.duration !== undefined) {
-        if (start !== undefined) end = { sec: start + c.duration };
-        else if (startFromEnd !== undefined) end = { afterStart: c.duration };
+        if (dur !== undefined && dur > 0) {
+          if (start !== undefined) end = { sec: start + dur };
+          else if (startFromEnd !== undefined) end = { afterStart: dur };
+        }
       } else if (startFromEnd !== undefined && typeof c.end === 'number') {
         // reported above
       } else if (typeof c.end === 'number') {
@@ -240,7 +307,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
           const mm = REL_END_RE.exec(c.end);
           end = { fromGroupEnd: mm && mm[1] ? parseFloat(mm[1]) : 0 };
         }
-      } else if (def?.media === 'video' || def?.media === 'audio') {
+      } else if (def?.media === 'video' || def?.media === 'audio' || def?.media === 'comp') {
         if (!mediaOk) plan.skip = true;
         else {
           const srcDur = asset!.duration ?? 0;
@@ -260,10 +327,11 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
 
       // ---- groups: plan the children; a group without duration lasts until its last explicit child end
       if (isGroup) {
-        plan.children = planList(c.clips ?? [], [...path, 'clips'], true, !!c.sequence, plan.skip);
+        plan.children = planList(c.clips ?? [], [...path, 'clips'], true, !!c.sequence, plan.skip, undefined, absStart + (start ?? 0));
         if (!plan.skip && !end && c.duration === undefined && c.end === undefined && start !== undefined) {
           const ends = plan.children.filter((p) => !p.skip && p.end && 'sec' in p.end).map((p) => (p.end as { sec: number }).sec);
           if (ends.length) end = { sec: start + Math.max(...ends) };
+          else if (inGroup) end = { fromGroupEnd: 0 }; // a group in a group: until the outer group ends
           else if (!unreliable.has(pathToString(path))) {
             err(
               path,
@@ -277,6 +345,8 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       plan.startFromEnd = startFromEnd;
       plan.end = end;
       if (plan.skip) unreliable.add(containerKey);
+      // later clips may refer to this one: "@id.start" / "@id.end"
+      if (typeof c.id === 'string' && !plan.skip && start !== undefined) refs.clips.set(c.id, { start: absStart + start, end: end && 'sec' in end ? absStart + end.sec : undefined });
       if (sequence) {
         if (plan.skip || !end) {
           prevOk = false;
@@ -306,7 +376,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
    * Turn plans into RClips. `baseFrame` = absolute frame of the container start; `groupFrames` =
    * container length in frames (groups) for "end"-relative times.
    */
-  function materialize(plans: Plan[], trackIndex: number, trackId: string, parent: string | undefined, baseFrame: number, groupFrames: number | undefined): RClip[] {
+  function materialize(plans: Plan[], trackIndex: number, trackId: string, parent: string | undefined, baseFrame: number, groupFrames: number | undefined, parentSize?: Vec2): RClip[] {
     const out: RClip[] = [];
     for (const plan of plans) {
       const { c, path } = plan;
@@ -344,7 +414,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       const asset = plan.asset;
       const speed: number = c.speed ?? 1;
       const inPt: number = c.in ?? 0;
-      if (asset && (def.media === 'video' || def.media === 'audio') && asset.duration !== undefined) {
+      if (asset && (def.media === 'video' || def.media === 'audio' || def.media === 'comp') && asset.duration !== undefined) {
         if (inPt >= asset.duration) err([...path, 'in'], `in-point ${inPt}s is at/after the end of the media (${fmtSec(asset.duration)}s)`);
         const need = inPt + durSnapped * speed;
         if (need > asset.duration + 1 / fps + 1e-6) {
@@ -357,6 +427,10 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
 
       // ---- props
       const { clips: _children, ...own } = c;
+      if (own.mask?.type === 'clip') {
+        const { clip: _inner, ...m } = own.mask;
+        own.mask = m; // the inline clip is resolved on its own below
+      }
       let props: Record<string, any> = { ...own };
       if (def.normalize) props = def.normalize(props);
       props = resolveKeyframes(props, durSnapped, path, rep);
@@ -377,7 +451,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
             else if (sw === 'auto') size = [((sh as number) * asset.width) / asset.height, sh as number];
             else size = [sw, ((sw as number) * asset.height) / asset.width];
           } else size = [sw, sh];
-        } else if (def.defaultSize === 'canvas') size = [W, H];
+        } else if (def.defaultSize === 'canvas') size = parentSize ? [parentSize[0], parentSize[1]] : [W, H]; // in a sized group: the group box
         else if (def.defaultSize === 'required') {
           err([...path, 'size'], `"size": [width, height] is required for ${c.type} clips`);
           size = [100, 100];
@@ -402,7 +476,18 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
         asset: asset?.id,
         size,
       };
-      if (c.type === 'group') clip.children = materialize(plan.children ?? [], trackIndex, trackId, id, startFrame, endFrame - startFrame);
+      if (c.type === 'group') clip.children = materialize(plan.children ?? [], trackIndex, trackId, id, startFrame, endFrame - startFrame, size ?? undefined);
+      // inline mask clip: timed like a child of this clip (start 0 / until this clip ends by default)
+      if (c.mask?.type === 'clip') {
+        const inner = c.mask.clip;
+        if (inner) {
+          const mpath = [...path, 'mask', 'clip'];
+          const innerWithId = inner.id ? inner : { ...inner, id: `${id}~mask` };
+          const mplans = planList([innerWithId], [...path, 'mask'], true, false, false, mpath, startFrame / fps);
+          const [mc] = materialize(mplans, trackIndex, trackId, id, startFrame, endFrame - startFrame, parentSize);
+          if (mc) clip.maskClip = mc;
+        }
+      }
       out.push(clip);
     }
     out.forEach((c, i) => (c.index = i));
@@ -539,6 +624,11 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     tracks,
     master,
   };
+  if (input.bpm !== undefined || refs.markers.size)
+    project.timing = { bpm: input.bpm, beatOffset: grid.offset, beatsPerBar: grid.beatsPerBar, markers: Object.fromEntries(refs.markers) };
+  const mb = input.motionBlur;
+  if (mb === true) project.motionBlur = { samples: 8, shutter: 0.5 };
+  else if (mb && typeof mb === 'object') project.motionBlur = { samples: mb.samples ?? 8, shutter: mb.shutter ?? 0.5 };
   return { project };
 }
 

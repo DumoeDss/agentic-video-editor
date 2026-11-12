@@ -1,0 +1,21 @@
+{
+  // A module clip (WebGL cube from cube.mjs) composited like any layer: fade, shadow, transform.
+  "schemaVersion": 1,
+  "name": "module clip: WebGL cube",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#0b1020" },
+  "tracks": [
+    {
+      "id": "main", "type": "visual",
+      "clips": [
+        { "type": "gradient", "start": 0, "duration": 4,
+          "gradient": { "type": "radial", "center": [0.5, 0.45], "stops": [{ "offset": 0, "color": "#1d2b55" }, { "offset": 1, "color": "#070b16" }] } },
+        { "id": "cube", "type": "module", "src": "cube.mjs", "start": 0, "duration": 4, "size": [720, 720], "position": [640, 330],
+          "params": { "color": "#4cc9f0", "spin": [{ "t": 0, "v": 0 }, { "t": "end", "v": 300, "ease": "easeInOutCubic" }] },
+          "fadeIn": 0.4, "scale": [{ "t": 0, "v": 0.85 }, { "t": 1, "v": 1, "ease": "easeOutBack" }],
+          "filters": [{ "type": "dropShadow", "color": "rgba(0,0,0,0.6)", "blur": 40, "offsetY": 30 }] },
+        { "type": "text", "text": "module clip · WebGL", "start": 0.6, "duration": 3.4, "fontSize": 48, "fontWeight": 700,
+          "position": [640, 650], "color": "#cfe8ff", "animIn": { "type": "slideUp" } }
+      ]
+    }
+  ]
+}

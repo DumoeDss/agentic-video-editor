@@ -90,7 +90,7 @@ export function collectLayout(r: FrameRenderer, frame: number): LayoutItem[] {
     out.push(item);
     if (clip.children) {
       const f = groupContentFrame(clip, local, p.fps);
-      visitItems(itemsAt(clip.children, f, p.fps), { ...env, frame: f, time: f / p.fps }, g.matrix, [...groups, clip.id], opacity, trackId, trackIndex);
+      visitItems(itemsAt(clip.children, f, p.fps), { ...env, frame: f, time: f / p.fps, parentBox: g.box }, g.matrix, [...groups, clip.id], opacity, trackId, trackIndex);
     }
   };
 

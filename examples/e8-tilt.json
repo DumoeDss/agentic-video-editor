@@ -1,0 +1,37 @@
+{
+  // E8: 3D tilt with perspective (rotateX / rotateY / perspective, around the clip's anchor).
+  // A card swinging left/right, a card flip (front clip turns to edge-on, then a group = the back
+  // side turns in), a title standing up from lying flat, and text lying on the "floor".
+  "schemaVersion": 1,
+  "name": "3d tilt",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#0b1020" },
+  "tracks": [
+    {
+      "id": "cards", "type": "visual",
+      "clips": [
+        { "id": "swing", "type": "image", "src": "assets/photo-mandelbrot.jpg", "start": 0, "duration": 4,
+          "size": [340, 230], "radius": 16, "position": [230, 240], "perspective": 800,
+          "rotateY": [{ "t": 0, "v": -40 }, { "t": 2, "v": 40, "ease": "easeInOutSine" }, { "t": 4, "v": -40, "ease": "easeInOutSine" }],
+          "filters": [{ "type": "dropShadow", "color": "rgba(0,0,0,0.6)", "blur": 24, "offsetY": 14 }] },
+        { "id": "flip-front", "type": "image", "src": "assets/photo-gradient.png", "start": 0, "duration": 1.2,
+          "size": [300, 200], "radius": 16, "position": [640, 240],
+          "rotateY": [{ "t": 0.5, "v": 0 }, { "t": 1.2, "v": 90, "ease": "easeInCubic" }] },
+        { "id": "flip-back", "type": "group", "start": 1.2, "duration": 2.8, "size": [300, 200], "position": [640, 240],
+          "clip": true, "radius": 16,
+          "rotateY": [{ "t": 0, "v": -90 }, { "t": 0.7, "v": 0, "ease": "easeOutBack" }],
+          "clips": [
+            { "type": "color", "color": "#1e293b" },
+            { "type": "text", "text": "BACK SIDE", "fontSize": 40, "fontWeight": 800, "color": "#5eead4" },
+            { "type": "text", "text": "a group, tilted as one layer", "fontSize": 18, "color": "#cbd5e1", "position": [150, 140] }
+          ] },
+        { "id": "stand-up", "type": "text", "text": "TILT X", "start": 0, "duration": 4, "fontSize": 96, "fontWeight": 900, "color": "#f8fafc",
+          "position": [1040, 290], "anchor": [0.5, 1],
+          "rotateX": [{ "t": 0.2, "v": 80 }, { "t": 1.4, "v": 0, "ease": "easeOutCubic" }] },
+        { "id": "floor", "type": "text", "text": "TEXT ON THE FLOOR, RECEDING", "start": 0, "duration": 4, "fontSize": 64, "fontWeight": 800,
+          "color": "#fbbf24", "position": [640, 690], "anchor": [0.5, 1], "rotateX": 62, "perspective": 500 },
+        { "id": "caption", "type": "text", "text": "rotateY swing · flip (clip + group) · rotateX stand-up · floor", "start": 0, "duration": 4,
+          "fontSize": 22, "color": "#94a3b8", "position": [640, 440] }
+      ]
+    }
+  ]
+}

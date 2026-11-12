@@ -1,0 +1,38 @@
+{
+  // E6: a beat grid (120 bpm, first beat at 0.25 s), named markers, and times written as beats,
+  // bars, markers and references to other clips. `node ave.mjs info examples/e6-beats.json`
+  // prints every converted time in seconds and frames.
+  "schemaVersion": 1,
+  "name": "beats and markers",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#0b1020" },
+  "bpm": 120,
+  "beatOffset": 0.25,
+  "beatsPerBar": 4,
+  "markers": { "drop": "2bar", "outro": "@drop+4b" },
+  "tracks": [
+    {
+      "id": "beats", "type": "visual",
+      "clips": [
+        { "id": "bg", "type": "gradient", "start": 0, "end": "@outro+2b",
+          "gradient": { "type": "linear", "angle": 135, "stops": [{ "offset": 0, "color": "#111827" }, { "offset": 1, "color": "#1e3a8a" }] } },
+        { "id": "one", "type": "text", "text": "ONE", "start": "0b", "duration": "1b", "fontSize": 140, "fontWeight": 900, "position": [320, 360], "animIn": { "type": "pop", "duration": 0.2 } },
+        { "id": "two", "type": "text", "text": "TWO", "start": "@one.end", "duration": "1b", "fontSize": 140, "fontWeight": 900, "position": [640, 360], "animIn": { "type": "pop", "duration": 0.2 } },
+        { "id": "three", "type": "text", "text": "THREE", "start": "2b", "duration": "2b", "fontSize": 140, "fontWeight": 900, "position": [960, 360], "animIn": { "type": "pop", "duration": 0.2 } },
+        { "id": "bar2", "type": "text", "text": "bar 2, beat 1", "start": "1bar+1b", "end": "@drop", "fontSize": 64, "fontWeight": 700, "color": "#93c5fd", "position": [640, 200] },
+        { "id": "drop", "type": "text", "text": "DROP", "start": "@drop", "end": "@outro", "fontSize": 220, "fontWeight": 900, "color": "#fde047", "position": [640, 380],
+          "animIn": { "type": "pop", "duration": 0.25 }, "filters": [{ "type": "shake", "amount": 6, "frequency": 16 }] },
+        { "id": "late", "type": "text", "text": "after the drop: @drop + 1 beat + 3 frames", "start": "@drop+1b+3f", "end": "@outro", "fontSize": 36, "color": "#cbd5e1", "position": [640, 600] },
+        { "id": "bye", "type": "text", "text": "outro", "start": "@outro", "duration": "2b", "fontSize": 96, "fontWeight": 800, "position": [640, 360] }
+      ]
+    },
+    {
+      "id": "clicks", "type": "audio",
+      "clips": [
+        { "type": "audio", "src": "assets/beep.wav", "start": "0b", "volume": 0.4 },
+        { "type": "audio", "src": "assets/beep.wav", "start": "1b", "volume": 0.4 },
+        { "type": "audio", "src": "assets/beep.wav", "start": "2b", "volume": 0.4 },
+        { "type": "audio", "src": "assets/beep.wav", "start": "@drop", "volume": 0.6 }
+      ]
+    }
+  ]
+}

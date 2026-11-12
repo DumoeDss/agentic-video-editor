@@ -5,9 +5,13 @@ import { reg } from '../core/hub.ts';
 import { clamp01, evalAnim, evalDeep } from '../core/anim.ts';
 import { IDENTITY, rotateDeg, scale as scaleM, transformRect, translate, type Mat } from '../core/affine.ts';
 import { groupContentFrame, itemsAt, trackItemsAt, type DrawItem } from '../core/timeline.ts';
-import type { Ctx2D, DrawEnv, EffectDef, EffectEnv, MediaAccess, UnitStyle } from '../core/plugin-types.ts';
+import type { Ctx2D, DrawEnv, EffectDef, EffectEnv, LayerEnv, MediaAccess, UnitStyle } from '../core/plugin-types.ts';
 import type { Box, RClip, RProject } from '../core/types.ts';
 import { roundRectPath } from './draw-utils.ts';
+import { outputSizeFor } from './size.ts';
+import { path2D, pathData } from './path-geom.ts';
+import { tiltLayer, type Tilt } from './warp3d.ts';
+import { compFrame } from '../plugins/clip-types/comp.ts';
 
 export function newCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -79,13 +83,32 @@ export interface FrameRenderer {
   pool: LayerPool;
   measure: Ctx2D;
   media: MediaAccess;
+  /** renderers + canvases of nested compositions, by "<asset>@<scale>" */
+  comps: Map<string, { r: FrameRenderer; canvas: HTMLCanvasElement; ctx: Ctx2D }>;
 }
 
 export function createFrameRenderer(project: RProject, media: MediaAccess, scale: number): FrameRenderer {
   const w = Math.max(2, Math.round(project.width * scale));
   const h = Math.max(2, Math.round(project.height * scale));
   const m = newCanvas(8, 8);
-  return { project, scale, pool: new LayerPool(w, h), measure: ctx2d(m), media };
+  return { project, scale, pool: new LayerPool(w, h), measure: ctx2d(m), media, comps: new Map() };
+}
+
+/** Frame `local` of a comp clip's nested project, rendered at `scale` into a cached canvas. */
+function renderComp(r: FrameRenderer, clip: RClip, local: number, scale: number): HTMLCanvasElement | null {
+  const nested = r.project.comps?.[clip.asset!];
+  if (!nested) return null;
+  const key = `${clip.asset}@${scale}`;
+  let e = r.comps.get(key);
+  if (!e) {
+    const { width, height } = outputSizeFor(nested, scale);
+    const canvas = newCanvas(width, height);
+    e = { r: createFrameRenderer(nested, r.media, scale), canvas, ctx: ctx2d(canvas) };
+    if (r.comps.size > 8) r.comps.clear();
+    r.comps.set(key, e);
+  }
+  renderFrame(e.r, e.ctx, compFrame(clip, local, nested));
+  return e.canvas;
 }
 
 export { outputSizeFor as outputSize } from './size.ts';
@@ -96,7 +119,15 @@ export function renderFrame(r: FrameRenderer, ctx: Ctx2D, frame: number): void {
   const W = ctx.canvas.width;
   const H = ctx.canvas.height;
   if (r.pool.width !== W || r.pool.height !== H) r.pool = new LayerPool(W, H);
-  const env: DrawEnv = { project: p, scale: r.scale, frame, time: frame / p.fps, media: r.media, measure: r.measure };
+  const env: DrawEnv = {
+    project: p,
+    scale: r.scale,
+    frame,
+    time: frame / p.fps,
+    media: r.media,
+    measure: r.measure,
+    comp: (clip, local, s) => renderComp(r, clip, local, s),
+  };
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
@@ -174,7 +205,8 @@ export function clipGeometry(r: FrameRenderer, clip: RClip, local: number, env: 
     if (block.visible === false) return null;
     if (block.opacity !== undefined) opacity *= block.opacity;
   }
-  const pos = (p.position === undefined ? [r.project.width / 2, r.project.height / 2] : evalAnim(p.position, local)) as [number, number];
+  const pb = env.parentBox;
+  const pos = (p.position === undefined ? (pb ? [pb.w / 2, pb.h / 2] : [r.project.width / 2, r.project.height / 2]) : evalAnim(p.position, local)) as [number, number];
   const anchor = (p.anchor === undefined ? [0.5, 0.5] : evalAnim(p.anchor, local)) as [number, number];
   const sc = p.scale === undefined ? 1 : (evalAnim(p.scale, local) as number | [number, number]);
   let sx = Array.isArray(sc) ? sc[0] : sc;
@@ -184,16 +216,200 @@ export function clipGeometry(r: FrameRenderer, clip: RClip, local: number, env: 
   const bs = block?.scale ?? 1;
   const rot = (p.rotation === undefined ? 0 : (evalAnim(p.rotation, local) as number)) + (block?.rotate ?? 0);
   let m: Mat = parent ?? scaleM(IDENTITY, r.scale, r.scale);
-  m = translate(m, pos[0] + (block?.dx ?? 0), pos[1] + (block?.dy ?? 0));
-  if (rot) m = rotateDeg(m, rot);
+  const j = jitter(r, clip, local, env);
+  if (j) {
+    m = translate(m, pos[0] + (block?.dx ?? 0) + j.dx, pos[1] + (block?.dy ?? 0) + j.dy);
+    if (rot + j.rotate) m = rotateDeg(m, rot + j.rotate);
+  } else {
+    m = translate(m, pos[0] + (block?.dx ?? 0), pos[1] + (block?.dy ?? 0));
+    if (rot) m = rotateDeg(m, rot);
+  }
   m = scaleM(m, sx * bs, sy * bs);
   m = translate(m, -anchor[0] * box.w, -anchor[1] * box.h);
   return { box, matrix: m, opacity, block };
 }
 
-function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, env: DrawEnv, parent?: Mat): void {
+/** Transform jitter from effects with an `offset` hook (shake); null when there is none. */
+function jitter(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv): { dx: number; dy: number; rotate: number } | null {
+  const fx = clip.props.filters as any[] | undefined;
+  if (!fx?.length) return null;
+  let out: { dx: number; dy: number; rotate: number } | null = null;
+  for (const f of fx) {
+    const e = reg().effects.get(f.type);
+    if (!e?.offset) continue;
+    const o = e.offset(evalDeep(f, local), { scale: r.scale, local, frame: env.frame });
+    out ??= { dx: 0, dy: 0, rotate: 0 };
+    out.dx += o.dx ?? 0;
+    out.dy += o.dy ?? 0;
+    out.rotate += o.rotate ?? 0;
+  }
+  return out;
+}
+
+interface DrawOpts {
+  /** a motion-blur sub-sample: do not blur again */
+  noMotionBlur?: boolean;
+}
+
+// ------------------------------------------------------------------ motion blur
+/** Motion blur settings for a clip: its own "motionBlur", else the project's. */
+export function motionBlurFor(project: RProject, clip: RClip): { samples: number; shutter: number } | null {
+  const v = clip.props.motionBlur;
+  if (v === false) return null;
+  if (v === true) return { samples: 8, shutter: 0.5 };
+  if (v && typeof v === 'object') return { samples: v.samples ?? 8, shutter: v.shutter ?? 0.5 };
+  return project.motionBlur ?? null;
+}
+
+function textAnimating(clip: RClip, local: number): boolean {
+  const p = clip.props;
+  const ai = p.animIn ? (p.animIn.duration ?? 1.5) : -1;
+  const ao = p.animOut ? (p.animOut.duration ?? 1.5) : -1;
+  return local < ai + 0.05 || (ao >= 0 && local > clip.duration - ao - 0.05);
+}
+
+/** Does the clip move during the shutter interval? (Static clips are drawn once.) */
+function moving(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv, parent: Mat | undefined, shutter: number): boolean {
+  if (clip.type === 'module' || clip.type === 'comp') return true;
+  if (clip.type === 'text' && textAnimating(clip, local)) return true;
+  const p = clip.props;
+  if (Array.isArray(p.rotateX) || Array.isArray(p.rotateY) || Array.isArray(p.perspective)) return true;
+  const dt = shutter / r.project.fps / 2;
+  const a = clipGeometry(r, clip, local - dt, env, parent);
+  const b = clipGeometry(r, clip, local + dt, env, parent);
+  if (!a || !b) return !!a !== !!b;
+  for (let i = 0; i < 6; i++) if (Math.abs(a.matrix[i] - b.matrix[i]) > 1e-4) return true;
+  return Math.abs(a.opacity - b.opacity) > 1e-4;
+}
+
+/**
+ * Sub-frame motion blur: the clip is drawn at `samples` instants spread over the shutter interval
+ * (a fraction of a frame centered on the frame time) and the results are averaged.
+ */
+function drawMotionBlurred(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, env: DrawEnv, parent: Mat | undefined, mb: { samples: number; shutter: number }) {
+  const N = mb.samples;
+  const acc = r.pool.acquire();
+  try {
+    for (let k = 0; k < N; k++) {
+      const sub = local + ((k + 0.5) / N - 0.5) * (mb.shutter / r.project.fps);
+      const S = r.pool.acquire();
+      try {
+        drawClip(r, S.ctx, clip, sub, env, parent, { noMotionBlur: true });
+        acc.ctx.save();
+        acc.ctx.globalCompositeOperation = 'lighter';
+        acc.ctx.globalAlpha = 1 / N;
+        acc.ctx.drawImage(S.canvas, 0, 0);
+        acc.ctx.restore();
+      } finally {
+        r.pool.release(S);
+      }
+    }
+    target.save();
+    target.setTransform(1, 0, 0, 1, 0, 0);
+    target.globalAlpha = 1;
+    target.filter = 'none';
+    target.globalCompositeOperation = 'source-over';
+    target.drawImage(acc.canvas, 0, 0);
+    target.restore();
+  } finally {
+    r.pool.release(acc);
+  }
+}
+
+// ------------------------------------------------------------------ masks
+/** Cut the layer `ctx` (device pixels) to the clip's mask: a shape, or another clip's alpha. */
+function applyMask(r: FrameRenderer, ctx: Ctx2D, clip: RClip, local: number, env: DrawEnv, parent: Mat | undefined): void {
+  const mask = clip.props.mask;
+  const M = r.pool.acquire();
+  let F: ReturnType<LayerPool['acquire']> | null = null;
+  try {
+    const pm = parent ?? scaleM(IDENTITY, r.scale, r.scale);
+    if (mask.type === 'clip') {
+      const mc = clip.maskClip;
+      if (mc) drawClip(r, M.ctx, mc, local + (clip.startFrame - mc.startFrame) / r.project.fps, env, parent, { noMotionBlur: true });
+    } else {
+      M.ctx.save();
+      M.ctx.setTransform(pm[0], pm[1], pm[2], pm[3], pm[4], pm[5]);
+      M.ctx.fillStyle = '#ffffff';
+      if (mask.type === 'rect') {
+        const [x, y, w, h] = evalAnim(mask.rect, local) as [number, number, number, number];
+        roundRectPath(M.ctx, { x, y, w, h }, mask.radius === undefined ? 0 : (evalAnim(mask.radius, local) as number));
+        M.ctx.fill();
+      } else if (mask.type === 'ellipse') {
+        const [cx, cy] = evalAnim(mask.center, local) as [number, number];
+        const rr = evalAnim(mask.radius, local) as number | [number, number];
+        const [rx, ry] = Array.isArray(rr) ? rr : [rr, rr];
+        M.ctx.beginPath();
+        M.ctx.ellipse(cx, cy, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2);
+        M.ctx.fill();
+      } else if (mask.type === 'path') {
+        const d = pathData({ d: mask.d, points: mask.points, smooth: mask.smooth, closed: true });
+        if (d) M.ctx.fill(path2D(d));
+      }
+      M.ctx.restore();
+    }
+    let src = M;
+    const feather = mask.feather === undefined ? 0 : (evalAnim(mask.feather, local) as number);
+    if (feather > 0) {
+      F = r.pool.acquire();
+      F.ctx.save();
+      F.ctx.filter = `blur(${feather * Math.sqrt(Math.abs(pm[0] * pm[3] - pm[1] * pm[2]))}px)`;
+      F.ctx.drawImage(M.canvas, 0, 0);
+      F.ctx.restore();
+      src = F;
+    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.filter = 'none';
+    ctx.globalCompositeOperation = mask.invert ? 'destination-out' : 'destination-in';
+    ctx.drawImage(src.canvas, 0, 0);
+    ctx.restore();
+  } finally {
+    r.pool.release(M);
+    if (F) r.pool.release(F);
+  }
+}
+
+// ------------------------------------------------------------------ 3D tilt
+/** rotateX / rotateY of a clip at local time (pivot = its anchor point on screen); null when flat. */
+function tiltFor(r: FrameRenderer, clip: RClip, local: number, m: Mat, box: Box): Tilt | null {
+  const p = clip.props;
+  if (p.rotateX === undefined && p.rotateY === undefined) return null;
+  const rx = p.rotateX === undefined ? 0 : (evalAnim(p.rotateX, local) as number);
+  const ry = p.rotateY === undefined ? 0 : (evalAnim(p.rotateY, local) as number);
+  if (Math.abs(rx) < 1e-6 && Math.abs(ry) < 1e-6) return null;
+  const anchor = (p.anchor === undefined ? [0.5, 0.5] : evalAnim(p.anchor, local)) as [number, number];
+  const lx = anchor[0] * box.w;
+  const ly = anchor[1] * box.h;
+  const d = (p.perspective === undefined ? 1000 : (evalAnim(p.perspective, local) as number)) * r.scale;
+  return { rx, ry, d, cx: m[0] * lx + m[2] * ly + m[4], cy: m[1] * lx + m[3] * ly + m[5] };
+}
+
+function layerEnv(r: FrameRenderer, local: number, env: DrawEnv, m: Mat, box: Box): LayerEnv {
+  return {
+    scale: r.scale,
+    local,
+    frame: env.frame,
+    matrix: m,
+    box,
+    scratch: () => {
+      const l = r.pool.acquire();
+      return { canvas: l.canvas, ctx: l.ctx, release: () => r.pool.release(l) };
+    },
+  };
+}
+
+function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, env: DrawEnv, parent?: Mat, opts: DrawOpts = {}): void {
   const def = reg().clipTypes.require(clip.type);
   if (def.track !== 'visual') return; // audio clips inside groups
+  if (!opts.noMotionBlur) {
+    const mb = motionBlurFor(r.project, clip);
+    if (mb && moving(r, clip, local, env, parent, mb.shutter)) {
+      drawMotionBlurred(r, target, clip, local, env, parent, mb);
+      return;
+    }
+  }
   if (clip.children) {
     drawGroup(r, target, clip, local, env, parent);
     return;
@@ -208,6 +424,7 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
   const filterParts: string[] = [];
   let spread = 0;
   const post: Array<{ fn: EffectDef; params: any }> = [];
+  const layerFx: Array<{ fn: EffectDef; params: any }> = [];
   let shadow: { color: string; blur: number; offsetX: number; offsetY: number } | null = null;
   for (const f of (p.filters ?? []) as any[]) {
     const e = reg().effects.get(f.type);
@@ -224,6 +441,7 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
     }
     if (e.spread) spread += Math.max(0, e.spread(params, effEnv));
     if (e.postDraw) post.push({ fn: e, params });
+    if (e.layer) layerFx.push({ fn: e, params });
   }
   if (block?.blur && block.blur > 0) {
     filterParts.push(`blur(${block.blur * r.scale}px)`);
@@ -231,8 +449,10 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
   }
   const filter = filterParts.join(' ');
   const blend = BLEND[p.blend ?? 'normal'] ?? 'source-over';
-  // shadows always need isolation: a shadow drawn inside the clip's own clip path would be cut off
-  const isolate = shadow !== null || ((!def.singleDraw || post.length > 0) && (opacity < 1 || filter !== '' || blend !== 'source-over'));
+  // shadows always need isolation: a shadow drawn inside the clip's own clip path would be cut off;
+  // masks and layer effects work on the clip's own layer
+  const tilt = tiltFor(r, clip, local, m, box);
+  const isolate = tilt !== null || shadow !== null || !!p.mask || layerFx.length > 0 || ((!def.singleDraw || post.length > 0) && (opacity < 1 || filter !== '' || blend !== 'source-over'));
 
   const drawContent = (ctx: Ctx2D) => {
     ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -271,12 +491,23 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
   const x1 = Math.min(W, Math.ceil(b.x1 + spread + 2));
   const y1 = Math.min(H, Math.ceil(b.y1 + spread + 2));
   if (x1 <= x0 || y1 <= y0) return;
-  const rect = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  let rect = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   const L = r.pool.acquire();
   try {
     L.ctx.save();
     drawContent(L.ctx);
     L.ctx.restore();
+    if (layerFx.length) {
+      const lenv = layerEnv(r, local, env, m, box);
+      for (const e of layerFx) {
+        L.ctx.save();
+        L.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        e.fn.layer!(L.ctx, rect, e.params, lenv);
+        L.ctx.restore();
+      }
+    }
+    if (tilt) rect = tiltLayer(L.ctx, rect, tilt);
+    if (p.mask) applyMask(r, L.ctx, clip, local, env, parent);
     target.save();
     target.setTransform(1, 0, 0, 1, 0, 0);
     target.globalAlpha = opacity;
@@ -291,14 +522,16 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
     target.drawImage(L.canvas, rect.x, rect.y, rect.w, rect.h, rect.x, rect.y, rect.w, rect.h);
     target.restore();
   } finally {
-    r.pool.release(L, rect);
+    // masks/layer effects may have touched the whole layer
+    r.pool.release(L, p.mask || layerFx.length || tilt ? undefined : rect);
   }
 }
 
 /**
  * A group draws its children (evaluated at the group's content frame) through its own matrix.
- * Opacity < 1, filters, blend or a shadow make it one isolated layer, so the scene fades/filters as a
- * whole; otherwise children are drawn straight into the target (identical to ungrouped clips).
+ * Opacity < 1, filters, blend, a shadow, a mask or layer effects make it one isolated layer, so the
+ * scene fades/filters as a whole; otherwise children are drawn straight into the target (identical
+ * to ungrouped clips). `clip: true` cuts the children to the group box (rounded by `radius`).
  */
 function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env: DrawEnv, parent?: Mat): void {
   const geo = clipGeometry(r, g, local, env, parent);
@@ -307,11 +540,12 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
   const f = groupContentFrame(g, local, fps);
   const items = itemsAt(g.children!, f, fps);
   if (!items.length) return;
-  const childEnv: DrawEnv = { ...env, frame: f, time: f / fps };
+  const childEnv: DrawEnv = { ...env, frame: f, time: f / fps, parentBox: geo.box };
   const p = g.props;
   const effEnv: EffectEnv = { scale: r.scale, local, frame: env.frame };
   const filterParts: string[] = [];
   const post: Array<{ fn: EffectDef; params: any }> = [];
+  const layerFx: Array<{ fn: EffectDef; params: any }> = [];
   let shadow: { color: string; blur: number; offsetX: number; offsetY: number } | null = null;
   for (const fx of (p.filters ?? []) as any[]) {
     const e = reg().effects.get(fx.type);
@@ -326,17 +560,30 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
       if (s) filterParts.push(s);
     }
     if (e.postDraw) post.push({ fn: e, params });
+    if (e.layer) layerFx.push({ fn: e, params });
   }
   const filter = filterParts.join(' ');
   const blend = BLEND[p.blend ?? 'normal'] ?? 'source-over';
-  if (geo.opacity >= 1 && !filter && !shadow && !post.length && blend === 'source-over') {
-    for (const it of items) drawItem(r, target, it, childEnv, geo.matrix);
+  const m = geo.matrix;
+  const drawChildren = (ctx: Ctx2D) => {
+    if (p.clip) {
+      ctx.save();
+      ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      roundRectPath(ctx, { x: 0, y: 0, w: geo.box.w, h: geo.box.h }, p.radius === undefined ? 0 : (evalAnim(p.radius, local) as number));
+      ctx.clip();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    for (const it of items) drawItem(r, ctx, it, childEnv, m);
+    if (p.clip) ctx.restore();
+  };
+  const tilt = tiltFor(r, g, local, m, geo.box);
+  if (geo.opacity >= 1 && !filter && !shadow && !post.length && !layerFx.length && !p.mask && !tilt && blend === 'source-over') {
+    drawChildren(target);
     return;
   }
   const L = r.pool.acquire();
   try {
-    for (const it of items) drawItem(r, L.ctx, it, childEnv, geo.matrix);
-    const m = geo.matrix;
+    drawChildren(L.ctx);
     for (const e of post) {
       L.ctx.save();
       L.ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -346,6 +593,28 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
       e.fn.postDraw!(L.ctx, e.params, geo.box, effEnv);
       L.ctx.restore();
     }
+    if (layerFx.length) {
+      const lenv = layerEnv(r, local, env, m, geo.box);
+      const full = { x: 0, y: 0, w: L.canvas.width, h: L.canvas.height };
+      for (const e of layerFx) {
+        L.ctx.save();
+        L.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        e.fn.layer!(L.ctx, full, e.params, lenv);
+        L.ctx.restore();
+      }
+    }
+    if (tilt) {
+      // children cut to the box (`clip`) stay inside it: warp only that region; otherwise the whole layer
+      let rect = { x: 0, y: 0, w: L.canvas.width, h: L.canvas.height };
+      if (p.clip && !layerFx.length) {
+        const b = transformRect(m, 0, 0, geo.box.w, geo.box.h);
+        const x0 = Math.max(0, Math.floor(b.x0) - 2);
+        const y0 = Math.max(0, Math.floor(b.y0) - 2);
+        rect = { x: x0, y: y0, w: Math.min(L.canvas.width, Math.ceil(b.x1) + 2) - x0, h: Math.min(L.canvas.height, Math.ceil(b.y1) + 2) - y0 };
+      }
+      if (rect.w > 0 && rect.h > 0) tiltLayer(L.ctx, rect, tilt);
+    }
+    if (p.mask) applyMask(r, L.ctx, g, local, env, parent);
     target.save();
     target.setTransform(1, 0, 0, 1, 0, 0);
     target.globalAlpha = geo.opacity;
@@ -363,4 +632,3 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
     r.pool.release(L);
   }
 }
-

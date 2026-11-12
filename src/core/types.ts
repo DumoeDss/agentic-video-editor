@@ -20,8 +20,11 @@ export interface AssetInfo {
   path: string;
   /** URL the page loads it from */
   url: string;
-  kind: 'video' | 'image' | 'audio' | 'font';
+  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp';
   version: string;
+  /** module: export names of the bundled module; deps: its source files (watched by the preview) */
+  exports?: string[];
+  deps?: string[];
   width?: number;
   height?: number;
   duration?: number;
@@ -91,6 +94,15 @@ export interface RClip {
   size: Vec2 | null;
   /** groups: resolved children (absolute frames), drawn in array order */
   children?: RClip[];
+  /** clips of a nested composition: the composition's asset id (keeps ids of different files apart) */
+  scope?: string;
+  /** an inline clip used as this clip's mask ("mask": {"type": "clip", "clip": {…}}) */
+  maskClip?: RClip;
+}
+
+/** Key of a clip that is unique across nested compositions. */
+export function clipKey(c: Pick<RClip, 'id' | 'scope'>): string {
+  return `${c.scope ?? ''}/${c.id}`;
 }
 
 /** Master audio processing (project field "audio"). */
@@ -138,11 +150,19 @@ export interface RProject {
   assets: Record<string, AssetInfo>;
   tracks: RTrack[];
   master: RMaster;
+  /** nested compositions used by "comp" clips (at any depth), by asset id */
+  comps?: Record<string, RProject>;
+  /** default motion blur for moving clips (project field "motionBlur") */
+  motionBlur?: { samples: number; shutter: number } | null;
+  /** beat grid and markers (seconds) when the project declares them */
+  timing?: { bpm?: number; beatOffset: number; beatsPerBar: number; markers: Record<string, number> };
 }
 
 export type MediaNeed =
   | { kind: 'image'; asset: string }
-  | { kind: 'video'; asset: string; clip: string; time: number };
+  | { kind: 'video'; asset: string; clip: string; time: number }
+  /** a module clip rendered at clip-local `time` (seconds) */
+  | { kind: 'module'; asset: string; clip: string; time: number };
 
 export interface Box {
   w: number;

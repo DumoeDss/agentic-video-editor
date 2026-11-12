@@ -72,7 +72,14 @@ An effect can provide any of:
 - `filter(params, env)` → a CSS filter string for canvas (`blur(4px)`, `sepia(0.5)`, …) — cheapest;
 - `shadow(params, env)` → `{ color, blur, offsetX, offsetY }` drawn with the canvas shadow API;
 - `postDraw(ctx, params, box, env)` → extra drawing over the clip content in its local box (see `vignette.ts`);
-- `spread(params, env)` → how many device pixels the effect can bleed outside the content (for layer bounds).
+- `spread(params, env)` → how many device pixels the effect can bleed outside the content (for layer bounds);
+- `layer(ctx, rect, params, env)` → works on the clip's finished pixels: `ctx` is the clip's isolated layer in
+  device pixels, `rect` the region that holds it; `env.matrix`/`env.box` give the clip's transform and box,
+  `env.scratch()` a temporary canvas (release it). On a group it receives the whole scene. See `glow.ts`
+  (blurred copy added with `'lighter'`), `pixelate.ts`, `rgb-split.ts`, `grain.ts` (deterministic noise
+  from `env.frame` and a seed), `motion-blurs.ts`;
+- `offset(params, env)` → `{ dx, dy, rotate }` added to the clip's transform (see `shake.ts`): moves the
+  clip, or a whole scene when used on a group.
 
 ```ts
 // src/plugins/effects/tint.ts
@@ -119,6 +126,9 @@ const drop: TextAnimationDef = {
 unit. `progress` runs 0→1 for `animIn` and 1→0 for `animOut`, so one function serves both.
 `unit: 'block'` styles are applied to the whole clip transform (cheapest); per-unit styles are
 applied per glyph. Optional `durationFor(params, unitCount)` derives a default duration (see `typewriter.ts`).
+`unitFrom(params)` lets a parameter choose the unit (`custom` has `"unit": "word"`), `apply` also
+receives the clip-local `time`, and a per-character style may return `char` to draw a different glyph
+in the same slot (`scramble` uses it). All of these live in `advanced.ts`.
 
 ## Add an easing
 
@@ -142,6 +152,10 @@ resolved centrally, and styles/constants are expanded before your schema sees th
 `ink(clip, env)` returns the area actually painted (box coordinates) when it is much smaller than the box
 (text does this), so `ave layout` checks overlaps on what is visible. `group.ts` is a registered clip
 type too, but its children are handled by `src/core/validate.ts`, `resolve.ts` and the renderer.
+
+Every clip type automatically supports masks, motion blur, the 3D tilt, `repeat` and time
+expressions — they are applied around `draw()` by the renderer and resolver. For drawing with your own
+code *without* writing a plugin, use a [module clip](modules.md) in the project instead.
 
 ## Where things live
 

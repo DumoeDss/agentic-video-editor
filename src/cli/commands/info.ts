@@ -82,6 +82,7 @@ export async function infoCmd(argv: string[]): Promise<number> {
       ok: true,
       file: p.file,
       canvas: { width: p.width, height: p.height, fps: p.fps, background: p.background },
+      timing: p.timing ?? null,
       duration: p.duration,
       frames: p.frameCount,
       fonts: p.fonts.map((f) => ({ family: f.family, file: p.assets[f.asset].path, weight: f.weight, style: f.style })),
@@ -101,6 +102,11 @@ export async function infoCmd(argv: string[]): Promise<number> {
   out(`canvas   ${p.width}x${p.height} @ ${p.fps} fps, background ${p.background}`);
   out(`duration ${fmtSec(p.duration)}s (${p.frameCount} frames, last frame ${p.frameCount - 1} = ${fmtSec((p.frameCount - 1) / p.fps)}s)`);
   for (const f of p.fonts) out(`font     "${f.family}" ${f.weight} ${f.style} <- ${path.relative(dir, p.assets[f.asset].path)}`);
+  if (p.timing) {
+    const t = p.timing;
+    if (t.bpm) out(`beats    ${t.bpm} bpm = ${fmtSec(60 / t.bpm)}s per beat, ${t.beatsPerBar} beats per bar, beat 0 at ${fmtSec(t.beatOffset)}s`);
+    for (const [k, v] of Object.entries(t.markers)) out(`marker   @${k} = ${fmtSec(v)}s (frame ${Math.round(v * p.fps)})`);
+  }
   const pad = (s: string, n: number) => (s.length >= n ? s + ' ' : s + ' '.repeat(n - s.length));
   for (const t of p.tracks) {
     const flags = t.type === 'visual' ? (t.hidden ? ' HIDDEN' : '') : t.muted ? ' MUTED' : '';
@@ -119,6 +125,8 @@ export async function infoCmd(argv: string[]): Promise<number> {
         line += `"${s.length > 40 ? s.slice(0, 39) + '…' : s}"${Array.isArray(c.props.text) ? ` (${c.props.text.length} runs)` : ''}`;
       }
       if (c.children) line += `${c.children.length} clip(s)${c.props.sequence ? ', sequence' : ''}`;
+      const exprs = (['start', 'end', 'duration'] as const).filter((k) => typeof c.props[k] === 'string').map((k) => `${k} "${c.props[k]}"`);
+      if (exprs.length) line += `  ← ${exprs.join(', ')}`;
       if (c.label) line += `  (${c.label})`;
       out(line);
       const extra: string[] = [];

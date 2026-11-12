@@ -1,8 +1,10 @@
 // Browser-side media loading: fonts, images and EXACT video frames (served by the local server).
 import { frameIndexAt, frameNeeds } from '../core/timeline.ts';
 import type { MediaAccess } from '../core/plugin-types.ts';
-import type { AssetInfo, RClip, RProject } from '../core/types.ts';
+import { clipKey, type AssetInfo, type RClip, type RProject } from '../core/types.ts';
 import { clearTextLayoutCache } from '../plugins/clip-types/text.ts';
+import { allClips } from '../core/resolve.ts';
+import { ModuleHost } from './modules.ts';
 
 type Source = ImageBitmap | HTMLImageElement;
 
@@ -44,9 +46,23 @@ export class PageMedia implements MediaAccess {
   capacity = 96;
   /** optional override used by the preview while playing (e.g. live <video> elements) */
   videoOverride: ((clip: RClip, asset: string, time: number) => CanvasImageSource | null) | null = null;
+  /** module clips (see ./modules.ts) */
+  modules: ModuleHost;
+  /** render scale used for module canvases (set by the caller before prepare + draw) */
+  renderScale = 1;
+  /** preview playback: module clips may show their latest picture instead of the exact one */
+  approximate = false;
+  private clipsById = new Map<string, RClip>();
 
   constructor(project: RProject) {
     this.project = project;
+    this.modules = new ModuleHost(project);
+    for (const { clip } of allClips(project)) this.clipsById.set(clipKey(clip), clip);
+    for (const comp of Object.values(project.comps ?? {})) for (const { clip } of allClips(comp)) this.clipsById.set(clipKey(clip), clip);
+  }
+
+  moduleFrame(clip: RClip, local: number): CanvasImageSource | null {
+    return this.modules.frame(clip, local, this.renderScale, !this.approximate);
   }
 
   setProject(p: RProject): void {
@@ -88,6 +104,11 @@ export class PageMedia implements MediaAccess {
   /** true when everything needed for the frame is already decoded */
   isReady(frame: number): boolean {
     for (const n of frameNeeds(this.project, frame)) {
+      if (n.kind === 'module') {
+        const c = this.clipsById.get(n.clip);
+        if (c && !this.modules.has(c, n.time, this.renderScale)) return false;
+        continue;
+      }
       if (n.kind === 'image' && !this.images.has(n.asset)) return false;
       if (n.kind === 'video') {
         const idx = this.indexes.get(n.asset);
@@ -158,17 +179,32 @@ export class PageMedia implements MediaAccess {
     return p;
   }
 
-  /** Load only the still images needed for `frame` (used while playing: videos come from <video>). */
+  /**
+   * Used while playing: load the still images needed for `frame` (videos come from <video>), and
+   * start module renders without waiting (their latest picture is shown meanwhile).
+   */
   async prepareImages(frame: number): Promise<void> {
-    await Promise.all(frameNeeds(this.project, frame).filter((n) => n.kind === 'image').map((n) => this.loadImageAsset(n.asset)));
+    const needs = frameNeeds(this.project, frame);
+    for (const n of needs) {
+      if (n.kind !== 'module') continue;
+      const c = this.clipsById.get(n.clip);
+      if (c) this.modules.kick(c, n.time, this.renderScale);
+    }
+    await Promise.all(needs.filter((n) => n.kind === 'image').map((n) => this.loadImageAsset(n.asset as string)));
   }
 
-  /** Load everything needed to draw `frame` exactly. */
-  async prepare(frame: number): Promise<void> {
+  /**
+   * Load everything needed to draw `frame` exactly. `modules: false` skips module renders (used
+   * for look-ahead: modules render strictly in frame order, one call at a time).
+   */
+  async prepare(frame: number, opts: { modules?: boolean } = {}): Promise<void> {
     const jobs: Promise<void>[] = [];
     for (const n of frameNeeds(this.project, frame)) {
       if (n.kind === 'image') jobs.push(this.loadImageAsset(n.asset));
-      else jobs.push(this.index(n.asset).then((idx) => this.loadFrame(n.asset, frameIndexAt(idx, n.time))));
+      else if (n.kind === 'module') {
+        const c = this.clipsById.get(n.clip);
+        if (c && opts.modules !== false) jobs.push(this.modules.render(c, n.time, this.renderScale, true));
+      } else jobs.push(this.index(n.asset).then((idx) => this.loadFrame(n.asset, frameIndexAt(idx, n.time))));
     }
     await Promise.all(jobs);
   }
@@ -190,5 +226,6 @@ export class PageMedia implements MediaAccess {
   dispose(): void {
     for (const b of this.frames.values()) b.close();
     this.frames.clear();
+    this.modules.dispose();
   }
 }

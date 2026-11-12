@@ -174,7 +174,7 @@ export function expandProject(raw: unknown, rep: Reporter): Expanded {
     return out;
   }
 
-  function expandClip(c: unknown, at: JsonPath): unknown {
+  function expandClip(c: unknown, at: JsonPath, origAt: JsonPath = at): unknown {
     if (!isPlainObject(c)) return substitute(c, at, at);
     const done: Record<string, unknown> = {};
     if (Array.isArray(c.text)) {
@@ -183,9 +183,94 @@ export function expandProject(raw: unknown, rep: Reporter): Expanded {
       );
     }
     if (c.type === 'group' && Array.isArray(c.clips)) {
-      done.clips = c.clips.map((child, i) => expandClip(child, [...at, 'clips', i]));
+      done.clips = expandList(c.clips, [...at, 'clips'], [...origAt, 'clips']);
+    }
+    if (isPlainObject(c.mask) && isPlainObject(c.mask.clip)) {
+      const { clip: inner, ...rest } = c.mask;
+      done.mask = { ...(substitute(rest, [...at, 'mask'], [...at, 'mask']) as Record<string, unknown>), clip: expandClip(inner, [...at, 'mask', 'clip'], [...origAt, 'mask', 'clip']) };
     }
     return applyStyles(c, at, done);
+  }
+
+  // ------------------------------------------------------------------ repeat
+  /**
+   * Expand a clip list: styles/constants per clip, then "repeat" templates into N clips. Clips after
+   * a repeat move to new indices; every expanded clip maps back to the clip the user wrote.
+   */
+  function expandList(list: unknown[], at: JsonPath, origAt: JsonPath): unknown[] {
+    const out: unknown[] = [];
+    list.forEach((c, j) => {
+      const k0 = out.length;
+      const origPath = [...origAt, j];
+      if (k0 !== j) prov.set([...at, k0], [origPath]);
+      const e = expandClip(c, [...at, k0], origPath);
+      if (!isPlainObject(e) || e.repeat === undefined) {
+        out.push(e);
+        return;
+      }
+      for (const cp of repeatCopies(e, [...origPath, 'repeat'])) {
+        const k = out.length;
+        if (k !== k0) prov.set([...at, k], [origPath]);
+        out.push(cp);
+      }
+    });
+    return out;
+  }
+
+  function repeatCopies(e: Record<string, any>, rpath: JsonPath): unknown[] {
+    const r: any = e.repeat;
+    const { repeat: _r, ...tmpl } = e;
+    const bad = (path: JsonPath, msg: string) => {
+      rep.error(path, msg);
+      return [tmpl];
+    };
+    if (!isPlainObject(e.repeat)) return bad(rpath, `"repeat" must be an object like {"count": 12, "stagger": 0.1, "grid": {"columns": 4, "spacing": [300, 180]}}, got ${preview(r)}`);
+    const allowed = ['count', 'stagger', 'offset', 'grid', 'vars', 'notes'];
+    for (const k of Object.keys(r)) if (!allowed.includes(k)) return bad([...rpath, k], `unknown field "${k}"${didYouMean(k, allowed)}; allowed fields: ${allowed.join(', ')}`);
+    const count = r.count;
+    if (!Number.isInteger(count) || count < 1 || count > 1000) return bad([...rpath, 'count'], `"count" must be a whole number 1..1000, got ${preview(count)}`);
+    if (r.stagger !== undefined && typeof r.stagger !== 'number') return bad([...rpath, 'stagger'], `"stagger" must be seconds per copy, got ${preview(r.stagger)}`);
+    const pair = (v: any) => Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number');
+    if (r.offset !== undefined && !pair(r.offset)) return bad([...rpath, 'offset'], `"offset" must be [dx, dy] added per copy, got ${preview(r.offset)}`);
+    if (r.grid !== undefined && (!isPlainObject(r.grid) || !Number.isInteger(r.grid.columns) || r.grid.columns < 1 || !pair(r.grid.spacing)))
+      return bad([...rpath, 'grid'], `"grid" must be {"columns": 4, "spacing": [dx, dy]}, got ${preview(r.grid)}`);
+    if (r.vars !== undefined && (!isPlainObject(r.vars) || !Object.values(r.vars).every((a) => Array.isArray(a) && a.length > 0)))
+      return bad([...rpath, 'vars'], `"vars" must map field names to arrays of values (one per copy, repeating), got ${preview(r.vars)}`);
+    const moves = r.offset !== undefined || r.grid !== undefined;
+    if (moves && tmpl.position === undefined) return bad([...rpath], '"offset" / "grid" move the copies: give the template a "position"');
+    const idTemplated = typeof tmpl.id === 'string' && /\{[in](?::\d+)?\}/.test(tmpl.id);
+    const copies: unknown[] = [];
+    for (let i = 0; i < count; i++) {
+      const fill = (v: unknown): unknown => {
+        if (typeof v === 'string')
+          return v.replace(/\{([in])(?::(\d+))?\}/g, (_m, w: string, pad?: string) => {
+            const n = String(w === 'i' ? i : i + 1);
+            return pad ? n.padStart(parseInt(pad, 10), '0') : n;
+          });
+        if (Array.isArray(v)) return v.map(fill);
+        if (isPlainObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'notes' ? x : fill(x)]));
+        return v;
+      };
+      const cp = fill(clone(tmpl)) as Record<string, any>;
+      if (typeof tmpl.id === 'string' && !idTemplated) cp.id = `${tmpl.id}-${i + 1}`;
+      if (r.stagger) {
+        if (cp.start === undefined || typeof cp.start === 'number') cp.start = Math.round(((cp.start ?? 0) + i * r.stagger) * 1e9) / 1e9;
+        else rep.warn([...rpath, 'stagger'], `"stagger" is not applied to a "start" written as "${cp.start}"`);
+      }
+      if (moves) {
+        let dx = (r.offset?.[0] ?? 0) * i;
+        let dy = (r.offset?.[1] ?? 0) * i;
+        if (r.grid) {
+          dx += (i % r.grid.columns) * r.grid.spacing[0];
+          dy += Math.floor(i / r.grid.columns) * r.grid.spacing[1];
+        }
+        const shift = (p: unknown) => (pair(p) ? [(p as number[])[0] + dx, (p as number[])[1] + dy] : p);
+        cp.position = Array.isArray(cp.position) && cp.position.length && isPlainObject(cp.position[0]) ? cp.position.map((k: any) => ({ ...k, v: shift(k.v) })) : shift(cp.position);
+      }
+      for (const [k, arr] of Object.entries((r.vars ?? {}) as Record<string, unknown[]>)) cp[k] = clone(arr[i % arr.length]);
+      copies.push(cp);
+    }
+    return copies;
   }
 
   // ------------------------------------------------------------------ the project
@@ -197,7 +282,7 @@ export function expandProject(raw: unknown, rep: Reporter): Expanded {
         if (!isPlainObject(t)) return t;
         const tout: Record<string, unknown> = {};
         for (const [tk, tv] of Object.entries(t)) {
-          if (tk === 'clips' && Array.isArray(tv)) tout.clips = tv.map((c, ci) => expandClip(c, ['tracks', ti, 'clips', ci]));
+          if (tk === 'clips' && Array.isArray(tv)) tout.clips = expandList(tv, ['tracks', ti, 'clips'], ['tracks', ti, 'clips']);
           else tout[tk] = NO_SUBST.has(tk) ? tv : substitute(tv, ['tracks', ti, tk], ['tracks', ti, tk]);
         }
         return tout;
