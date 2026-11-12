@@ -26,20 +26,42 @@ export function cacheSubdir(name: string): string {
 
 let redirected = false;
 
+/**
+ * Remove leftovers in TMP_DIR (Chrome profiles that could not be deleted while Chrome was exiting).
+ * An entry older than 5 minutes is deleted only if it can be renamed first: on Windows a folder
+ * that a running Chrome still uses cannot be renamed, so live profiles are never touched.
+ * Runs in the background; whatever is not finished is picked up by the next command.
+ */
+function pruneTemp(): void {
+  let names: string[];
+  try {
+    names = fs.readdirSync(TMP_DIR);
+  } catch {
+    return;
+  }
+  const cutoff = Date.now() - 5 * 60 * 1000;
+  const doomed: string[] = [];
+  for (const name of names) {
+    const p = path.join(TMP_DIR, name);
+    try {
+      if (name.endsWith('.del')) doomed.push(p);
+      else if (fs.statSync(p).mtimeMs < cutoff) {
+        // synchronous rename = claim it (fails while Chrome still uses it); deletion is async
+        fs.renameSync(p, `${p}.${process.pid}.del`);
+        doomed.push(`${p}.${process.pid}.del`);
+      }
+    } catch {
+      /* in use or already gone */
+    }
+  }
+  for (const d of doomed) fs.promises.rm(d, { recursive: true, force: true }).catch(() => {});
+}
+
 /** Point TEMP/TMP/TMPDIR (inherited by Chrome and ffmpeg, used by os.tmpdir()) at TMP_DIR. */
 export function redirectTempDir(): string {
   if (!redirected) {
     fs.mkdirSync(TMP_DIR, { recursive: true });
-    // Chrome sometimes leaves small empty folders behind; drop anything older than a day
-    try {
-      const cutoff = Date.now() - 24 * 3600 * 1000;
-      for (const name of fs.readdirSync(TMP_DIR)) {
-        const p = path.join(TMP_DIR, name);
-        if (fs.statSync(p).mtimeMs < cutoff) fs.rmSync(p, { recursive: true, force: true });
-      }
-    } catch {
-      /* best effort */
-    }
+    pruneTemp();
     process.env.TEMP = TMP_DIR;
     process.env.TMP = TMP_DIR;
     process.env.TMPDIR = TMP_DIR;
