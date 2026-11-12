@@ -9,33 +9,39 @@ import type { RProject } from '../core/types.ts';
 
 export interface Session {
   server: AveServer;
-  browser: Browser;
+  browsers: Browser[];
   pages: Page[];
   pageErrors: string[];
   close(): Promise<void>;
 }
 
+/**
+ * One headless browser per page: each Chromium instance has a single network process, which caps
+ * how fast frames can be uploaded, so parallel workers get separate browsers.
+ */
 export async function openSession(load: LoadResult, pageCount = 1): Promise<Session> {
   const pageErrors: string[] = [];
-  const [server, browser] = await Promise.all([startServer({ projectFile: load.file, initial: load }), launchBrowser()]);
+  const serverP = startServer({ projectFile: load.file, initial: load });
+  const browsersP = Promise.allSettled(Array.from({ length: pageCount }, () => launchBrowser()));
+  const [server, settled] = await Promise.all([serverP, browsersP]);
+  const browsers = settled.filter((r): r is PromiseFulfilledResult<Browser> => r.status === 'fulfilled').map((r) => r.value);
+  const closeAll = async () => {
+    await Promise.all(browsers.map((b) => b.close().catch(() => {})));
+    await server.close().catch(() => {});
+  };
+  const failed = settled.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined;
+  if (failed) {
+    await closeAll();
+    throw failed.reason;
+  }
   let pages: Page[] = [];
   try {
-    pages = await Promise.all(Array.from({ length: pageCount }, () => openRenderPage(browser, server.url, (m) => pageErrors.push(m))));
+    pages = await Promise.all(browsers.map((b) => openRenderPage(b, server.url, (m) => pageErrors.push(m))));
   } catch (e) {
-    await browser.close().catch(() => {});
-    await server.close().catch(() => {});
+    await closeAll();
     throw e;
   }
-  return {
-    server,
-    browser,
-    pages,
-    pageErrors,
-    close: async () => {
-      await browser.close().catch(() => {});
-      await server.close().catch(() => {});
-    },
-  };
+  return { server, browsers, pages, pageErrors, close: closeAll };
 }
 
 /** Pre-extract (in the background, batched) every exact video frame the given timeline frames need. */

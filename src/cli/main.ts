@@ -1,6 +1,10 @@
 // CLI entry. Exit codes: 0 ok, 1 invalid project/media, 2 usage error, 3 runtime failure.
 import '../core/registries.ts';
+import { redirectTempDir } from '../server/paths.ts';
 import { EXIT, UsageError, err, out } from './util.ts';
+
+// never write to the system temp folder (it may be on a full system drive): see src/server/paths.ts
+redirectTempDir();
 
 // commands are loaded lazily so that e.g. `validate` does not pay for loading Playwright
 const lazy = (file: string, fn: string) => async (argv: string[]) => (await import(`./commands/${file}.ts`))[fn](argv) as Promise<number>;

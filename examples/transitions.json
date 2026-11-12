@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "name": "transition gallery",
+  "notes": "one clip per second-and-a-half, each joined to the previous one by a different transition",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#000000" },
+  "tracks": [
+    {
+      "id": "main",
+      "type": "visual",
+      "clips": [
+        { "id": "s0", "type": "image", "src": "assets/photo-mandelbrot.jpg", "start": 0, "duration": 1.5 },
+        { "id": "s1", "type": "video", "src": "assets/clip-720p30.mp4", "start": 1.5, "duration": 1.5, "muted": true,
+          "transitionIn": { "type": "crossfade", "duration": 0.6 } },
+        { "id": "s2", "type": "image", "src": "assets/photo-gradient.png", "start": 3, "duration": 1.5,
+          "transitionIn": { "type": "slide", "duration": 0.6, "direction": "up", "mode": "cover" } },
+        { "id": "s3", "type": "video", "src": "assets/clip-480p24.mp4", "start": 4.5, "duration": 1.5, "muted": true,
+          "transitionIn": { "type": "wipe", "duration": 0.6, "direction": "left", "softness": 80 } },
+        { "id": "s4", "type": "image", "src": "assets/photo-mandelbrot.jpg", "start": 6, "duration": 1.5, "filters": [{ "type": "hueRotate", "value": 120 }],
+          "transitionIn": { "type": "zoom", "duration": 0.6, "mode": "out" } },
+        { "id": "s5", "type": "color", "color": "#1d4ed8", "start": 7.5, "duration": 1.5,
+          "transitionIn": { "type": "fadeBlack", "duration": 0.6, "hold": 0.2 } },
+        { "id": "s6", "type": "image", "src": "assets/photo-gradient.png", "start": 9, "duration": 1.5,
+          "transitionIn": { "type": "iris", "duration": 0.8, "mode": "open", "center": [0.3, 0.5], "softness": 40 } }
+      ]
+    },
+    {
+      "id": "labels",
+      "type": "visual",
+      "clips": [
+        { "type": "text", "text": "crossfade", "start": 1.2, "duration": 0.6, "position": [640, 650], "fontSize": 40, "background": { "color": "rgba(0,0,0,0.6)" } },
+        { "type": "text", "text": "slide (cover, up)", "start": 2.7, "duration": 0.6, "position": [640, 650], "fontSize": 40, "background": { "color": "rgba(0,0,0,0.6)" } },
+        { "type": "text", "text": "wipe (soft, left)", "start": 4.2, "duration": 0.6, "position": [640, 650], "fontSize": 40, "background": { "color": "rgba(0,0,0,0.6)" } },
+        { "type": "text", "text": "zoom (out)", "start": 5.7, "duration": 0.6, "position": [640, 650], "fontSize": 40, "background": { "color": "rgba(0,0,0,0.6)" } },
+        { "type": "text", "text": "fadeBlack", "start": 7.2, "duration": 0.6, "position": [640, 650], "fontSize": 40, "background": { "color": "rgba(0,0,0,0.6)" } },
+        { "type": "text", "text": "iris (new plugin)", "start": 8.6, "duration": 0.8, "position": [640, 650], "fontSize": 40, "background": { "color": "rgba(0,0,0,0.6)" } }
+      ]
+    }
+  ]
+}

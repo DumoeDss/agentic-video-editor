@@ -47,7 +47,7 @@ export async function loadProject(file: string): Promise<LoadResult> {
       return {
         ok: false,
         file: abs,
-        issues: [{ severity: 'error', path: '', message: `${e.message}${e.snippet ? `\n    ${e.line} | ${e.snippet.trim()}` : ''}` }],
+        issues: [{ severity: 'error', path: '', message: `${e.message}${e.snippet ? `\n${e.snippet}` : ''}` }],
       };
     }
     throw e;

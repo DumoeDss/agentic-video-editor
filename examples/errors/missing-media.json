@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1280, "height": 720, "fps": 30 },
+  "tracks": [
+    { "id": "main", "type": "visual", "clips": [
+      { "id": "shot", "type": "video", "src": "../assets/clip-720p3O.mp4", "start": 0, "duration": 3 },
+      { "id": "pic", "type": "image", "src": "../assets/nope/photo.jpg", "start": 3, "duration": 2 }
+    ] },
+    { "id": "music", "type": "audio", "clips": [
+      { "id": "bgm", "type": "audio", "src": "../assets/photo-gradient.png", "start": 0 }
+    ] }
+  ]
+}

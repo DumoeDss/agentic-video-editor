@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1280, "height": 720, "fps": 30 },
+  "tracks": [
+    { "id": "main", "type": "visual", "clips": [
+      { "id": "card", "type": "color", "color": "#223344", "start": -1, "duration": 3 },
+      { "id": "card2", "type": "color", "color": "#334455", "start": 2, "end": 1.5 },
+      { "id": "fade", "type": "color", "color": "#000", "start": 3, "duration": 2,
+        "opacity": [{ "t": 1, "v": 1 }, { "t": 0.5, "v": 0 }] }
+    ] }
+  ]
+}

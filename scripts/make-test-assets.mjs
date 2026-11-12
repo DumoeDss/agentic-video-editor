@@ -53,7 +53,7 @@ make('clip-480p24.mp4', [
 
 // --- images
 make('photo-mandelbrot.jpg', ['-f', 'lavfi', '-i', 'mandelbrot=size=1920x1280:start_scale=1.5', '-frames:v', '1', '-q:v', '2']);
-make('photo-gradient.png', ['-f', 'lavfi', '-i', 'gradients=size=1600x1200:n=3:seed=7', '-frames:v', '1']);
+make('photo-gradient.png', ['-f', 'lavfi', '-i', 'gradients=size=1600x1200:n=3:seed=7', '-frames:v', '1', '-pix_fmt', 'rgb24']);
 make('logo-ring.png', [
   '-f', 'lavfi', '-i', 'color=c=black@0:size=512x512,format=rgba',
   '-vf', "geq=r=255:g=170:b=40:a='if(lt(hypot(X-256\\,Y-256)\\,220)*gt(hypot(X-256\\,Y-256)\\,150)\\,255\\,0)'",

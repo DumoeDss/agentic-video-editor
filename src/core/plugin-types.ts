@@ -75,6 +75,12 @@ export interface EffectDef extends EntryBase {
    * Lengths in params are project pixels: multiply by env.scale.
    */
   filter?(params: any, env: EffectEnv): string;
+  /**
+   * A drop shadow drawn with the canvas shadow API when the clip is composited (much faster than a
+   * CSS drop-shadow filter). Lengths in device pixels: multiply by env.scale. Only one per clip is
+   * used this way; further shadow effects fall back to `filter`.
+   */
+  shadow?(params: any, env: EffectEnv): { color: string; blur: number; offsetX: number; offsetY: number };
   /** Extra drawing over the clip content, in the clip's local box coordinates (box is clipped). */
   postDraw?(ctx: Ctx2D, params: any, box: Box, env: EffectEnv): void;
   /** How far (device px) the effect can spread pixels beyond the content; used for layer bounds. */

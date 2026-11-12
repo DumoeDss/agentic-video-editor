@@ -59,13 +59,18 @@ export async function renderCmd(argv: string[]): Promise<number> {
   const cpus = os.cpus().length;
   const parallel = values.parallel ? Math.max(1, parseInt(values.parallel, 10)) : Math.max(1, Math.min(4, Math.floor(cpus / 4)));
   const { width, height } = outputSizeFor(p, scale);
-  const frameBytes = width * height * 4;
+  const frameBytes = (width * height * 3) / 2; // I420
   const total = to - from;
   const quiet = values.quiet || values.json;
-  const progress = (msg: string) => {
+  // progress goes to stderr: rewritten in place on a terminal, otherwise one line every ~5 s
+  let lastProgress = 0;
+  const progress = (msg: string, final = false) => {
     if (quiet) return;
     if (process.stderr.isTTY) process.stderr.write(`\r${msg}\x1b[K`);
-    else err(msg);
+    else if (final || Date.now() - lastProgress > 5000) {
+      lastProgress = Date.now();
+      err(msg);
+    }
   };
 
   // ---- start everything that can run in parallel: frame extraction, audio mix, browser
@@ -79,18 +84,27 @@ export async function renderCmd(argv: string[]): Promise<number> {
         if (!fs.existsSync(f)) fs.writeFileSync(f, wavFromFloat(new Float32Array(Math.round((total / p.fps) * SAMPLE_RATE) * 2)));
         return f;
       });
+  const mark = (what: string) => process.env.AVE_PROFILE && err(`[profile] ${what} at ${Date.now() - t0}ms`);
+  mark('loaded');
   const session = await openSession(load, Math.min(parallel, total));
+  mark('browsers ready');
   prefetch.catch(() => {});
   let ffErr = '';
   let encoder: ReturnType<typeof spawn> | null = null;
   try {
     const audioFile = await audioP;
-    const args = ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-framerate', String(p.fps), '-i', 'pipe:0'];
+    mark('audio ready');
+    // frames arrive as I420 BT.709 limited range (converted in the page, see src/render/yuv.ts)
+    const args = [
+      '-v', 'error', '-y',
+      '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', `${width}x${height}`, '-framerate', String(p.fps),
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+      '-i', 'pipe:0',
+    ];
     if (audioFile) args.push('-i', audioFile);
     args.push(
       '-map', '0:v:0',
       ...(audioFile ? ['-map', '1:a:0'] : []),
-      '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
       '-c:v', 'libx264', '-preset', preset, '-crf', crf,
       '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
       ...(audioFile ? ['-c:a', 'aac', '-b:a', preview ? '128k' : '192k', '-ar', String(SAMPLE_RATE)] : []),
@@ -108,7 +122,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
     enc.stdin!.on('error', (e) => (encFailed = new Error(`ffmpeg stopped accepting frames (${e.message}): ${ffErr.trim().slice(-400)}`)));
 
     // ---- ordered sink: pages POST frames in any order; we write them to ffmpeg in order
-    const WINDOW = parallel * 3 + 2;
+    const WINDOW = parallel * 4 + 4;
     const pending = new Map<number, Buffer>();
     let next = from;
     let waiters: Array<() => void> = [];
@@ -126,7 +140,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
           if (done % 5 === 0 || done === total) {
             const el = (Date.now() - tStart) / 1000;
             const fps = done / el;
-            progress(`render ${done}/${total} frames  ${fps.toFixed(1)} fps  eta ${Math.max(0, (total - done) / fps).toFixed(0)}s`);
+            progress(`render ${done}/${total} frames  ${fps.toFixed(1)} fps  eta ${Math.max(0, (total - done) / fps).toFixed(0)}s`, done === total);
           }
         }
         const w = waiters;
@@ -142,19 +156,25 @@ export async function renderCmd(argv: string[]): Promise<number> {
       await flush();
     });
     const all = Array.from({ length: total }, (_, i) => from + i);
+    mark('render start');
     await Promise.all(
       session.pages.map((page, r) =>
         page.evaluate((o) => (window as any).__ave.renderFrames(o), {
           frames: all.filter((_, i) => i % session.pages.length === r),
           scale,
           sink: '/api/sink/video',
-          format: 'rgba',
+          format: 'yuv420',
         }),
       ),
     );
     await chain;
+    mark('all frames written');
+    if (process.env.AVE_PROFILE) {
+      for (const page of session.pages) err(`page profile (ms): ${JSON.stringify(await page.evaluate(() => (window as any).__ave.lastProfile))}`);
+    }
     enc.stdin!.end();
     const code = await encDone;
+    mark('encoder done');
     if (!quiet && process.stderr.isTTY) process.stderr.write('\n');
     if (encFailed) throw encFailed;
     if (code !== 0) throw new Error(`ffmpeg exited with ${code}: ${ffErr.trim().slice(-600)}`);
@@ -162,7 +182,9 @@ export async function renderCmd(argv: string[]): Promise<number> {
     encoder?.kill();
     throw e;
   } finally {
+    const tc = Date.now();
     await session.close();
+    mark(`closed (${Date.now() - tc}ms)`);
   }
   for (const e of session.pageErrors) err(`warning: ${e}`);
   const elapsed = Date.now() - t0;

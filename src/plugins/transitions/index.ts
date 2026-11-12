@@ -5,3 +5,4 @@ export { default as slide } from './slide.ts';
 export { default as wipe } from './wipe.ts';
 export { default as zoom } from './zoom.ts';
 export { default as fadeBlack } from './fadeBlack.ts';
+export { default as iris } from './iris.ts';

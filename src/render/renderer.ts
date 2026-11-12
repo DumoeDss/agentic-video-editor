@@ -16,9 +16,12 @@ export function newCanvas(w: number, h: number): HTMLCanvasElement {
   return c;
 }
 
-/** All canvases use the CPU raster path so preview and export rasterize identically. */
-export function ctx2d(c: HTMLCanvasElement): Ctx2D {
-  const ctx = c.getContext('2d', { willReadFrequently: true, alpha: true, colorSpace: 'srgb' });
+/**
+ * All canvases use the CPU raster path (willReadFrequently) so preview and export rasterize identically.
+ * `opaque` output canvases skip alpha un-premultiplication on readback (faster getImageData).
+ */
+export function ctx2d(c: HTMLCanvasElement, opaque = false): Ctx2D {
+  const ctx = c.getContext('2d', { willReadFrequently: true, alpha: !opaque, colorSpace: 'srgb' });
   if (!ctx) throw new Error('canvas 2d context unavailable');
   return ctx;
 }
@@ -196,10 +199,16 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
   const filterParts: string[] = [];
   let spread = 0;
   const post: Array<{ fn: EffectDef; params: any }> = [];
+  let shadow: { color: string; blur: number; offsetX: number; offsetY: number } | null = null;
   for (const f of (p.filters ?? []) as any[]) {
     const e = reg().effects.get(f.type);
     if (!e) continue;
     const params = evalDeep(f, local);
+    if (e.shadow && !shadow) {
+      shadow = e.shadow(params, effEnv);
+      spread += Math.abs(shadow.offsetX) + Math.abs(shadow.offsetY) + shadow.blur * 1.5;
+      continue;
+    }
     if (e.filter) {
       const s = e.filter(params, effEnv);
       if (s) filterParts.push(s);
@@ -213,7 +222,8 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
   }
   const filter = filterParts.join(' ');
   const blend = BLEND[p.blend ?? 'normal'] ?? 'source-over';
-  const isolate = (!def.singleDraw || post.length > 0) && (opacity < 1 || filter !== '' || blend !== 'source-over');
+  // shadows always need isolation: a shadow drawn inside the clip's own clip path would be cut off
+  const isolate = shadow !== null || ((!def.singleDraw || post.length > 0) && (opacity < 1 || filter !== '' || blend !== 'source-over'));
 
   const drawContent = (ctx: Ctx2D) => {
     ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -263,6 +273,12 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
     target.globalAlpha = opacity;
     target.filter = filter || 'none';
     target.globalCompositeOperation = blend;
+    if (shadow) {
+      target.shadowColor = shadow.color;
+      target.shadowBlur = shadow.blur;
+      target.shadowOffsetX = shadow.offsetX;
+      target.shadowOffsetY = shadow.offsetY;
+    }
     target.drawImage(L.canvas, rect.x, rect.y, rect.w, rect.h, rect.x, rect.y, rect.w, rect.h);
     target.restore();
   } finally {

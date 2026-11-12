@@ -113,8 +113,15 @@ export function parseJsonc(src: string): unknown {
       ({ line, column } = lineCol(src, src.length));
     }
     const lines = src.split('\n');
-    const snippet = line > 0 ? (lines[line - 1] ?? '').replace(/\r$/, '') : '';
-    const clean = msg.replace(/^JSON\.parse: /, '').replace(/\s*\(line \d+ column \d+\)/, '');
-    throw new JsonParseError(`invalid JSON at line ${line}, column ${column}: ${clean}`, line, column, snippet);
+    const show = (n: number) => (n >= 1 && n <= lines.length ? `${String(n).padStart(5)} | ${lines[n - 1].replace(/\r$/, '')}` : '');
+    const snippet = line > 0 ? [show(line - 1), show(line), ' '.repeat(8 + Math.max(0, column - 1)) + '^'].filter(Boolean).join('\n') : '';
+    const clean = msg
+      .replace(/^JSON\.parse: /, '')
+      .replace(/\s*\(line \d+ column \d+\)/, '')
+      .replace(/ in JSON at position \d+/, '');
+    const hint = /Expected ',' or|Unexpected token|Unexpected string|Unexpected number/.test(clean)
+      ? ' (usually a missing comma or bracket at the end of the previous value/line)'
+      : '';
+    throw new JsonParseError(`invalid JSON at line ${line}, column ${column}: ${clean}${hint}`, line, column, snippet);
   }
 }

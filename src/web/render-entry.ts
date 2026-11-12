@@ -3,6 +3,7 @@ import '../core/registries.ts';
 import { createFrameRenderer, ctx2d, newCanvas, outputSize, renderFrame, type FrameRenderer } from '../render/renderer.ts';
 import { PageMedia } from './page-media.ts';
 import { formatTime } from '../core/time.ts';
+import { rgbaToI420 } from '../render/yuv.ts';
 import type { RProject } from '../core/types.ts';
 
 let project: RProject | null = null;
@@ -45,29 +46,44 @@ const api = {
 
   /**
    * Render frames and POST each to `${sink}/${name}`.
-   * format "rgba": raw RGBA bytes (for ffmpeg); "png"/"jpeg": encoded image.
+   * format "rgba": raw RGBA bytes; "yuv420": raw I420 BT.709 limited range (for ffmpeg); "png"/"jpeg": encoded image.
    */
-  async renderFrames(opts: { frames: number[]; names?: string[]; scale: number; sink: string; format: 'rgba' | 'png' | 'jpeg'; quality?: number; hash?: boolean }): Promise<Record<string, string>> {
+  async renderFrames(opts: { frames: number[]; names?: string[]; scale: number; sink: string; format: 'rgba' | 'yuv420' | 'png' | 'jpeg'; quality?: number; hash?: boolean }): Promise<Record<string, string>> {
     const r = rendererFor(opts.scale);
     const { width, height } = outputSize(project!, opts.scale);
     const canvas = newCanvas(width, height);
-    const ctx = ctx2d(canvas);
+    const ctx = ctx2d(canvas, opts.format !== 'png');
+    const raw = opts.format === 'rgba' || opts.format === 'yuv420';
+    const yuv = opts.format === 'yuv420' ? new Uint8Array((width * height * 3) / 2) : null;
     const hashes: Record<string, string> = {};
     let pending: Promise<void> | null = null;
     const LOOKAHEAD = 3;
+    const prof = { prepare: 0, draw: 0, read: 0, wait: 0 };
+    (api as any).lastProfile = prof;
     for (let i = 0; i < opts.frames.length; i++) {
       const f = opts.frames[i];
       for (let j = 1; j <= LOOKAHEAD && i + j < opts.frames.length; j++) media!.prepare(opts.frames[i + j]).catch(() => {});
+      let tp = performance.now();
       await media!.prepare(f);
+      prof.prepare += performance.now() - tp;
+      tp = performance.now();
       renderFrame(r, ctx, f);
+      prof.draw += performance.now() - tp;
+      tp = performance.now();
       const name = opts.names?.[i] ?? String(f);
       let body: BodyInit;
-      if (opts.format === 'rgba' || opts.hash) {
+      if (raw || opts.hash) {
         const data = ctx.getImageData(0, 0, width, height).data;
         if (opts.hash) hashes[name] = await sha256(data);
-        body = opts.format === 'rgba' ? (data as unknown as BodyInit) : await toBlob(canvas, `image/${opts.format}`, opts.quality);
+        // a Blob body is ~10x faster to upload than a typed array in Chromium
+        if (yuv) body = new Blob([rgbaToI420(data, width, height, yuv) as Uint8Array<ArrayBuffer>]);
+        else if (raw) body = new Blob([data]);
+        else body = await toBlob(canvas, `image/${opts.format}`, opts.quality);
       } else body = await toBlob(canvas, `image/${opts.format}`, opts.quality);
+      prof.read += performance.now() - tp;
+      tp = performance.now();
       if (pending) await pending;
+      prof.wait += performance.now() - tp;
       pending = post(`${opts.sink}/${encodeURIComponent(name)}`, body);
     }
     if (pending) await pending;

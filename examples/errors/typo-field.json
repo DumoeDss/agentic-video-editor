@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1280, "height": 720, "fps": 30 },
+  "tracks": [
+    { "id": "main", "type": "visual", "clips": [
+      { "id": "card", "type": "color", "color": "#223344", "start": 0, "durration": 3 },
+      { "id": "title", "type": "text", "text": "Hi", "start": 0, "duration": 3, "fontsize": 80 }
+    ] }
+  ]
+}

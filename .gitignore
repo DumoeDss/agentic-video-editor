@@ -4,3 +4,4 @@ out/
 examples/assets/
 *.log
 tmp/
+.npmrc

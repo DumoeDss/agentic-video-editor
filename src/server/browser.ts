@@ -1,6 +1,7 @@
 // Headless Chromium via playwright-core, reusing an installed Chrome or Edge (no browser download).
 import fs from 'node:fs';
 import { chromium, type Browser, type Page } from 'playwright-core';
+import { redirectTempDir } from './paths.ts';
 
 const ARGS = [
   '--no-proxy-server',
@@ -18,6 +19,8 @@ const ARGS = [
 export class BrowserError extends Error {}
 
 export async function launchBrowser(): Promise<Browser> {
+  // Playwright creates the throw-away Chrome profile in os.tmpdir(): keep it in the tool's temp dir
+  redirectTempDir();
   const tried: string[] = [];
   const exe = process.env.AVE_BROWSER;
   if (exe) {
