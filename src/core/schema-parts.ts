@@ -86,9 +86,12 @@ export function obj<S extends z.ZodRawShape>(shape: S) {
 
 export const num = () => z.number();
 
-export const colorSchema = z.string().superRefine((s, ctx) => {
-  if (!isColor(s)) ctx.addIssue({ code: 'custom', message: `invalid color ${preview(s)}; expected a ${COLOR_FORMATS_HINT}`, input: s });
-});
+export const colorSchema = z
+  .string()
+  .superRefine((s, ctx) => {
+    if (!isColor(s)) ctx.addIssue({ code: 'custom', message: `invalid color ${preview(s)}; expected a ${COLOR_FORMATS_HINT}`, input: s });
+  })
+  .describe('CSS color');
 
 export const easeSchema = z.string().superRefine((s, ctx) => {
   if (!isEasingName(s)) {
@@ -143,7 +146,7 @@ export function anim<T extends z.ZodType>(value: T, what: string) {
       return z.NEVER;
     }
     return r.data;
-  });
+  }).describe(`${what} (animatable)`);
 }
 
 export const vec2 = z.tuple([z.number(), z.number()], {

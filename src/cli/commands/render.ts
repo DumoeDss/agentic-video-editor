@@ -183,7 +183,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
     throw e;
   } finally {
     const tc = Date.now();
-    await session.close();
+    await session.closeFast();
     mark(`closed (${Date.now() - tc}ms)`);
   }
   for (const e of session.pageErrors) err(`warning: ${e}`);

@@ -12,7 +12,13 @@ export interface Session {
   browsers: Browser[];
   pages: Page[];
   pageErrors: string[];
+  /** graceful shutdown (Chrome can take ~2 s to exit on Windows) */
   close(): Promise<void>;
+  /**
+   * Stop the server and leave the browsers running: for CLI commands that exit right after.
+   * Playwright kills its browsers and deletes their temp profiles in a process 'exit' handler.
+   */
+  closeFast(): Promise<void>;
 }
 
 /**
@@ -41,7 +47,7 @@ export async function openSession(load: LoadResult, pageCount = 1): Promise<Sess
     await closeAll();
     throw e;
   }
-  return { server, browsers, pages, pageErrors, close: closeAll };
+  return { server, browsers, pages, pageErrors, close: closeAll, closeFast: () => server.close().catch(() => {}) };
 }
 
 /** Pre-extract (in the background, batched) every exact video frame the given timeline frames need. */

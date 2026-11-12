@@ -52,7 +52,7 @@ const api = {
     const r = rendererFor(opts.scale);
     const { width, height } = outputSize(project!, opts.scale);
     const canvas = newCanvas(width, height);
-    const ctx = ctx2d(canvas, opts.format !== 'png');
+    const ctx = ctx2d(canvas);
     const raw = opts.format === 'rgba' || opts.format === 'yuv420';
     const yuv = opts.format === 'yuv420' ? new Uint8Array((width * height * 3) / 2) : null;
     const hashes: Record<string, string> = {};

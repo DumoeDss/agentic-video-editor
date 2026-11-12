@@ -37,6 +37,8 @@ export function describeSchema(s: any): string {
     case 'pipe':
     case 'transform':
       return desc ?? 'value (animatable)';
+    case 'tuple':
+      return `[${def.items.map((o: any) => describeSchema(o)).join(', ')}]`;
     case 'union':
       return def.options.map((o: any) => describeSchema(o)).join(' | ');
     default:

@@ -3,6 +3,12 @@ import '../core/registries.ts';
 import { redirectTempDir } from '../server/paths.ts';
 import { EXIT, UsageError, err, out } from './util.ts';
 
+// `ave list | head` closes stdout early: that is not an error
+process.stdout.on('error', (e: NodeJS.ErrnoException) => {
+  if (e.code === 'EPIPE') process.exit(process.exitCode ?? 0);
+  throw e;
+});
+
 // never write to the system temp folder (it may be on a full system drive): see src/server/paths.ts
 redirectTempDir();
 
@@ -69,8 +75,10 @@ async function main(): Promise<number> {
   }
 }
 
-main().then((code) => {
-  process.exitCode = code;
-  // make sure stray handles (child processes, watchers) never keep a finished command alive
-  setTimeout(() => process.exit(code), 3000).unref();
+main().then(async (code) => {
+  // Flush stdout/stderr, then exit right away: headless browsers are killed (and their temp
+  // profiles removed) by Playwright's exit handler, which is much faster than a graceful close.
+  await new Promise<void>((r) => process.stdout.write('', () => r()));
+  await new Promise<void>((r) => process.stderr.write('', () => r()));
+  process.exit(code);
 });

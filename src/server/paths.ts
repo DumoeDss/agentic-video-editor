@@ -30,6 +30,16 @@ let redirected = false;
 export function redirectTempDir(): string {
   if (!redirected) {
     fs.mkdirSync(TMP_DIR, { recursive: true });
+    // Chrome sometimes leaves small empty folders behind; drop anything older than a day
+    try {
+      const cutoff = Date.now() - 24 * 3600 * 1000;
+      for (const name of fs.readdirSync(TMP_DIR)) {
+        const p = path.join(TMP_DIR, name);
+        if (fs.statSync(p).mtimeMs < cutoff) fs.rmSync(p, { recursive: true, force: true });
+      }
+    } catch {
+      /* best effort */
+    }
     process.env.TEMP = TMP_DIR;
     process.env.TMP = TMP_DIR;
     process.env.TMPDIR = TMP_DIR;

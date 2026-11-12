@@ -11,7 +11,7 @@ import type { RClip, RProject } from '../core/types.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('canvas');
-const ctx = ctx2d(canvas, true);
+const ctx = ctx2d(canvas);
 const viewer = $('viewer');
 
 let project: RProject | null = null;

@@ -121,7 +121,7 @@ export async function frameCmd(argv: string[]): Promise<number> {
       names.forEach((n, i) => written.push({ file: n, frame: frames[i], time: frames[i] / p.fps, hash: hashes[String(i)] }));
     }
   } finally {
-    await session.close();
+    await session.closeFast();
   }
   for (const e of session.pageErrors) err(`warning: ${e}`);
   const { warnings } = splitIssues(load.issues);

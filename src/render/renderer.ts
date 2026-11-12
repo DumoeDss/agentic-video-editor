@@ -17,11 +17,12 @@ export function newCanvas(w: number, h: number): HTMLCanvasElement {
 }
 
 /**
- * All canvases use the CPU raster path (willReadFrequently) so preview and export rasterize identically.
- * `opaque` output canvases skip alpha un-premultiplication on readback (faster getImageData).
+ * All canvases use the CPU raster path (willReadFrequently) and keep an alpha channel, so preview,
+ * frame export and video export rasterize identically. (Opaque canvases make Chromium switch small
+ * text to LCD sub-pixel antialiasing, which would make the outputs differ.)
  */
-export function ctx2d(c: HTMLCanvasElement, opaque = false): Ctx2D {
-  const ctx = c.getContext('2d', { willReadFrequently: true, alpha: !opaque, colorSpace: 'srgb' });
+export function ctx2d(c: HTMLCanvasElement): Ctx2D {
+  const ctx = c.getContext('2d', { willReadFrequently: true, alpha: true, colorSpace: 'srgb' });
   if (!ctx) throw new Error('canvas 2d context unavailable');
   return ctx;
 }
