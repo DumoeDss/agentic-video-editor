@@ -54,7 +54,7 @@ E:\…\clip-720p30.mp4: video, 1280x720, 30 fps, 8s, video h264 yuv420p, audio a
 ## frame — still frames and contact sheets
 
 ```
-node ave.mjs frame <project.json> --time <t> [--time <t> …] -o <out.png> [--scale s] [--hash] [--json]
+node ave.mjs frame <project.json> --time <t> [--time <t> …] -o <out.png> [--scale s] [--hash] [--json] [--no-daemon]
 node ave.mjs frame <project.json> --sheet <N> -o <sheet.png> [--from t] [--to t] [--cols c] [--width px] [--json]
 node ave.mjs frame <project.json> --every <sec> -o <sheet.png> [--from t] [--to t] [--cols c] [--width px]
 ```
@@ -70,7 +70,15 @@ node ave.mjs frame <project.json> --every <sec> -o <sheet.png> [--from t] [--to 
 - `--every 0.5`: one thumbnail every 0.5 s instead of a count.
 - `--json`: `{ ok, files: [{ file, frame, time, hash? }], elapsedMs, warnings }` (sheet: `files: [{ file, frames }]`).
 
-Typical cost: ~1.5–2 s for the first frame (starting headless Chrome), then ~0.1 s per extra 1080p frame.
+**Warm render daemon.** Starting and stopping headless Chrome costs ~3 s on Windows, so the first
+`frame` call starts a small background process (`node ave.mjs __daemon`, detached, logs to
+`.cache/daemon/daemon.log`) that keeps one Chrome with a render page per project. Later `frame` calls
+send it the job and finish in ~0.7–1.2 s (contact sheet of 16 frames ~1 s). It re-reads the project file
+on every call, is replaced automatically when the tool's sources change, and exits after 10 idle
+minutes. `--no-daemon` (or `AVE_NO_DAEMON=1`) renders in-process with a fresh Chrome instead (~3.5–4 s);
+both paths produce identical pixels. `node ave.mjs daemon status|stop` inspects/stops it.
+
+Typical cost without the daemon: ~2 s to start Chrome + ~0.1 s per 1080p frame + ~1.5 s Chrome shutdown.
 
 ## render — mp4
 
@@ -115,6 +123,13 @@ node ave.mjs list [transitions|effects|text-animations|easings|clip-types] [--js
 All registered plugins with descriptions and parameters (type, range, default) — generated from the
 code, so it always matches what `validate` accepts.
 
+## daemon
+
+```
+node ave.mjs daemon [status|stop] [--json]
+```
+Shows or stops the warm render daemon used by `frame` (see above).
+
 ## init
 
 ```
@@ -131,4 +146,5 @@ Writes a small valid starter project (gradient background + animated title).
 | `AVE_BROWSER` | auto (Chrome, then Edge) | path to chrome.exe / msedge.exe |
 | `AVE_FFMPEG`, `AVE_FFPROBE` | `ffmpeg`, `ffprobe` on PATH | executables |
 | `AVE_PROFILE` | – | print render timing breakdown |
-| `AVE_DEBUG` | – | print stack traces for runtime errors |
+| `AVE_DEBUG` | – | print stack traces for runtime errors and daemon diagnostics |
+| `AVE_NO_DAEMON` | – | `frame` renders in-process (same as `--no-daemon`) |

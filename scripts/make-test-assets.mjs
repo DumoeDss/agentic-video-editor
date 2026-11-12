@@ -92,5 +92,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 80">
   <text x="74" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="700" fill="#f8fafc">ACME</text>
 </svg>
 `;
-fs.writeFileSync(path.join(out, 'logo.svg'), svg);
-console.log('wrote logo.svg');
+if (force || !fs.existsSync(path.join(out, 'logo.svg'))) {
+  fs.writeFileSync(path.join(out, 'logo.svg'), svg);
+  console.log('wrote logo.svg');
+} else console.log('skip  logo.svg');

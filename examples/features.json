@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "name": "feature check",
+  "notes": "Text styles, shapes, fits, crops, blend modes and effects side by side (1280x720, 6 s).",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#202533" },
+  "duration": 6,
+  "tracks": [
+    {
+      "id": "bg",
+      "type": "visual",
+      "clips": [
+        {
+          "id": "radial-bg",
+          "type": "gradient",
+          "start": 0,
+          "duration": 6,
+          "gradient": { "type": "radial", "center": [{ "t": 0, "v": [0.2, 0.3] }, { "t": "end", "v": [0.8, 0.7] }], "radius": 0.9, "stops": [{ "offset": 0, "color": "#3b4a6b" }, { "offset": 1, "color": "#11141c" }] }
+        }
+      ]
+    },
+    {
+      "id": "media",
+      "type": "visual",
+      "clips": [
+        { "id": "contain", "type": "video", "src": "assets/clip-vertical-60.mp4", "start": 0, "duration": 6, "size": [240, 240], "position": [150, 150], "fit": "contain", "radius": 20, "muted": true },
+        { "id": "none-fit", "type": "image", "src": "assets/logo-ring.png", "start": 0, "duration": 6, "size": [240, 240], "position": [410, 150], "fit": "none", "scale": 0.4, "rotation": [{ "t": 0, "v": 0 }, { "t": "end", "v": 360 }] },
+        { "id": "crop-anim", "type": "video", "src": "assets/clip-720p30.mp4", "start": 0, "duration": 6, "speed": 2, "volume": 0.3, "size": [240, 240], "position": [670, 150], "radius": 120,
+          "crop": { "left": [{ "t": 0, "v": 0 }, { "t": 3, "v": 0.4, "ease": "easeInOut" }], "right": 0.1 } },
+        { "id": "flip-blend", "type": "image", "src": "assets/photo-mandelbrot.jpg", "start": 0, "duration": 6, "size": [240, 240], "position": [930, 150], "flipX": true, "blend": "screen", "opacity": 0.9 },
+        { "id": "vignette", "type": "image", "src": "assets/photo-gradient.png", "start": 0, "duration": 6, "size": [240, 240], "position": [1150, 150], "filters": [{ "type": "vignette", "amount": 0.9, "size": 0.3 }, { "type": "sepia", "value": 0.6 }] }
+      ]
+    },
+    {
+      "id": "shapes",
+      "type": "visual",
+      "clips": [
+        { "id": "ellipse", "type": "shape", "shape": "ellipse", "start": 0, "duration": 6, "size": [200, 120], "position": [150, 380],
+          "fill": { "type": "radial", "stops": [{ "offset": 0, "color": "#fde68a" }, { "offset": 1, "color": "#f97316" }] }, "stroke": { "color": "#ffffff", "width": 4 } },
+        { "id": "rounded", "type": "shape", "start": 0, "duration": 6, "size": [200, 120], "position": [410, 380], "radius": [{ "t": 0, "v": 0 }, { "t": 2, "v": 60, "ease": "easeOutBounce" }],
+          "fill": [{ "t": 0, "v": "#22d3ee" }, { "t": 4, "v": "#a855f7" }], "filters": [{ "type": "dropShadow", "blur": 20, "offsetY": 10 }] },
+        { "id": "outline", "type": "shape", "start": 0, "duration": 6, "size": [200, 120], "position": [670, 380], "radius": 16, "stroke": { "color": "#4ade80", "width": [{ "t": 0, "v": 2 }, { "t": 3, "v": 14 }] } },
+        { "id": "spin", "type": "shape", "start": 0, "duration": 6, "size": [110, 110], "position": [930, 380], "radius": 18, "fill": "#f43f5e",
+          "rotation": [{ "t": 0, "v": 0 }, { "t": 2, "v": 180, "ease": "spring" }], "scale": [{ "t": 0, "v": 0.2 }, { "t": 1, "v": 1, "ease": "easeOutElastic" }] },
+        { "id": "blurred", "type": "shape", "start": 0, "duration": 6, "size": [200, 120], "position": [1150, 380], "radius": 30, "fill": "#facc15", "filters": [{ "type": "blur", "radius": [{ "t": 0, "v": 0 }, { "t": 3, "v": 12 }] }] }
+      ]
+    },
+    {
+      "id": "text",
+      "type": "visual",
+      "clips": [
+        { "id": "t-left", "type": "text", "start": 0, "duration": 6, "text": "Left aligned\nsecond line", "align": "left", "anchor": [0, 0], "position": [40, 480],
+          "fontSize": 30, "color": "#e2e8f0", "background": { "color": "rgba(15,23,42,0.85)", "radius": 10, "padding": [10, 16] }, "animIn": { "type": "lines", "duration": 0.8 } },
+        { "id": "t-wrap", "type": "text", "start": 0, "duration": 6, "text": "中文自动换行测试：在最大宽度处断行，标点符号不会出现在行首。Mixed English words wrap too.", "maxWidth": 380, "fontSize": 26, "lineHeight": 1.4,
+          "align": "center", "position": [530, 560], "color": "#ffffff", "stroke": { "color": "#000000", "width": 2 }, "animIn": { "type": "chars", "duration": 1.6, "spread": 0.85 } },
+        { "id": "t-right", "type": "text", "start": 0, "duration": 6, "text": "RIGHT · SPACED", "align": "right", "anchor": [1, 0.5], "position": [1240, 520], "fontSize": 34, "fontWeight": 800, "letterSpacing": 8,
+          "color": { "type": "linear", "angle": 90, "stops": [{ "offset": 0, "color": "#f472b6" }, { "offset": 1, "color": "#60a5fa" }] }, "animIn": { "type": "slide", "direction": "left", "distance": 120 } },
+        { "id": "t-italic", "type": "text", "start": 0, "duration": 6, "text": "Italic serif, rotated", "fontFamily": "Georgia", "fontStyle": "italic", "fontWeight": 400, "fontSize": 34, "rotation": -6,
+          "position": [1000, 620], "color": "#fef3c7", "shadow": { "color": "rgba(0,0,0,0.8)", "blur": 6, "offsetX": 3, "offsetY": 3 }, "animIn": { "type": "pop" }, "animOut": { "type": "blurIn", "duration": 0.6 } },
+        { "id": "t-type", "type": "text", "start": 0.5, "duration": 5.5, "text": "typewriter at 15 cps…", "fontFamily": ["Cascadia Mono", "Consolas"], "fontSize": 24, "align": "left", "anchor": [0, 0.5],
+          "position": [40, 680], "color": "#86efac", "animIn": { "type": "typewriter", "cps": 15 }, "animOut": { "type": "typewriter", "cps": 30 } }
+      ]
+    },
+    {
+      "id": "audio",
+      "type": "audio",
+      "volume": 0.8,
+      "clips": [{ "type": "audio", "src": "assets/music.mp3", "start": 0, "in": 2, "speed": 1.25, "fadeOut": 1 }]
+    }
+  ]
+}

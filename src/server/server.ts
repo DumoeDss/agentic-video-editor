@@ -26,6 +26,8 @@ export interface AveServer {
   url: string;
   port: number;
   state: { rev: number; load: LoadResult; good?: RProject };
+  /** replace the served project with an already-loaded one (bumps the revision) */
+  setLoad(load: LoadResult): void;
   addSink(id: string, h: SinkHandler): void;
   removeSink(id: string): void;
   reload(): Promise<void>;
@@ -266,6 +268,11 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
     url: `http://${host}:${port}`,
     port,
     state,
+    setLoad: (load) => {
+      state.load = load;
+      if (load.project) state.good = load.project;
+      state.rev++;
+    },
     addSink: (id, h) => sinks.set(id, h),
     removeSink: (id) => sinks.delete(id),
     reload,

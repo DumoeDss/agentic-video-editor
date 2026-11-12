@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as esbuild from 'esbuild';
 import { TOOL_ROOT, cacheSubdir } from './paths.ts';
-import { sha1 } from './probe.ts';
+import { sourceFingerprint } from './fingerprint.ts';
 
 export type BundleName = 'render' | 'preview';
 
@@ -12,22 +12,6 @@ const ENTRY: Record<BundleName, string> = {
   render: path.join(TOOL_ROOT, 'src', 'web', 'render-entry.ts'),
   preview: path.join(TOOL_ROOT, 'src', 'web', 'preview-entry.ts'),
 };
-
-function sourceFingerprint(): string {
-  const parts: string[] = [esbuild.version];
-  const walk = (dir: string) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith('.ts')) {
-        const st = fs.statSync(p);
-        parts.push(`${p}:${st.size}:${st.mtimeMs}`);
-      }
-    }
-  };
-  walk(path.join(TOOL_ROOT, 'src'));
-  return sha1(parts.join('|')).slice(0, 16);
-}
 
 const memo = new Map<string, Promise<string>>();
 

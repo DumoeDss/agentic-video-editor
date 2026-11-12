@@ -27,6 +27,7 @@ const USAGE = {
   preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',
   list: 'ave list [transitions|effects|text-animations|easings|clip-types] [--json]',
   init: 'ave init <new-project.json> [--width 1920] [--height 1080] [--fps 30] [--force]',
+  daemon: 'ave daemon [status|stop] [--json]',
 };
 
 const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage: string; about: string }> = {
@@ -38,6 +39,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   preview: { run: lazy('preview', 'previewCmd'), usage: USAGE.preview, about: 'start the read-only web preview (hot reload)' },
   list: { run: lazy('list', 'listCmd'), usage: USAGE.list, about: 'list registered transitions, effects, text animations, easings, clip types' },
   init: { run: lazy('init', 'initCmd'), usage: USAGE.init, about: 'write a minimal starter project' },
+  daemon: { run: lazy('daemon', 'daemonCmd'), usage: USAGE.daemon, about: 'status / stop of the warm render daemon that `frame` keeps for 10 idle minutes' },
 };
 
 function help(): void {
@@ -53,6 +55,7 @@ async function main(): Promise<number> {
     help();
     return cmd ? EXIT.OK : EXIT.USAGE;
   }
+  if (cmd === '__daemon') return (await import('./daemon.ts')).daemonMain();
   const c = commands[cmd];
   if (!c) {
     err(`unknown command "${cmd}". Commands: ${Object.keys(commands).join(', ')} (ave help)`);

@@ -39,7 +39,9 @@ const api = {
     const j = await r.json();
     if (!j.project) throw new Error('project failed to load: ' + JSON.stringify(j.issues?.slice(0, 5)));
     project = j.project as RProject;
+    media?.dispose();
     media = new PageMedia(project);
+    renderers.clear(); // renderers hold the previous project/media (the warm daemon re-inits pages)
     const fontErrors = await media.loadFonts();
     return { fontErrors };
   },

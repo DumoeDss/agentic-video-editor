@@ -130,6 +130,9 @@ let audioSrc: AudioBufferSourceNode | null = null;
 let clockStart = 0;
 let clockT0 = 0;
 let raf = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let tickToken = 0;
+let lastPause = '';
 const videos = new Map<string, HTMLVideoElement>();
 
 async function loadAudio() {
@@ -203,7 +206,7 @@ function startPlayback() {
     const f = Math.floor(t * project.fps + 1e-6);
     if (f >= project.frameCount) {
       frame = project.frameCount - 1;
-      pause();
+      pause('end');
       return;
     }
     if (f !== frame || !(tick as any).drawn) {
@@ -220,10 +223,17 @@ function startPlayback() {
         if (!v.paused && (!c || frame < c.startFrame - 2 || frame > c.endFrame + 2)) v.pause();
       }
     }
-    raf = requestAnimationFrame(tick);
+    schedule();
+  };
+  // rAF for smoothness, plus a timer so playback also advances where rAF is throttled
+  // (hidden or embedded views); whichever fires first runs the tick
+  const schedule = () => {
+    const token = ++tickToken;
+    raf = requestAnimationFrame(() => token === tickToken && tick());
+    timer = setTimeout(() => token === tickToken && tick(), 1000 / Math.max(10, project!.fps));
   };
   (tick as any).drawn = false;
-  raf = requestAnimationFrame(tick);
+  schedule();
 }
 
 function findClip(id: string): RClip | undefined {
@@ -232,7 +242,9 @@ function findClip(id: string): RClip | undefined {
 }
 
 function stopPlaybackClock() {
+  tickToken++;
   cancelAnimationFrame(raf);
+  clearTimeout(timer);
   if (audioSrc) {
     try {
       audioSrc.stop();
@@ -244,7 +256,8 @@ function stopPlaybackClock() {
   }
 }
 
-function pause() {
+function pause(reason = 'user') {
+  lastPause = reason;
   stopPlaybackClock();
   stopVideos();
   playing = false;
@@ -332,7 +345,7 @@ $('timeline').addEventListener('pointerdown', (e) => {
   if (target.classList.contains('label')) return;
   dragging = true;
   $('timeline').setPointerCapture(e.pointerId);
-  if (playing) pause();
+  if (playing) pause('timeline');
   seek(frameFromEvent(e));
 });
 $('timeline').addEventListener('pointermove', (e) => {
@@ -382,7 +395,7 @@ async function loadProject() {
     return;
   }
   const wasPlaying = playing;
-  if (playing) pause();
+  if (playing) pause('reload');
   project = j.project as RProject;
   $('pname').textContent = project.name ?? 'ave preview';
   media?.dispose();
@@ -441,8 +454,11 @@ window.addEventListener('keydown', (e) => {
     return playing;
   },
   lastExact: -1,
+  get lastPause() {
+    return lastPause;
+  },
   async seekExact(f: number) {
-    if (playing) pause();
+    if (playing) pause('seekExact');
     frame = f;
     updateTimeUi();
     await drawExact();

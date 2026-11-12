@@ -133,14 +133,15 @@ await step('render == frame (same frame decoded from the mp4, PSNR)', () => {
 
 await step('determinism: same frame exported twice is pixel-identical', () => {
   const a = JSON.parse(ave('frame', demo, '--time', '165f,335f', '-o', path.join(outDir, 'det-a.png'), '--hash', '--json').stdout);
-  const b = JSON.parse(ave('frame', demo, '--time', '165f,335f', '-o', path.join(outDir, 'det-b.png'), '--hash', '--json').stdout);
+  // second export in a fresh headless Chrome (no warm daemon)
+  const b = JSON.parse(ave('frame', demo, '--time', '165f,335f', '-o', path.join(outDir, 'det-b.png'), '--hash', '--json', '--no-daemon').stdout);
   const lines: string[] = [];
   a.files.forEach((fa: any, i: number) => {
     const fb = b.files[i];
     assert(fa.hash === fb.hash, `frame ${fa.frame}: pixel hash differs`);
     assert(sha256File(fa.file) === sha256File(fb.file), `frame ${fa.frame}: png bytes differ`);
     assert(fa.hash === hashes1[fa.frame] || hashes1[fa.frame] === undefined, `frame ${fa.frame}: differs from the first export`);
-    lines.push(`frame ${fa.frame}: pixels sha256 ${fa.hash.slice(0, 16)}… == ${fb.hash.slice(0, 16)}…, png files identical`);
+    lines.push(`frame ${fa.frame}: pixels sha256 ${fa.hash.slice(0, 16)}… (warm daemon) == ${fb.hash.slice(0, 16)}… (fresh Chrome), png files identical`);
   });
   return lines.join('\n');
 });
@@ -178,10 +179,15 @@ await step('preview page (paused) == `frame` export, pixel hash, same Chrome', a
       await page.evaluate(() => (window as any).__avePreview.seekExact(0));
       await page.evaluate(() => (window as any).__avePreview.togglePlay());
       await page.waitForTimeout(1500);
-      const playing = await page.evaluate(() => ({ f: (window as any).__avePreview.frame, p: (window as any).__avePreview.playing }));
+      const playing = await page.evaluate(() => ({
+        f: (window as any).__avePreview.frame,
+        p: (window as any).__avePreview.playing,
+        why: (window as any).__avePreview.lastPause,
+        s: document.getElementById('status')!.textContent,
+      }));
       await page.evaluate(() => (window as any).__avePreview.togglePlay());
       await page.waitForFunction(() => (window as any).__avePreview.lastExact === (window as any).__avePreview.frame, null, { timeout: 10000 });
-      assert(playing.p && playing.f > 20, `playback did not advance (frame ${playing.f})`);
+      assert(playing.p && playing.f > 20, `playback did not advance: ${JSON.stringify(playing)}`);
       lines.push(`playback: advanced to frame ${playing.f} after 1.5 s, pause -> exact frame redrawn`);
       await page.screenshot({ path: path.join(outDir, 'preview-page.png') });
       return lines.join('\n');

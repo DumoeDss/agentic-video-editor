@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadProject } from '../../server/project-loader.ts';
 import { formatTime } from '../../core/time.ts';
-import { openSession, prefetchVideoFrames } from '../session.ts';
+import type { FrameJob, Written } from '../frame-job.ts';
+import { daemonFrameJob } from '../daemon-client.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseBoundary, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
 
 export const usage =
@@ -37,6 +38,7 @@ export async function frameCmd(argv: string[]): Promise<number> {
       width: { type: 'string' },
       hash: { type: 'boolean' },
       json: { type: 'boolean' },
+      'no-daemon': { type: 'boolean' },
     },
     usage,
   );
@@ -84,46 +86,50 @@ export async function frameCmd(argv: string[]): Promise<number> {
   const scale = values.scale ? parseFloat(values.scale) : 1;
   if (!(scale > 0 && scale <= 4)) throw new UsageError('--scale must be in (0, 4]');
 
-  const session = await (async () => {
-    const pre = prefetchVideoFrames(p, frames);
-    const s = await openSession(load, 1);
-    await pre;
-    return s;
-  })();
-  const written: Array<{ file: string; frame: number; time: number; hash?: string }> = [];
-  try {
-    const page = session.pages[0];
-    if (sheetMode) {
-      const cols = values.cols ? parseInt(values.cols, 10) : Math.min(4, frames.length);
-      const width = values.width ? parseInt(values.width, 10) : cols >= 5 ? 320 : 400;
-      const job = 'sheet';
-      session.server.addSink(job, async (_k, body) => fs.writeFileSync(outFile, body));
-      const title = `${path.basename(p.file)}  ${p.width}x${p.height} ${p.fps}fps  ${formatTime(p.duration)}  — ${frames.length} frames${values.every ? ` every ${values.every}s` : ''}`;
-      await page.evaluate((o) => (window as any).__ave.contactSheet(o), { frames, thumbWidth: width, cols, sink: `/api/sink/${job}`, title });
-      written.push({ file: outFile, frame: frames[0], time: frames[0] / p.fps });
-    } else {
-      const names = outputNames(outFile, frames, p.fps);
-      session.server.addSink('frames', async (key, body) => {
-        const file = names[parseInt(key, 10)];
-        if (!file) throw new Error(`unexpected frame key ${key}`);
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, body);
-      });
-      const hashes: Record<string, string> = await page.evaluate((o) => (window as any).__ave.renderFrames(o), {
-        frames,
-        names: frames.map((_, i) => String(i)),
-        scale,
-        sink: '/api/sink/frames',
-        format,
-        quality: 0.92,
-        hash: !!values.hash,
-      });
-      names.forEach((n, i) => written.push({ file: n, frame: frames[i], time: frames[i] / p.fps, hash: hashes[String(i)] }));
+  const job: FrameJob = sheetMode
+    ? (() => {
+        const cols = values.cols ? parseInt(values.cols, 10) : Math.min(4, frames.length);
+        const thumbWidth = values.width ? parseInt(values.width, 10) : cols >= 5 ? 320 : 400;
+        const title = `${path.basename(p.file)}  ${p.width}x${p.height} ${p.fps}fps  ${formatTime(p.duration)}  — ${frames.length} frames${values.every ? ` every ${values.every}s` : ''}`;
+        return { mode: 'sheet', frames, scale: 1, format: 'png', hash: false, sheet: { file: outFile, thumbWidth, cols, title } } as FrameJob;
+      })()
+    : { mode: 'frames', frames, files: outputNames(outFile, frames, p.fps), scale, format, hash: !!values.hash };
+
+  let written: Written[] | null = null;
+  let pageErrors: string[] = [];
+  const useDaemon = !values['no-daemon'] && !process.env.AVE_NO_DAEMON;
+  if (useDaemon) {
+    const r = await daemonFrameJob(load.file, job);
+    if (r?.invalid) {
+      // the file changed between our validation and the daemon's
+      if (values.json) printJson({ ok: false, file: load.file, ...splitIssues(r.invalid) });
+      else {
+        printIssues(r.invalid);
+        err('project is invalid; nothing rendered');
+      }
+      return EXIT.INVALID;
     }
-  } finally {
-    await session.closeFast();
+    if (r?.error) throw new Error(r.error);
+    if (r?.written) {
+      written = r.written;
+      pageErrors = r.pageErrors ?? [];
+    }
   }
-  for (const e of session.pageErrors) err(`warning: ${e}`);
+  if (!written) {
+    // in-process fallback (also used with --no-daemon): loads Playwright only when needed
+    const { openSession, prefetchVideoFrames } = await import('../session.ts');
+    const { runFrameJob } = await import('../frame-job.ts');
+    const pre = prefetchVideoFrames(p, frames);
+    const session = await openSession(load, 1);
+    try {
+      await pre;
+      written = await runFrameJob(session.server, session.pages[0], p, job);
+      pageErrors = session.pageErrors;
+    } finally {
+      await session.closeFast();
+    }
+  }
+  for (const e of pageErrors) err(`warning: ${e}`);
   const { warnings } = splitIssues(load.issues);
   if (values.json) {
     printJson({ ok: true, files: written.map((w) => (sheetMode ? { file: w.file, frames } : w)), elapsedMs: Date.now() - t0, warnings });
