@@ -85,6 +85,9 @@ Extending (a transition, an effect, a clip type in one file): [docs/extending.md
 - **HTML clips**: animations of `::before`/`::after` are not shown; `<video>`/`<audio>` inside a document
   are not driven; text drawn on a canvas inside a document is not checked by `ave layout`.
 - **Color windows** do not track motion (keyframe them); no tracker.
+- **Editor**: rich text runs, masks, `.glsl` and module code are edited in the file; one copy made by
+  `repeat` cannot be deleted on its own (edit the `repeat`); while dragging on the canvas the picture
+  updates on release.
 - **Media**: verified with ffmpeg-made files in real-world shapes (VFR, rotation, 10-bit, HDR10 tone-mapped
   to SDR, alpha WebM/ProRes, offset timestamps); GIF and animated WebP are stills; not verified with footage
   from actual phones and cameras.
