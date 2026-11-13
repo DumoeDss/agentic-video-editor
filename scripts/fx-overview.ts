@@ -100,7 +100,7 @@ const thumb = (cols: number) => {
 // ------------------------------------------------------------------ transitions
 const transitions = reg()
   .transitions.list()
-  .filter((t) => !t.custom && (!only || only.includes(t.name)));
+  .filter((t) => !t.custom && (!t.legacy || only?.includes(t.name)) && (!only || only.includes(t.name)));
 const SEG = 2.4;
 const TD = 1.2;
 if (transitions.length) {
@@ -144,7 +144,7 @@ if (transitions.length) {
 const effects = reg()
   .effects.list()
   // (shake moves the clip and dropShadow follows its alpha: nothing to see on an adjustment layer)
-  .filter((e) => !e.custom && e.name !== 'shake' && e.name !== 'dropShadow' && (!only || only.includes(e.name)));
+  .filter((e) => !e.custom && (!e.legacy || only?.includes(e.name)) && e.name !== 'shake' && e.name !== 'dropShadow' && (!only || only.includes(e.name)));
 if (effects.length) {
   const base: unknown[] = [];
   const adj: unknown[] = [];

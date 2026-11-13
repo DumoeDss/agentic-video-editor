@@ -6,6 +6,7 @@ import { animNum, colorSchema } from '../../core/schema-parts.ts';
 
 const vignette: EffectDef = {
   name: 'vignette',
+  legacy: 'lensVignette',
   category: 'lens',
   description: 'darken the edges of the clip; amount 0..1 (opacity at the corners), size 0..1 (where darkening starts)',
   params: {

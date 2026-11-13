@@ -6,6 +6,7 @@ import { vec2 } from '../../core/schema-parts.ts';
 
 const iris: TransitionDef = {
   name: 'iris',
+  legacy: 'circleReveal',
   description: 'circular reveal: "open" grows a circle showing B; "close" shrinks a circle of A; center = [x, y] fractions of the frame; softness in px',
   params: {
     mode: z.enum(['open', 'close']).default('open'),

@@ -39,6 +39,7 @@ const directionalBlur: EffectDef = {
 
 const zoomBlur: EffectDef = {
   name: 'zoomBlur',
+  legacy: 'zoomBurst',
   category: 'blur',
   description: 'radial (zoom) blur around `center` (fractions of the clip box); `amount` = scale spread, e.g. 0.15',
   params: {

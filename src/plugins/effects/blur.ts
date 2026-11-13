@@ -4,6 +4,7 @@ import { animNum } from '../../core/schema-parts.ts';
 
 const blur: EffectDef = {
   name: 'blur',
+  legacy: 'softBlur',
   category: 'blur',
   description: 'gaussian blur; radius in canvas pixels (animatable)',
   params: { radius: animNum('blur radius in pixels', 0) },

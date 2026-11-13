@@ -13,10 +13,12 @@ export function glTransition(o: {
   /** GLSL defining vec4 transition(vec2 uv) */
   glsl: string;
   uniforms?: (params: any, env: { width: number; height: number; scale: number }) => Record<string, UniformValue>;
+  legacy?: string;
 }): TransitionDef {
   return {
     name: o.name,
     description: o.description,
+    ...(o.legacy ? { legacy: o.legacy } : {}),
     category: o.category,
     params: o.params,
     defaultEase: o.ease ?? 'easeInOut',

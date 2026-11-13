@@ -39,7 +39,8 @@ for (const kind of ['transitions', 'effects'] as const) {
       const ps = Object.entries(e.params as Record<string, unknown>).map(([k, s]) => param(k, s));
       const ease = kind === 'transitions' ? `default ease \`${e.defaultEase}\`; ` : '';
       const drop = kind === 'effects' && DROP_IN[e.name] ? `<br>*library drop-in*: \`${esc(JSON.stringify(DROP_IN[e.name]))}\`` : '';
-      lines.push(`| \`${e.name}\` | ${e.gpu || e.custom ? 'gpu' : '2d'} | ${esc(e.description)} | ${ease}${ps.join('<br>') || '–'}${drop} |`);
+      const legacy = e.legacy ? `*legacy — use \`${e.legacy}\` (kept for existing projects, not in the library)*: ` : '';
+      lines.push(`| \`${e.name}\` | ${e.gpu || e.custom ? 'gpu' : '2d'} | ${legacy}${esc(e.description)} | ${ease}${ps.join('<br>') || '–'}${drop} |`);
     }
     lines.push('');
   }

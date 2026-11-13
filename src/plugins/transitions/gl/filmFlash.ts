@@ -5,6 +5,7 @@ import { glTransition, PX } from '../../gpu-defs.ts';
 
 export default glTransition({
   name: 'filmFlash',
+  legacy: 'glowFlash',
   description: 'a film flash frame: warm overexposure with grain and a slight flicker swallows A; B fades out of the light',
   category: 'film',
   ease: 'linear',

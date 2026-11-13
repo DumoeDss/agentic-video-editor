@@ -4,6 +4,7 @@ import type { TransitionDef } from '../../core/plugin-types.ts';
 
 const wipe: TransitionDef = {
   name: 'wipe',
+  legacy: 'softWipe',
   description: 'a straight edge travels across the frame revealing B; direction = where the edge moves; softness in px',
   params: {
     direction: z.enum(['left', 'right', 'up', 'down']).default('right'),

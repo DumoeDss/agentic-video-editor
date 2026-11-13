@@ -6,6 +6,7 @@ const DIRS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] } as cons
 
 const slide: TransitionDef = {
   name: 'slide',
+  legacy: 'push',
   description:
     'slide in the direction of motion. mode "push": both move; "cover": B slides over A; "reveal": A slides away uncovering B',
   params: {

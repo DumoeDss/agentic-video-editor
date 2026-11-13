@@ -4,6 +4,7 @@ import { animNum, colorSchema } from '../../core/schema-parts.ts';
 
 const glow: EffectDef = {
   name: 'glow',
+  legacy: 'bloom',
   category: 'light',
   description: 'bloom: adds a blurred copy of the clip; radius px, intensity 0..4 (1 = one copy), optional tint color',
   params: {
