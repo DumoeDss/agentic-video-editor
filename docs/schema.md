@@ -257,6 +257,9 @@ a group's own length); a clip may still set an explicit `start` to pin itself.
 - If the clip is longer than the remaining media, the last frame is held (a warning tells you by how much).
 - `duration` may be omitted: the clip then lasts until the end of the media `(mediaDuration − in) / speed`.
 - The video's own audio is mixed unless `muted` (speed changes keep the pitch).
+- `"frameBlend": true` (slow motion, `speed` < 1): instead of showing each source frame several times (a
+  stutter), every output frame blends the two source frames around its source time in proportion —
+  smoother, a little soft. Off by default; frames that fall on a source frame are unchanged.
 
 ### image
 `src` (png, jpg, webp, gif (first frame), bmp, avif, svg), `fit`, `crop`.
