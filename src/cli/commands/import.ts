@@ -7,7 +7,7 @@ import { EXIT, UsageError, err, out, parse, printJson } from '../util.ts';
 import { HfError, fetchItem, localItem, registryBase, registryIndex, type HfSource } from '../../hyperframes/registry.ts';
 import { analyzeItem, convertItem, remoteRefs } from '../../hyperframes/convert.ts';
 import { libraryComponentsDir, licenseOf, projectComponentsDir, updateMeta, validId, writePreset, type ComponentMeta } from '../../hyperframes/preset.ts';
-import { TMP_DIR } from '../../server/paths.ts';
+import { renderPreview } from '../../hyperframes/preview.ts';
 import { scanHtmlDoc } from '../../core/html-doc.ts';
 
 export const usage =
@@ -15,42 +15,14 @@ export const usage =
   '                         [--font "Family=file.ttf"]... [--allow-asset-hosts] [--force] [--no-verify] [--json]\n' +
   '       ave import hyperframes --list [text] [--json]';
 
-/** Render one frame of the new preset in a throw-away project: errors refuse it, warnings are kept, the frame is its poster. */
-async function verify(dir: string, meta: ComponentMeta): Promise<{ errors: string[]; warnings: string[]; poster?: Buffer }> {
-  const { loadProject } = await import('../../server/project-loader.ts');
-  const { runJob } = await import('../frame-job.ts');
-  const tmp = path.join(TMP_DIR, `hf-verify-${meta.id}-${process.pid}`);
-  fs.mkdirSync(tmp, { recursive: true });
-  try {
-    const [W, H] = meta.size ?? [1920, 1080];
-    const file = path.join(tmp, 'verify.json');
-    const src = path.relative(tmp, path.join(dir, meta.entry)).replace(/\\/g, '/');
-    fs.writeFileSync(
-      file,
-      JSON.stringify({
-        schemaVersion: 1,
-        canvas: { width: W, height: H, fps: 30, background: '#2b303b' },
-        tracks: [{ id: 'v', type: 'visual', clips: [{ id: 'component', type: 'html', src, start: 0, duration: meta.duration }] }],
-      }),
-    );
-    const load = await loadProject(file);
-    const errors = load.issues.filter((i) => i.severity === 'error').map((i) => i.message);
-    const warnings = load.issues.filter((i) => i.severity === 'warning').map((i) => i.message);
-    if (!load.ok || !load.project) return { errors: errors.length ? errors : ['the converted clip does not load'], warnings };
-    const poster = path.join(tmp, 'poster.png');
-    // an overlay transition covers the frame in its middle: its poster shows it on the way in
-    const frame = Math.min(load.project.frameCount - 1, Math.round(meta.duration * (meta.category === 'transition' ? 0.3 : 0.6) * 30));
-    try {
-      const r = await runJob(load, { mode: 'frames', frames: [frame], files: [poster], scale: Math.min(1, 640 / W), format: 'png', hash: false });
-      if (r.invalid) return { errors: r.invalid.filter((i) => i.severity === 'error').map((i) => i.message), warnings };
-      warnings.push(...r.pageErrors);
-    } catch (e) {
-      return { errors: [String((e as Error).message ?? e).replace(/^(?:page|frame)\.evaluate: (?:Error: )?/, '').replace(/\[ave:\w+:(?:retry|fatal):[^\]]*\] ?/g, '').split('\n')[0]], warnings };
-    }
-    return { errors: [], warnings, poster: fs.existsSync(poster) ? fs.readFileSync(poster) : undefined };
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+/**
+ * Render the new preset in a throw-away project: errors refuse it, warnings are kept; the poster
+ * (library card) and the looping preview (shown on hover) go into its folder.
+ */
+async function verify(dir: string, meta: ComponentMeta): Promise<{ errors: string[]; warnings: string[] }> {
+  // an overlay transition covers the frame in its middle: its poster shows it on the way in
+  const r = await renderPreview(dir, meta, { poster: path.join(dir, 'poster.png'), preview: path.join(dir, 'preview.mp4') }, { posterAt: meta.category === 'transition' ? 0.3 : 0.6 });
+  return { errors: r.errors, warnings: r.warnings };
 }
 
 export async function importCmd(argv: string[]): Promise<number> {
@@ -148,7 +120,6 @@ export async function importCmd(argv: string[]): Promise<number> {
         m.fonts.fallback = fallback;
         m.notes.push(...warnings.filter((w) => !/font "[^"]+" is not available/.test(w)));
       });
-      if (v.poster) fs.writeFileSync(path.join(dir, 'poster.png'), v.poster);
       meta.fonts.fallback = fallback;
     }
     const entry = path.join(dir, meta.entry);
