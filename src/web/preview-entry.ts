@@ -693,6 +693,10 @@ window.addEventListener('keydown', (e) => {
   get frame() {
     return frame;
   },
+  /** the revision of the project shown (scripts wait for an edit to arrive) */
+  get rev() {
+    return rev;
+  },
   get playing() {
     return playing;
   },

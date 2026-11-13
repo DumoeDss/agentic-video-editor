@@ -146,6 +146,7 @@ More measurements (HTML clips, module clips, color grading, lyric motion) are in
 npm test                       # unit tests (~200, ~1 min)
 npm run typecheck
 npm run acceptance             # end-to-end acceptance, report in out/acceptance/ (needs npm run assets)
+node scripts/soak.ts           # the editor open for 200 edits and renders: memory of the server, daemon, browsers; the frame cache at its limit
 node scripts/frame-hashes.ts a.json --out h.json   # SHA-256 of every frame (--compare h.json after a change)
 ```
 
