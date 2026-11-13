@@ -20,6 +20,8 @@ export interface FrameJob {
   boxes?: boolean;
   /** draw a pixel grid with coordinates every `grid` canvas px (frames) */
   grid?: number;
+  /** frames: HTML clips without their texts (`ave layout`'s readability check) */
+  hideText?: boolean;
   sheet?: {
     file: string;
     thumbWidth: number;
@@ -118,6 +120,7 @@ export async function runFrameJob(server: AveServer, page: Page, p: RProject, jo
       hash: job.hash,
       boxes: job.boxes,
       grid: job.grid,
+      hideText: job.hideText,
     });
     return { written: files.map((file, i) => ({ file, frame: job.frames[i], time: job.frames[i] / p.fps, hash: hashes[String(i)] })) };
   } finally {

@@ -11,7 +11,7 @@
 import { evalDeep } from '../core/anim.ts';
 import { hash32, rand01, rng } from '../core/random.ts';
 import { clipKey, type AssetInfo, type RClip, type RProject } from '../core/types.ts';
-import { htmlClipModule, UNCHANGED } from './html-clip.ts';
+import { htmlClipModule, UNCHANGED, type HtmlClipInstance, type HtmlTextRun } from './html-clip.ts';
 
 /** Warnings of module / HTML clips seen by this page (ctx.warn, determinism checks), oldest first. */
 export const clipWarnings: Array<{ clip: string; kind: 'module' | 'html'; message: string }> = [];
@@ -138,6 +138,8 @@ async function mapStack(stack: string): Promise<string> {
 export class ModuleHost {
   private project: RProject;
   private instances = new Map<string, Instance>();
+  /** HTML clips drawn without their texts (the readability check's picture behind them); part of the frame cache key */
+  hideText = false;
   constructor(project: RProject) {
     this.project = project;
   }
@@ -155,7 +157,22 @@ export class ModuleHost {
   }
 
   private key(local: number, w: number, h: number): string {
-    return `${local.toFixed(6)}@${w}x${h}`;
+    return `${local.toFixed(6)}@${w}x${h}${this.hideText ? '#notext' : ''}`;
+  }
+
+  /** The texts of an HTML clip at clip time `local` (document px = clip box px); [] for other clips. */
+  htmlText(clip: RClip, local: number, scale: number): Promise<HtmlTextRun[]> {
+    const inst = this.instance(clip);
+    if (inst.asset.kind !== 'html') return Promise.resolve([]);
+    const job = inst.queue.then(async () => {
+      await this.ensureReady(inst, scale);
+      if (inst.sequential) await this.preroll(inst, local, scale);
+      const runs = await (inst.state.__html as HtmlClipInstance).textRuns(this.context(inst, local, scale, true) as any);
+      inst.lastLocal = local;
+      return runs;
+    });
+    inst.queue = job.catch(() => undefined);
+    return job;
   }
 
   private instance(clip: RClip): Instance {
@@ -220,6 +237,7 @@ export class ModuleHost {
       warn: (m: string) => this.warnClip(inst, String(m)),
       fonts: p.fonts.map((f) => ({ family: f.family, url: p.assets[f.asset]?.url ?? '', weight: f.weight, style: f.style })),
       features: [...(this.project.browserFeatures ?? [])],
+      ...(this.hideText ? { hideText: true } : {}),
     };
   }
 

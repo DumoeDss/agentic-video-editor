@@ -25,7 +25,7 @@ const USAGE = {
     '                 [--from t] [--to t] [--cols c] [--width px (of each thumbnail)] [--boxes] [--waveform] [--json]\n' +
     '   media = a video, a song or a rendered mp4, shown as it is (no project needed)\n' +
     '   time formats: 2.5 | 2.5s | 75f | 0:02.5',
-  layout: 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--json]',
+  layout: 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--no-lyric-contrast] [--json]',
   audio: 'ave audio <project.json | media> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]',
   render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json]',
   preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',

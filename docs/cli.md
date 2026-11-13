@@ -166,8 +166,8 @@ Typical cost without the daemon: ~2 s to start Chrome + ~0.1 s per 1080p frame +
 ## layout — boxes and collisions
 
 ```
-node ave.mjs layout <project.json> --time <t> [--time <t> …] [--all] [--no-contrast] [--json]
-node ave.mjs layout <project.json> --every <sec> [--all] [--no-contrast] [--json]      # sample the whole film: only the problems
+node ave.mjs layout <project.json> --time <t> [--time <t> …] [--all] [--no-contrast] [--no-lyric-contrast] [--json]
+node ave.mjs layout <project.json> --every <sec> [--all] [--no-contrast] [--no-lyric-contrast] [--json]      # sample the whole film: only the problems
 ```
 Every clip visible at the time, in draw order (groups indented), with its box on the canvas after
 position/anchor/scale/rotation/groups, the **measured** text size and the area its glyphs actually cover
@@ -204,15 +204,22 @@ frame 30 @ 00:01.000 — 4 visible clip(s), canvas 1280×720
 - `--json`: per frame `items` (every box, `decorative: true` when marked), `warnings` (the problems),
   `folded` (with `quiet`: `scrim | cover | decorative`), `readability`.
 - **Readability** (`readability:` warnings): the frames with text are rendered twice — as they are and
-  with every text clip invisible — and each text clip's glyphs are compared with the pixels right around
-  them in the final frame (where a shadow, a stroke or a plate would be). A contrast below 3:1 (4.5:1 for
+  without their texts (text clips and lyric motion clips invisible, the glyphs inside HTML clips
+  transparent) — and each text's glyphs are compared with the pixels right around them in the final
+  frame (where a shadow, a stroke or a plate would be). Checked: **text clips** (the measured glyph box),
+  **the texts inside HTML clips** — the built-in title components and imported ones included: each
+  element's text with its box and computed color, read from the document at that frame (HTML and SVG
+  `<text>`; not text drawn on a canvas inside the document) — and **lyric motion layers** (`"mode":
+  "layer"`: the pixels the layer changes; `--no-lyric-contrast` leaves them out, `"decorative": true`
+  leaves one clip out). A contrast below 3:1 (4.5:1 for
   text under ~28 px at 1080p), or an outline that mostly touches areas as bright as the text, is reported
   with the area and what to do: `hard to read: "title" 1.7:1 against the picture right around it (needs
-  3:1 …)`. This sees the picture (a title on a bright sky), which box geometry cannot; it covers `text`
-  clips (not the text inside HTML clips). `--no-contrast` skips the two renders. `--json`: `readability`
-  per frame (`id, ratio, need, touching, busy, rect, message`).
-- `--every <sec>`: frames over the whole film; the output lists only the problems, a summary and the
-  folded count.
+  3:1 …)`, `hard to read: text "50" in HTML clip "chart" 2.6:1 …`. This sees the picture (a title on a
+  bright sky), which box geometry cannot. `--no-contrast` skips the renders. `--json`: `readability` per
+  frame (`id, source (text | html | lyricMotion), text (HTML), ratio, need, touching, busy, rect, message`).
+- `--every <sec>`: frames over the whole film; the output lists only the problems — each once, at the
+  first sampled frame it shows, with the later times it recurs (`— again at 10, 11, 12 s`) — a summary
+  and the folded count.
 - Off-canvas: the area runs past an edge, or is entirely outside.
 - `--json`: `{ ok, file, canvas, frames: [{ frame, time, items: [{ id, type, track, trackIndex, groups,
   path, local, opacity, size{w,h}, corners[[x,y]×4], bounds{x,y,w,h}, ink?, text?, group?, transition? }],

@@ -25,6 +25,30 @@ import type { AssetInfo, RClip, RProject } from '../core/types.ts';
 /** render() result: the picture did not change since the clip's previous frame (no new raster). */
 export const UNCHANGED = Symbol('ave.html.unchanged');
 
+/** A text of an HTML clip's document at one time: its box (document px = clip box px), color and size. */
+export interface HtmlTextRun {
+  /** the first characters, for messages */
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** the tallest line box (px) */
+  line: number;
+  /** computed font size (px) */
+  size: number;
+  /** the glyphs' fill color as CSS ("rgb(…)" / "rgba(…)") */
+  color: string;
+  /** opacity of the element and its ancestors */
+  opacity: number;
+}
+
+/** Hides every glyph of a document (backgrounds, borders, images stay): the picture behind its texts. */
+const HIDE_TEXT_CSS =
+  '*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;' +
+  '-webkit-text-stroke-color:transparent!important;text-decoration-color:transparent!important;caret-color:transparent!important}' +
+  'svg text,svg tspan,svg textPath{fill:transparent!important;stroke:transparent!important}';
+
 export interface HtmlRenderCtx {
   canvas: HTMLCanvasElement;
   width: number;
@@ -40,6 +64,8 @@ export interface HtmlRenderCtx {
   state: Record<string, any>;
   warn(msg: string): void;
   getContext(type: '2d', attrs?: Record<string, unknown>): CanvasRenderingContext2D;
+  /** draw the document without its texts (`ave layout`'s readability check: the picture behind them) */
+  hideText?: boolean;
 }
 
 let host: HTMLDivElement | null = null;
@@ -430,6 +456,76 @@ export class HtmlClipInstance {
   async render(ctx: HtmlRenderCtx): Promise<typeof UNCHANGED | undefined> {
     const t0 = performance.now();
     this.stats.frames++;
+    await this.seek(ctx);
+    this.stats.seekMs += performance.now() - t0;
+    this.setTextHidden(!!ctx.hideText);
+    return this.hic ? this.rasterHic(ctx) : this.rasterForeignObject(ctx);
+  }
+
+  /** The texts of the document at `ctx.time` (seeked as for a frame), largest first. */
+  async textRuns(ctx: HtmlRenderCtx): Promise<HtmlTextRun[]> {
+    await this.seek(ctx);
+    const win = this.win;
+    const doc = this.doc;
+    const byEl = new Map<Element, { rects: DOMRect[]; text: string }>();
+    const walker = doc.createTreeWalker(doc.body, 4 /* NodeFilter.SHOW_TEXT */);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const t = (n.textContent ?? '').replace(/\s+/g, ' ').trim();
+      const el = n.parentElement;
+      if (!t || !el || /^(script|style|template|noscript|title)$/i.test(el.tagName)) continue;
+      const range = doc.createRange();
+      range.selectNodeContents(n);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
+      if (!rects.length) continue;
+      const e = byEl.get(el) ?? { rects: [], text: '' };
+      e.rects.push(...rects);
+      e.text = (e.text + ' ' + t).trim();
+      byEl.set(el, e);
+    }
+    const out: HtmlTextRun[] = [];
+    for (const [el, e] of byEl) {
+      const cs = win.getComputedStyle(el);
+      if (cs.visibility !== 'visible') continue;
+      let opacity = 1;
+      for (let a: Element | null = el; a && a !== doc.documentElement; a = a.parentElement) opacity *= parseFloat(win.getComputedStyle(a).opacity || '1');
+      const svg = el instanceof win.SVGElement;
+      const fill = svg ? cs.fill : cs.webkitTextFillColor || cs.color;
+      const color = /^rgba?\(/.test(fill) ? fill : cs.color;
+      const alpha = /^rgba\([^)]*,\s*([\d.]+)\)$/.exec(color);
+      if (alpha && parseFloat(alpha[1]) < 0.05) continue;
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      let line = 0;
+      for (const r of e.rects) {
+        x0 = Math.min(x0, r.left);
+        y0 = Math.min(y0, r.top);
+        x1 = Math.max(x1, r.right);
+        y1 = Math.max(y1, r.bottom);
+        line = Math.max(line, r.height);
+      }
+      out.push({ text: e.text.slice(0, 40), x: x0, y: y0, w: x1 - x0, h: y1 - y0, line, size: parseFloat(cs.fontSize) || line, color, opacity });
+    }
+    return out.sort((a, b) => b.size - a.size);
+  }
+
+  private hideStyle: HTMLStyleElement | null = null;
+  /** Hide (or show again) every glyph of the document. */
+  private setTextHidden(on: boolean): void {
+    if (on === !!this.hideStyle) return;
+    if (on) {
+      this.hideStyle = this.doc.createElement('style');
+      this.hideStyle.textContent = HIDE_TEXT_CSS;
+      (this.doc.head ?? this.doc.documentElement).appendChild(this.hideStyle);
+    } else {
+      this.hideStyle!.remove();
+      this.hideStyle = null;
+    }
+  }
+
+  /** Vars, counters and the drivers at `ctx.time`; the work a seek handed over; the fonts it needs. */
+  private async seek(ctx: HtmlRenderCtx): Promise<void> {
     this.applyVars(ctx.params, false);
     const ave = this.win.ave;
     ave.time = ctx.time;
@@ -457,8 +553,6 @@ export class HtmlClipInstance {
     }
     // text that appears at this time may need a font that is not loaded yet
     if (this.doc.fonts.status !== 'loaded') await this.doc.fonts.ready;
-    this.stats.seekMs += performance.now() - t0;
-    return this.hic ? this.rasterHic(ctx) : this.rasterForeignObject(ctx);
   }
 
   private async rasterHic(ctx: HtmlRenderCtx): Promise<undefined> {

@@ -32,8 +32,11 @@ const corners = (m: Mat, x: number, y: number, w: number, h: number): Array<[num
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const rr = (r: Rect): Rect => ({ x: r2(r.x), y: r2(r.y), w: r2(r.w), h: r2(r.h) });
 
-/** Every visible clip at `frame`, in draw order, with geometry in canvas (project) pixels. */
-export function collectLayout(r: FrameRenderer, frame: number): LayoutItem[] {
+/**
+ * Every visible clip at `frame`, in draw order, with geometry in canvas (project) pixels. `onClip`: each
+ * visible clip with its exact clip-local time (the item's `local` is rounded).
+ */
+export function collectLayout(r: FrameRenderer, frame: number, onClip?: (clip: RClip, local: number, item: LayoutItem) => void): LayoutItem[] {
   const p = r.project;
   const out: LayoutItem[] = [];
   const env: DrawEnv = { project: p, scale: 1, frame, time: frame / p.fps, media: r.media, measure: r.measure };
@@ -91,6 +94,7 @@ export function collectLayout(r: FrameRenderer, frame: number): LayoutItem[] {
       if (ink) item.ink = rr(bounds(corners(g.matrix, ink.x, ink.y, ink.w, ink.h)));
     }
     out.push(item);
+    onClip?.(clip, local, item);
     if (clip.children) {
       const f = groupContentFrame(clip, local, p.fps);
       visitItems(itemsAt(clip.children, f, p.fps), { ...env, frame: f, time: f / p.fps, parentBox: g.box }, g.matrix, [...groups, clip.id], opacity, trackId, trackIndex, deco);

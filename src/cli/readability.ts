@@ -1,9 +1,14 @@
 // Is each text readable on the picture it is drawn on? (ave layout; docs/cli.md#layout)
-// The frame is rendered twice — as it is, and with every text clip invisible (the picture behind the
-// texts) — and for every text clip on screen: its glyph fill (pixels that changed, of the text's own
-// color), the ring of pixels right around the glyphs in the final frame (where a shadow, a stroke or a
-// plate would be), the contrast between the two (WCAG ratio of relative luminance), the share of the
-// ring as bright as the text, and how busy the picture behind it is. Geometry is what `layout` measures.
+// The frame is rendered twice — as it is, and without its texts (text clips and lyric motion clips
+// invisible, the texts inside HTML clips transparent: the picture behind the texts) — and for every
+// text on screen: its glyph fill (pixels that changed, of the text's own color), the ring of pixels right
+// around the glyphs in the final frame (where a shadow, a stroke or a plate would be), the contrast
+// between the two (WCAG ratio of relative luminance), the share of the ring as bright as the text, and
+// how busy the picture behind it is. Where the texts are:
+//   text clips          the glyph box `layout` measures, the clip's color
+//   HTML clips          each element's text: its boxes and computed color from the document at that
+//                       frame (title components are HTML clips), mapped onto the canvas
+//   lyric motion        the pixels the layer changes inside its box ("mode": "layer" only)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -14,9 +19,31 @@ import { parseJsonc } from '../core/jsonc.ts';
 import { expandProject } from '../core/expand.ts';
 import { Reporter } from '../core/errors.ts';
 
+/** One text to check: where it is on the canvas and what it should look like. */
+export interface TextArea {
+  /** the clip */
+  id: string;
+  source: 'text' | 'html' | 'lyricMotion';
+  /** how the message names it: `"title"`, `text "Product" in HTML clip "title"` */
+  label: string;
+  /** canvas px */
+  rect: Rect;
+  /** the glyphs' color, when known */
+  color?: string;
+  /** glyph size in canvas px (default: the rect's height) */
+  size?: number;
+  /** line height in canvas px (the ring's radius follows it; default: the rect's height) */
+  line?: number;
+  /** the rect is only where to look: the text is the pixels that changed in it (lyric layers) */
+  findInk?: boolean;
+}
+
 export interface ReadabilityNote {
   kind: 'contrast';
   id: string;
+  source: TextArea['source'];
+  /** HTML clips: the start of the text */
+  text?: string;
   frame: number;
   time: number;
   /** contrast between the glyphs and the picture right around them (1…21) */
@@ -73,7 +100,7 @@ export function textlessProject(file: string, dir: string): string {
   const walk = (clips: any[] | undefined) => {
     for (const c of clips ?? []) {
       if (!c || typeof c !== 'object') continue;
-      if (c.type === 'text') c.opacity = 0;
+      if (c.type === 'text' || c.type === 'lyricMotion') c.opacity = 0;
       walk(c.clips);
     }
   };
@@ -83,31 +110,97 @@ export function textlessProject(file: string, dir: string): string {
   return out;
 }
 
-/** Readability of the text clips of one frame. `scale`: the size of the renders relative to the canvas. */
+/** The text clips of a frame as text areas (visible, not in a transition, not decorative). */
+export function textClipAreas(items: LayoutItem[], colorOf: (id: string) => string | undefined): TextArea[] {
+  return items
+    .filter((it) => it.type === 'text' && it.ink && it.opacity >= 0.6 && !it.transition && !it.decorative)
+    .map((it) => ({ id: it.id, source: 'text' as const, label: `"${it.id}"`, rect: it.ink!, color: colorOf(it.id) }));
+}
+
+/**
+ * The texts inside the HTML clips of a frame as text areas: `runs` are in the clip box's pixels
+ * (from the render page), mapped onto the canvas with the clip's corners.
+ */
+export function htmlTextAreas(items: LayoutItem[], clips: Array<{ path: string; runs: Array<{ text: string; x: number; y: number; w: number; h: number; line: number; size: number; color: string; opacity: number }> }>): TextArea[] {
+  const out: TextArea[] = [];
+  for (const { path: p, runs } of clips) {
+    const it = items.find((i) => i.path === p && i.type === 'html');
+    if (!it || it.opacity < 0.6 || it.transition || it.decorative || it.corners.length !== 4) continue;
+    const [c0, c1, , c3] = it.corners;
+    const bw = it.size.w || 1;
+    const bh = it.size.h || 1;
+    const at = (u: number, v: number): [number, number] => [c0[0] + (u / bw) * (c1[0] - c0[0]) + (v / bh) * (c3[0] - c0[0]), c0[1] + (u / bw) * (c1[1] - c0[1]) + (v / bh) * (c3[1] - c0[1])];
+    const k = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) / bw;
+    for (const r of runs) {
+      if (r.opacity * it.opacity < 0.6) continue;
+      const pts = [at(r.x, r.y), at(r.x + r.w, r.y), at(r.x + r.w, r.y + r.h), at(r.x, r.y + r.h)];
+      const xs = pts.map((q) => q[0]);
+      const ys = pts.map((q) => q[1]);
+      const rect = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+      out.push({ id: it.id, source: 'html', label: `text "${r.text.length > 24 ? r.text.slice(0, 24) + '…' : r.text}" in HTML clip "${it.id}"`, rect, color: r.color, size: r.size * k, line: r.line * k });
+    }
+  }
+  return out;
+}
+
+/** Lyric motion layers ("mode": "layer") of a frame as text areas: the pixels they change in their box. */
+export function lyricAreas(items: LayoutItem[], W: number, H: number, isFull: (id: string) => boolean): TextArea[] {
+  return items
+    .filter((it) => it.type === 'lyricMotion' && it.opacity >= 0.6 && !it.transition && !it.decorative && !isFull(it.id))
+    .map((it) => {
+      const x = Math.max(0, it.bounds.x);
+      const y = Math.max(0, it.bounds.y);
+      return { id: it.id, source: 'lyricMotion' as const, label: `lyric motion clip "${it.id}"`, rect: { x, y, w: Math.min(W, it.bounds.x + it.bounds.w) - x, h: Math.min(H, it.bounds.y + it.bounds.h) - y }, findInk: true };
+    });
+}
+
+/** Readability of the texts of one frame. `scale`: the size of the renders relative to the canvas. */
 export function readability(
-  items: LayoutItem[],
+  areas: TextArea[],
   full: { w: number; h: number; px: Uint8Array },
   behind: { w: number; h: number; px: Uint8Array },
   canvasH: number,
   scale: number,
-  colorOf: (id: string) => string | undefined,
   frame: number,
   fps: number,
 ): ReadabilityNote[] {
   const notes: ReadabilityNote[] = [];
   const { w: W, h: H } = full;
-  for (const it of items) {
-    if (it.type !== 'text' || !it.ink || it.opacity < 0.6 || it.transition || it.decorative) continue;
-    const x0 = Math.max(0, Math.floor(it.ink.x * scale));
-    const y0 = Math.max(0, Math.floor(it.ink.y * scale));
-    const x1 = Math.min(W, Math.ceil((it.ink.x + it.ink.w) * scale));
-    const y1 = Math.min(H, Math.ceil((it.ink.y + it.ink.h) * scale));
+  for (const a of areas) {
+    let x0 = Math.max(0, Math.floor(a.rect.x * scale));
+    let y0 = Math.max(0, Math.floor(a.rect.y * scale));
+    let x1 = Math.min(W, Math.ceil((a.rect.x + a.rect.w) * scale));
+    let y1 = Math.min(H, Math.ceil((a.rect.y + a.rect.h) * scale));
     if (x1 - x0 < 3 || y1 - y0 < 3) continue;
+    let size = a.size;
+    if (a.findInk) {
+      // only where the layer changed the picture: the bounds of those pixels
+      let nx0 = Infinity;
+      let ny0 = Infinity;
+      let nx1 = -Infinity;
+      let ny1 = -Infinity;
+      let n = 0;
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++) {
+          const i = (y * W + x) * 4;
+          if (Math.abs(full.px[i] - behind.px[i]) + Math.abs(full.px[i + 1] - behind.px[i + 1]) + Math.abs(full.px[i + 2] - behind.px[i + 2]) <= 24) continue;
+          n++;
+          nx0 = Math.min(nx0, x);
+          ny0 = Math.min(ny0, y);
+          nx1 = Math.max(nx1, x + 1);
+          ny1 = Math.max(ny1, y + 1);
+        }
+      if (n < 20) continue;
+      [x0, y0, x1, y1] = [nx0, ny0, nx1, ny1];
+      if (x1 - x0 < 3 || y1 - y0 < 3) continue;
+      // a lyric line is big text: judge it as such
+      size ??= Math.max(28 * (canvasH / 1080), (y1 - y0) / scale);
+    }
     const bw = x1 - x0;
     const bh = y1 - y0;
+    const rectC = { x: x0 / scale, y: y0 / scale, w: bw / scale, h: bh / scale };
     // the glyphs: pixels that changed, of the text's own color when it has one
-    const declared = colorOf(it.id);
-    const col = declared ? parseColor(declared) : null;
+    const col = a.color ? parseColor(a.color) : null;
     const changed = new Uint8Array(bw * bh);
     const fill = new Uint8Array(bw * bh);
     let nChanged = 0;
@@ -128,7 +221,7 @@ export function readability(
       nFill = nChanged;
     }
     // the ring right around the glyphs (radius ~6 % of the line height): a box-dilation of the fill
-    const r = Math.max(2, Math.round(bh * 0.06));
+    const r = Math.max(2, Math.round((a.line !== undefined ? a.line * scale : bh) * 0.06));
     const dil = new Uint8Array(bw * bh);
     const rowMax = new Uint8Array(bw * bh);
     for (let y = 0; y < bh; y++)
@@ -172,14 +265,16 @@ export function readability(
     const ratio = ratioOf(lf, median);
     const touching = ring.filter((l) => ratioOf(lf, l) < 2).length / ring.length;
     const busy = Math.min(1, (grad / Math.max(1, ng)) * 4);
-    const size1080 = it.ink.h * (1080 / canvasH);
+    const size1080 = (size ?? rectC.h) * (1080 / canvasH);
     const need = size1080 >= 28 ? 3 : 4.5;
     if (ratio >= need && touching <= 0.45) continue;
-    const rect = { x: Math.round(it.ink.x), y: Math.round(it.ink.y), w: Math.round(it.ink.w), h: Math.round(it.ink.h) };
+    const rect = { x: Math.round(rectC.x), y: Math.round(rectC.y), w: Math.round(rectC.w), h: Math.round(rectC.h) };
     const why = ratio < need ? `${ratio.toFixed(1)}:1 against the picture right around it (needs ${need}:1 for text this size)` : `its outline touches areas as bright as the text (${Math.round(touching * 100)} % of it)`;
     notes.push({
       kind: 'contrast',
-      id: it.id,
+      id: a.id,
+      source: a.source,
+      ...(a.source === 'html' ? { text: /^text "(.*)" in HTML clip/.exec(a.label)?.[1] ?? '' } : {}),
       frame,
       time: frame / fps,
       ratio: Math.round(ratio * 100) / 100,
@@ -188,7 +283,7 @@ export function readability(
       busy: Math.round(busy * 100) / 100,
       rect,
       message:
-        `hard to read: "${it.id}" ${why}${busy >= 0.25 ? ', over a busy picture' : ''} (x ${rect.x}–${rect.x + rect.w}, y ${rect.y}–${rect.y + rect.h}): ` +
+        `hard to read: ${a.label} ${why}${busy >= 0.25 ? ', over a busy picture' : ''} (x ${rect.x}–${rect.x + rect.w}, y ${rect.y}–${rect.y + rect.h}): ` +
         'add a shadow or a stroke, a plate or a dark scrim under it, darken the picture there, or move it',
     });
   }

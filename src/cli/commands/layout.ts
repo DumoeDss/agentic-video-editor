@@ -6,10 +6,11 @@ import { allClips } from '../../core/resolve.ts';
 import { checkLayout, isBackground, problems, quietReason, quietSummary, type LayoutItem, type LayoutWarning } from '../../core/layout-check.ts';
 import { cacheSubdir } from '../../server/paths.ts';
 import { runJob } from '../frame-job.ts';
-import { readRgba, readability, textlessProject, type ReadabilityNote } from '../readability.ts';
+import { htmlTextAreas, lyricAreas, readRgba, readability, textClipAreas, textlessProject, type ReadabilityNote } from '../readability.ts';
 import { EXIT, UsageError, err, out, parse, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
 
-export const usage = 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--json]\n' +
+export const usage = 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--no-lyric-contrast] [--json]\n' +
+  '  readability: text clips, the texts inside HTML clips (title components too) and lyric motion layers; --no-lyric-contrast leaves the lyric layers out\n' +
   '  only problems are listed; overlaps with scrims (full-width/height fills), pictures enlarged past both edges and clips\n' +
   '  marked "decorative": true are counted on one line (--all lists them and every background box)';
 
@@ -24,6 +25,7 @@ export async function layoutCmd(argv: string[]): Promise<number> {
       every: { type: 'string' },
       all: { type: 'boolean' },
       'no-contrast': { type: 'boolean' },
+      'no-lyric-contrast': { type: 'boolean' },
       json: { type: 'boolean' },
       'no-daemon': { type: 'boolean' },
     },
@@ -66,7 +68,9 @@ export async function layoutCmd(argv: string[]): Promise<number> {
   const lineOf = (w: LayoutWarning) => `${w.kind}: ${w.message}${w.quiet ? ` [${w.quiet}]` : ''}`;
 
   // readability: the frames with text, rendered as they are and without their texts (src/cli/readability.ts)
-  const withText = result.filter((fr) => fr.items.some((i) => i.type === 'text' && i.ink && i.opacity >= 0.6));
+  const lyricOn = !values['no-lyric-contrast'];
+  const shows = (i: LayoutItem) => i.opacity >= 0.6 && !i.transition && !i.decorative;
+  const withText = result.filter((fr) => fr.items.some((i) => (i.type === 'text' && i.ink && i.opacity >= 0.6) || (i.type === 'html' && shows(i)) || (lyricOn && i.type === 'lyricMotion' && shows(i))));
   if (!values['no-contrast'] && withText.length) {
     const scale = Math.min(1, 960 / p.width);
     const dir = path.join(cacheSubdir('readability'), `${process.pid}-${Date.now().toString(36)}`);
@@ -75,14 +79,32 @@ export async function layoutCmd(argv: string[]): Promise<number> {
     const fs2 = withText.map((fr) => path.join(dir, `f${fr.frame}-behind.png`));
     const behindFile = textlessProject(load.file, dir);
     try {
+      // the texts inside HTML clips: boxes and colors from their documents at those frames
+      const htmlFrames = withText.filter((fr) => fr.items.some((i) => i.type === 'html' && shows(i))).map((fr) => fr.frame);
+      let htmlRuns: Record<string, Array<{ path: string; runs: any[] }>> = {};
+      if (htmlFrames.length) {
+        const h = await runJob(load, { mode: 'call', frames: htmlFrames, scale: 1, format: 'png', hash: false, call: { fn: 'htmlTexts', arg: { frames: htmlFrames } } }, { noDaemon: values['no-daemon'] });
+        if (!h.invalid && h.result?.value) htmlRuns = h.result.value as typeof htmlRuns;
+      }
       const a = await runJob(load, { mode: 'frames', frames: withText.map((fr) => fr.frame), files: fs1, scale, format: 'png', hash: false }, { noDaemon: values['no-daemon'] });
       const behindLoad = await loadProject(behindFile);
-      const b = behindLoad.project ? await runJob(behindLoad, { mode: 'frames', frames: withText.map((fr) => fr.frame), files: fs2, scale, format: 'png', hash: false }, { noDaemon: values['no-daemon'] }) : null;
+      const b = behindLoad.project
+        ? await runJob(behindLoad, { mode: 'frames', frames: withText.map((fr) => fr.frame), files: fs2, scale, format: 'png', hash: false, hideText: true }, { noDaemon: values['no-daemon'] })
+        : null;
       if (!a.invalid && b && !b.invalid) {
         const colors = new Map<string, string | undefined>();
-        for (const { clip } of allClips(p)) if (clip.type === 'text') colors.set(clip.id, typeof clip.props.color === 'string' ? clip.props.color : undefined);
+        const fullLyric = new Set<string>();
+        for (const { clip } of allClips(p)) {
+          if (clip.type === 'text') colors.set(clip.id, typeof clip.props.color === 'string' ? clip.props.color : undefined);
+          if (clip.type === 'lyricMotion' && clip.props.mode === 'full') fullLyric.add(clip.id);
+        }
         withText.forEach((fr, i) => {
-          fr.readability = readability(fr.items, readRgba(fs1[i]), readRgba(fs2[i]), p.height, scale, (id) => colors.get(id), fr.frame, p.fps);
+          const areas = [
+            ...textClipAreas(fr.items, (id) => colors.get(id)),
+            ...htmlTextAreas(fr.items, htmlRuns[fr.frame] ?? []),
+            ...(lyricOn ? lyricAreas(fr.items, p.width, p.height, (id) => fullLyric.has(id)) : []),
+          ];
+          fr.readability = readability(areas, readRgba(fs1[i]), readRgba(fs2[i]), p.height, scale, fr.frame, p.fps);
         });
       } else err('note: the readability check could not render the frames; run with --no-contrast to skip it');
     } finally {
@@ -96,19 +118,34 @@ export async function layoutCmd(argv: string[]): Promise<number> {
     return EXIT.OK;
   }
   if (values.every) {
-    // sampling the film: only what needs attention, one line per problem
-    let problems = 0;
+    // sampling the film: only what needs attention, one line per problem — the same problem (kind and
+    // clips; a readability note: the same text) at later sampled frames is listed once, with those times
+    const first = new Map<string, { frame: number; line: string; later: number[]; problem: boolean }>();
     for (const fr of result) {
-      const lines = [...fr.warnings.map(lineOf), ...fr.readability.map((w) => `readability: ${w.message}`), ...(values.all ? fr.folded.map(lineOf) : [])];
-      if (!lines.length) continue;
-      problems += fr.warnings.length + fr.readability.length;
-      out(`frame ${fr.frame} @ ${formatTime(fr.time)}`);
-      for (const l of lines) out(`  ${l}`);
+      const found: Array<[string, string, boolean]> = [
+        ...fr.warnings.map((w): [string, string, boolean] => [`${w.kind}|${w.ids.join('/')}`, lineOf(w), true]),
+        ...fr.readability.map((n): [string, string, boolean] => [`readability|${n.source}|${n.id}|${n.text ?? ''}`, `readability: ${n.message}`, true]),
+        ...(values.all ? fr.folded.map((w): [string, string, boolean] => [`folded|${w.kind}|${w.ids.join('/')}`, lineOf(w), false]) : []),
+      ];
+      for (const [key, line, problem] of found) {
+        const e = first.get(key);
+        if (e) e.later.push(fr.time);
+        else first.set(key, { frame: fr.frame, line, later: [], problem });
+      }
     }
-    const texts = result.filter((fr) => fr.items.some((i) => i.type === 'text')).length;
+    const problems = [...first.values()].filter((e) => e.problem).length;
+    const sec = (t: number) => `${+t.toFixed(2)}`;
+    for (const fr of result) {
+      const here = [...first.values()].filter((e) => e.frame === fr.frame);
+      if (!here.length) continue;
+      out(`frame ${fr.frame} @ ${formatTime(fr.time)}`);
+      for (const e of here)
+        out(`  ${e.line}${e.later.length ? ` — again at ${e.later.slice(0, 6).map(sec).join(', ')}${e.later.length > 6 ? ` +${e.later.length - 6} more` : ''} s` : ''}`);
+    }
+    const texts = result.filter((fr) => fr.items.some((i) => i.type === 'text' || i.type === 'html' || (lyricOn && i.type === 'lyricMotion'))).length;
     out(
       `${result.length} frames every ${values.every}s (${texts} with text${values['no-contrast'] ? '' : ', checked for readability'}): ` +
-        (problems ? `${problems} problem(s) above; ave layout --time <t> lists every box of a frame` : 'no overlaps, nothing off-canvas, texts readable'),
+        (problems ? `${problems} problem(s) above (each listed once, at the first sampled frame it shows); ave layout --time <t> lists every box of a frame` : 'no overlaps, nothing off-canvas, texts readable'),
     );
     if (foldedAll.length) out(`  ${foldLine(foldedAll)}`);
     return EXIT.OK;

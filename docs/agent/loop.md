@@ -101,7 +101,9 @@ the pixels. Fix by moving `position`, setting `anchor`, a smaller `fontSize`, or
 It also renders the frames with text twice (with and without the texts) and reports text that is **hard
 to read** on the picture right behind it — white on a bright sky, a caption on a busy shot — with the
 contrast, the area and the fix. `--every 1` samples the whole film and prints only the problems: run it
-after every round of edits. What it does not see: a text over a logo, a sign or lettering that is part of
+after every round of edits. It checks text clips, the texts inside HTML clips (title components too)
+and lyric motion layers (`--no-lyric-contrast` leaves those out); a problem that lasts is listed once with
+the times it recurs. What it does not see: a text over a logo, a sign or lettering that is part of
 the footage, when the contrast is fine — check those on the frames. Not reported as problems, only counted on one line (`--all` lists them): a full-canvas
 background, an element fully inside another (a text on its card), anything with a **scrim** (a
 gradient, color or shape running edge to edge across the canvas width or height — the darkening band

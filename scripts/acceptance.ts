@@ -411,7 +411,8 @@ await step('readability: ave layout flags a text that is hard to read on the pic
   const note = j.frames[0].readability[0];
   assert(note.ratio < 3 && note.need === 3 && /add a shadow or a stroke, a plate or a dark scrim/.test(note.message), JSON.stringify(note));
   const every = ave('layout', pf, '--every', '1').stdout;
-  assert(/3 frames every 1s \(3 with text, checked for readability\): 3 problem\(s\) above/.test(every), every);
+  // the same text at the three sampled frames: one problem, listed once with the times it recurs
+  assert(/3 frames every 1s \(3 with text, checked for readability\): 1 problem\(s\) above \(each listed once/.test(every) && /— again at 1, 2 s/.test(every), every);
   const off = json(ave('layout', pf, '--time', '1', '--json', '--no-contrast'));
   assert(off.frames[0].readability.length === 0, '--no-contrast');
   return `on-sky: ${note.ratio}:1 (needs ${note.need}:1) — flagged; with a plate, with a shadow + stroke, on the dark part: readable\n--every 1: ${every.trim().split('\n').pop()}`;
@@ -492,6 +493,59 @@ await step('crop: a source rectangle renders the same as the fractions; aspect +
   const dims = sh('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', g]).stdout.trim();
   assert(dims === '1280,720', dims);
   return `fractions = rect = aspect+center: ${a.slice(0, 12)}…\ncrop pan: motion blur ${panBlur.slice(0, 12)}… vs sharp ${panSharp.slice(0, 12)}…; still crop: same hash with and without\nvalidate: ${v.stderr.trim().split('\n')[0].slice(0, 160)}…\n--grid: ${g} (${dims})`;
+});
+
+await step('readability inside HTML clips and lyric layers: white text of an inline document, an SVG label and a title component on a bright picture are flagged by their text; the same text on a plate is not; --no-lyric-contrast', async () => {
+  const dir = path.join(outDir, 'readability-html');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(path.join(dir, 'components'), { recursive: true });
+  fs.cpSync('presets/titles/title-hero', path.join(dir, 'components', 'title-hero'), { recursive: true });
+  const pf = path.join(dir, 'p.json');
+  const doc =
+    "<div style='position:absolute;left:80px;top:60px;font:700 56px sans-serif;color:#ffffff'>Bright 白字</div>" +
+    "<div style='position:absolute;left:80px;top:200px;font:700 56px sans-serif;color:#ffffff;background:#000000cc;padding:6px 16px'>On a plate</div>" +
+    "<svg style='position:absolute;left:700px;top:60px' width='400' height='100'><text x='0' y='70' font-size='56' font-weight='700' fill='#ffffff'>SVG label</text></svg>";
+  fs.writeFileSync(
+    pf,
+    JSON.stringify({
+      schemaVersion: 1,
+      canvas: { width: 1280, height: 720, fps: 30 },
+      tracks: [
+        { id: 'bg', type: 'visual', clips: [{ id: 'sky', type: 'gradient', start: 0, duration: 3, gradient: { type: 'linear', angle: 180, stops: [{ offset: 0, color: '#e0f2fe' }, { offset: 1, color: '#f8fafc' }] } }] },
+        {
+          id: 't',
+          type: 'visual',
+          clips: [
+            { id: 'inline', type: 'html', start: 0, duration: 3, html: doc },
+            { id: 'hero', type: 'html', src: 'components/title-hero/clip.html', start: 0, duration: 3, vars: { title: '标题 Title', subtitle: '副标题', color: '#ffffff' } },
+          ],
+        },
+      ],
+    }),
+  );
+  const j = json(ave('layout', pf, '--time', '2', '--json'));
+  const notes = j.frames[0].readability as Array<{ id: string; source: string; text?: string; ratio: number }>;
+  const flagged = notes.map((n) => `${n.id}:${n.text}`).sort();
+  assert(flagged.includes('inline:Bright 白字') && flagged.includes('inline:SVG label') && flagged.includes('hero:标题 Title'), `flagged: ${JSON.stringify(notes)}`);
+  assert(!flagged.some((f) => f.includes('On a plate')), 'the text on its plate is readable');
+  assert(notes.every((n) => n.source === 'html' && n.ratio < 3), JSON.stringify(notes));
+  const lines = [`HTML clips: ${notes.map((n) => `"${n.text}" (${n.id}) ${n.ratio}:1`).join(', ')}; "On a plate": readable`];
+  // a lyric layer over a bright sky: found by the pixels it changes; --no-lyric-contrast leaves it out
+  const { locateEngine } = await import('../src/server/lyric-engine.ts');
+  if (locateEngine().engine) {
+    const lp = (await import('../src/core/jsonc.ts')).parseJsonc(fs.readFileSync('examples/lyric-motion/project.json', 'utf8')) as any;
+    lp.tracks[0].clips = [{ ...lp.tracks[0].clips[0], gradient: { type: 'linear', angle: 180, stops: [{ offset: 0, color: '#f1f5f9' }, { offset: 1, color: '#ffffff' }] } }];
+    lp.tracks[1].clips[0].lyricsFile = path.resolve('examples/lyric-motion', lp.tracks[1].clips[0].lyricsFile);
+    const lf = path.join(dir, 'lyric.json');
+    fs.writeFileSync(lf, JSON.stringify(lp));
+    const lj = json(ave('layout', lf, '--time', '4', '--json'));
+    const ln = lj.frames[0].readability as Array<{ id: string; source: string; ratio: number }>;
+    assert(ln.length === 1 && ln[0].source === 'lyricMotion', JSON.stringify(ln));
+    const off = json(ave('layout', lf, '--time', '4', '--json', '--no-lyric-contrast'));
+    assert(off.frames[0].readability.length === 0, '--no-lyric-contrast');
+    lines.push(`lyric layer on a bright sky: ${ln[0].ratio}:1, flagged; --no-lyric-contrast: not checked`);
+  } else lines.push('lyric layer: not checked here (no local lyric-motion engine)');
+  return lines.join('\n');
 });
 
 await step('audio: loudness/true peak match ffmpeg ebur128; wav + waveform export; quiet-mix warning', () => {

@@ -5,10 +5,11 @@ import { PageMedia } from './page-media.ts';
 import { formatTime } from '../core/time.ts';
 import { rgbaToI420 } from '../render/yuv.ts';
 import { collectLayout, drawLayoutOverlay } from '../render/layout.ts';
+import type { HtmlTextRun } from './html-clip.ts';
 import { drawPixelGrid } from '../render/grid-overlay.ts';
 import { checkLayout, problems, type LayoutItem } from '../core/layout-check.ts';
 import { drawSheetStrip, drawWaveImage, type WaveImageOpts, type WaveLane } from '../render/wave-draw.ts';
-import type { RProject } from '../core/types.ts';
+import type { RClip, RProject } from '../core/types.ts';
 import { gpu, gpuStats } from '../render/gpu/host.ts';
 import { frameNeeds } from '../core/timeline.ts';
 import { clipWarnings } from './modules.ts';
@@ -136,6 +137,24 @@ const api = {
     return out;
   },
 
+  /**
+   * The texts inside the HTML clips visible at each frame (title components included), boxes in the
+   * clip box's pixels — `ave layout` maps them onto the canvas with the clip's corners.
+   */
+  async htmlTexts(opts: { frames: number[] }): Promise<Record<string, Array<{ path: string; runs: HtmlTextRun[] }>>> {
+    const r = rendererFor(1);
+    const out: Record<string, Array<{ path: string; runs: HtmlTextRun[] }>> = {};
+    for (const f of opts.frames) {
+      const found: Array<{ clip: RClip; local: number }> = [];
+      collectLayout(r, f, (clip, local) => {
+        if (clip.type === 'html' && clip.asset) found.push({ clip, local });
+      });
+      out[f] = [];
+      for (const { clip, local } of found) out[f].push({ path: clip.path, runs: await media!.modules.htmlText(clip, local, 1) });
+    }
+    return out;
+  },
+
   async renderFrames(opts: {
     frames: number[];
     names?: string[];
@@ -148,7 +167,10 @@ const api = {
     boxes?: boolean;
     /** a pixel grid with coordinates every `grid` canvas px */
     grid?: number;
+    /** HTML clips without their texts (the readability check's picture behind them) */
+    hideText?: boolean;
   }): Promise<Record<string, string>> {
+    media!.modules.hideText = !!opts.hideText;
     const r = rendererFor(opts.scale);
     const { width, height } = outputSize(project!, opts.scale);
     const canvas = newCanvas(width, height);
