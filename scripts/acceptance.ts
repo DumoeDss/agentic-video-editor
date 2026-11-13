@@ -2389,7 +2389,9 @@ await step('lyric motion editor: inspector section, style picker with engine-dra
       await page.mouse.click(rc.left + (rc.right - rc.left) * 0.62, rc.top + 4);
       await page.waitForSelector('.lyr-look', { timeout: 10000 });
       const section = await page.evaluate(() => document.querySelector('#insp')!.textContent ?? '');
-      assert(/Lyric motion/.test(section) && /JIZURA/.test(section) && /not part of ave/.test(section), `inspector: ${section.slice(0, 300)}`);
+      // (in the page's interface language: the browser's, English or 简体中文 — docs/i18n.md)
+      assert(/Lyric motion|歌词动效/.test(section) && /JIZURA/.test(section) && /not part of ave|不属于 ave/.test(section), `inspector: ${section.slice(0, 300)}`);
+      lines.push(`inspector section (${/歌词动效/.test(section) ? '简体中文' : 'English'}): ${section.slice(section.search(/Lyric motion|歌词动效/), section.search(/Lyric motion|歌词动效/) + 60).replace(/\s+/g, ' ')}…`);
       // the style picker: a card per style, thumbnails drawn by the engine from the clip's lyrics
       await page.click('.lyr-look');
       await page.waitForSelector('.lyr-card');

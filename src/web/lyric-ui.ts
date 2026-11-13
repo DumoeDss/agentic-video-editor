@@ -5,6 +5,7 @@
 // The thumbnails are drawn in the page by the same engine module the clip uses (its preview() export).
 import { checkLyrics, setLineTime } from '../core/lyrics.ts';
 import type { RClip, RProject } from '../core/types.ts';
+import { t as tx, type MessageKey } from '../i18n/index.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -104,7 +105,7 @@ function stylePicker(h: LyricHost, c: RClip): HTMLElement {
   const curInfo = styles.find((s) => s.key === cur);
   const btn = el('button', 'btn lyr-look');
   btn.append(el('span', '', `${cur}${curInfo ? ` · ${curInfo.name}` : ''}`), el('span', 'num', '▾'));
-  btn.title = 'pick a style — thumbnails show the clip’s own lyrics at the playhead';
+  btn.title = tx('lyric.styleTip');
   btn.onclick = () => {
     const pop = el('div', 'lyr-pop');
     const b = btn.getBoundingClientRect();
@@ -133,7 +134,7 @@ function stylePicker(h: LyricHost, c: RClip): HTMLElement {
       card.title = s.desc;
       card.onclick = () => {
         close();
-        if (s.key !== cur) void h.commit([{ op: 'set', path: [...c.jsonPath, 'look'], value: s.key }], `style of ${c.id}: ${s.key}`);
+        if (s.key !== cur) void h.commit([{ op: 'set', path: [...c.jsonPath, 'look'], value: s.key }], tx('lyric.hStyle', { id: c.id, look: s.key }));
       };
       cards.set(s.key, th);
       pop.append(card);
@@ -176,7 +177,7 @@ function stylePicker(h: LyricHost, c: RClip): HTMLElement {
           }
         },
       });
-    }).catch((e) => h.toast(`style thumbnails: ${(e as Error).message}`, true));
+    }).catch((e) => h.toast(tx('lyric.thumbsFailed', { msg: (e as Error).message }), true));
   };
   return btn;
 }
@@ -188,25 +189,25 @@ export function lyricSection(h: LyricHost, c: RClip, field: (lbl: string, input:
   const base = c.jsonPath;
   const sec = el('section');
   const eng = p.lyricEngine;
-  sec.append(el('div', 'label', 'Lyric motion'));
-  sec.append(el('div', 'note', eng ? `Drawn by your local JIZURA ${eng.version} engine (not part of ave; MIT License).` : 'The JIZURA engine was not found: see the errors above.'));
-  const set = (k: string, v: unknown, label: string) => void h.commit([v === undefined ? { op: 'delete', path: [...base, k] } : { op: 'set', path: [...base, k], value: v }], `${label} of ${c.id}`);
+  sec.append(el('div', 'label', tx('lyric.section')));
+  sec.append(el('div', 'note', eng ? tx('lyric.engineNote', { version: eng.version }) : tx('lyric.noEngine')));
+  const set = (k: string, v: unknown, label: MessageKey) => void h.commit([v === undefined ? { op: 'delete', path: [...base, k] } : { op: 'set', path: [...base, k], value: v }], tx('h.propOf', { prop: tx(label), id: c.id }));
   // style
-  if (eng) sec.append(field('Style', stylePicker(h, c)));
+  if (eng) sec.append(field(tx('lyric.style'), stylePicker(h, c)));
   // seed (+ a new one)
   const seedWrap = el('span', 'pair');
   const seed = el('input') as HTMLInputElement;
   seed.type = 'number';
   seed.step = '1';
   seed.value = String(c.props.seed ?? 1);
-  seed.onchange = () => set('seed', Math.max(0, Math.round(+seed.value || 0)), 'seed');
+  seed.onchange = () => set('seed', Math.max(0, Math.round(+seed.value || 0)), 'lyric.seed');
   const roll = el('button', 'btn tbtn', '↻');
-  roll.title = 'another arrangement (new seed)';
-  roll.onclick = () => set('seed', ((c.props.seed ?? 1) * 1103515245 + 12345) % 100000, 'seed');
+  roll.title = tx('lyric.seedTip');
+  roll.onclick = () => set('seed', ((c.props.seed ?? 1) * 1103515245 + 12345) % 100000, 'lyric.seed');
   seedWrap.append(seed, roll);
-  sec.append(field('Seed', seedWrap));
+  sec.append(field(tx('lyric.seed'), seedWrap));
   // mode, language
-  const sel = (k: string, opts: Array<[string, string]>, cur: string) => {
+  const sel = (k: string, label: MessageKey, opts: Array<[string, string]>, cur: string) => {
     const s = el('select') as HTMLSelectElement;
     for (const [v, lbl] of opts) {
       const o = el('option', '', lbl) as HTMLOptionElement;
@@ -214,34 +215,36 @@ export function lyricSection(h: LyricHost, c: RClip, field: (lbl: string, input:
       o.selected = v === cur;
       s.append(o);
     }
-    s.onchange = () => set(k, s.value, k);
+    s.onchange = () => set(k, s.value, label);
     return s;
   };
-  sec.append(field('Mode', sel('mode', [['layer', 'layer'], ['full', 'full picture']], c.props.mode ?? 'layer')));
-  sec.append(field('Language', sel('lang', [['auto', 'auto'], ['ja', '日本語'], ['zh-Hans', '简体中文'], ['zh-Hant', '繁體中文'], ['ko', '한국어'], ['en', 'English']], c.props.lang ?? 'auto')));
+  sec.append(field(tx('lyric.mode'), sel('mode', 'lyric.mode', [['layer', tx('lyric.modeLayer')], ['full', tx('lyric.modeFull')]], c.props.mode ?? 'layer')));
+  sec.append(field(tx('lyric.language'), sel('lang', 'lyric.language', [['auto', tx('lyric.langAuto')], ['ja', '日本語'], ['zh-Hans', '简体中文'], ['zh-Hant', '繁體中文'], ['ko', '한국어'], ['en', 'English']], c.props.lang ?? 'auto')));
   const off = el('input') as HTMLInputElement;
   off.type = 'number';
   off.step = '0.05';
   off.value = String(c.props.offset ?? 0);
-  off.title = 'lyric time = clip time + offset';
-  off.onchange = () => set('offset', +off.value ? r2(+off.value) : undefined, 'offset');
-  sec.append(field('Offset', off, 's'));
-  const chk = (k: string, lbl: string, tip: string) => {
+  off.title = tx('lyric.offsetTip');
+  off.onchange = () => set('offset', +off.value ? r2(+off.value) : undefined, 'lyric.offset');
+  sec.append(field(tx('lyric.offset'), off, 's'));
+  const chk = (k: string, lbl: MessageKey, tip: MessageKey) => {
     const w = el('label', 'num');
     const i = el('input') as HTMLInputElement;
     i.type = 'checkbox';
     i.checked = !!c.props[k];
-    i.onchange = () => set(k, i.checked || undefined, k);
-    w.title = tip;
-    w.append(i, document.createTextNode(` ${lbl}`));
+    i.onchange = () => set(k, i.checked || undefined, lbl);
+    w.title = tx(tip);
+    w.append(i, document.createTextNode(` ${tx(lbl)}`));
     return w;
   };
   const toggles = el('span', 'pair');
-  toggles.append(chk('typeset', 'typeset', '文字整列: kana tighter, particles smaller, first character larger, 0.2 s lead'), chk('unify', 'unify', '統一感: one look per section, repeats shown the same way, big hit on "!" lines, morphs'));
-  sec.append(field('Options', toggles));
+  toggles.append(chk('typeset', 'lyric.typeset', 'lyric.typesetTip'), chk('unify', 'lyric.unify', 'lyric.unifyTip'));
+  sec.append(field(tx('lyric.options'), toggles));
   // amounts (0..1)
   const fx = (c.props.fx ?? {}) as Record<string, number>;
   const DEF: Record<string, number> = { motion: 0.7, glitch: 0.55, chroma: 0.7, decor: 0.5, density: 0.55, texture: 0.6 };
+  // i18n-keys: lyric.fx.motion, lyric.fx.glitch, lyric.fx.chroma, lyric.fx.decor, lyric.fx.density, lyric.fx.texture
+  const fxLabel = (k: string) => tx(`lyric.fx.${k}` as MessageKey);
   for (const [k, def] of Object.entries(DEF)) {
     const r = el('input') as HTMLInputElement;
     r.type = 'range';
@@ -252,14 +255,14 @@ export function lyricSection(h: LyricHost, c: RClip, field: (lbl: string, input:
     r.value = String(fx[k] ?? def);
     const v = el('span', 'num', (fx[k] ?? def).toFixed(2));
     r.oninput = () => (v.textContent = (+r.value).toFixed(2));
-    r.onchange = () => void h.commit([{ op: 'set', path: [...base, 'fx', k], value: r2(+r.value) }], `${k} of ${c.id}`);
+    r.onchange = () => void h.commit([{ op: 'set', path: [...base, 'fx', k], value: r2(+r.value) }], tx('h.propOf', { prop: fxLabel(k), id: c.id }));
     const w = el('span', 'pair');
     w.append(r, v);
-    sec.append(field(k[0].toUpperCase() + k.slice(1), w));
+    sec.append(field(fxLabel(k), w));
   }
   // lyrics: inline text (edited here) or a file (edited elsewhere; the clip reloads when it is saved)
   const lsec = el('section');
-  lsec.append(el('div', 'label', 'Lyrics'));
+  lsec.append(el('div', 'label', tx('lyric.lyrics')));
   if (typeof c.props.lyrics === 'string') {
     const ta = el('textarea', 'lyr-text') as HTMLTextAreaElement;
     ta.value = c.props.lyrics;
@@ -267,16 +270,16 @@ export function lyricSection(h: LyricHost, c: RClip, field: (lbl: string, input:
     const issues = el('div', 'lyr-issue');
     const check = () => {
       const r = checkLyrics(ta.value);
-      issues.textContent = r.issues.map((i) => `${i.row ? `line ${i.row}: ` : ''}${i.message}`).join('\n');
+      issues.textContent = r.issues.map((i) => (i.row ? tx('lyric.issueLine', { row: i.row, msg: i.message }) : i.message)).join('\n');
       issues.style.whiteSpace = 'pre-wrap';
     };
     ta.oninput = check;
-    ta.onchange = () => void h.commit([{ op: 'set', path: [...base, 'lyrics'], value: ta.value }], `lyrics of ${c.id}`);
+    ta.onchange = () => void h.commit([{ op: 'set', path: [...base, 'lyrics'], value: ta.value }], tx('h.propOf', { prop: tx('lyric.lyrics'), id: c.id }));
     ta.onkeydown = (e) => e.stopPropagation();
     check();
-    lsec.append(ta, issues, el('div', 'note', '[mm:ss.xx] at the start of a line = its time · "/" cut · *emphasis* · a final "!" = hit · |note · [interlude 8] · # comment. Drag a line marker on the timeline to move its time.'));
+    lsec.append(ta, issues, el('div', 'note', tx('lyric.syntax')));
   } else if (c.props.lyricsFile) {
-    lsec.append(el('div', 'note', `From ${c.props.lyricsFile} — edit that file (the clip reloads when it is saved). Line markers on the timeline are read-only for lyrics in a file.`));
+    lsec.append(el('div', 'note', tx('lyric.fromFile', { file: String(c.props.lyricsFile) })));
   }
   // the lines, with their times; click = go there
   const lines = linesOf(c);
@@ -285,8 +288,8 @@ export function lyricSection(h: LyricHost, c: RClip, field: (lbl: string, input:
     const local = h.playT() - c.start;
     for (const l of lines) {
       const row = el('div', `lyr-line${local >= l.start && local < l.end ? ' now' : ''}`);
-      row.append(el('span', 'num', `${l.stamp === null ? '~' : ''}${fmt(l.start)}`), el('span', '', l.text || '(interlude)'));
-      row.title = `line ${l.row}${l.stamp === null ? ' · time estimated by the engine (no time stamp)' : ''} · shown ${fmt(l.start)}–${fmt(l.end)} in the clip`;
+      row.append(el('span', 'num', `${l.stamp === null ? '~' : ''}${fmt(l.start)}`), el('span', '', l.text || tx('lyric.interlude')));
+      row.title = tx(l.stamp === null ? 'lyric.lineTipEst' : 'lyric.lineTip', { row: l.row, from: fmt(l.start), to: fmt(l.end) });
       row.onclick = () => h.seek(Math.round((c.start + Math.max(0, l.start) + 0.04) * p.fps));
       list.append(row);
     }
@@ -370,7 +373,7 @@ export function lyricMarkAt(c: RClip, x: number, xOf: (t: number) => number): nu
 export function lyricMarkTip(c: RClip, i: number): string {
   const l = linesOf(c)[i];
   if (!l) return '';
-  return typeof c.props.lyrics === 'string' ? `line ${l.row}: drag to change its time · “${l.text}”` : `line ${l.row} (in ${c.props.lyricsFile}): edit the time there · “${l.text}”`;
+  return typeof c.props.lyrics === 'string' ? tx('lyric.markTip', { row: l.row, text: l.text }) : tx('lyric.markTipFile', { row: l.row, file: String(c.props.lyricsFile), text: l.text });
 }
 
 /**
@@ -389,7 +392,7 @@ export function startLyricDrag(h: LyricHost, c: RClip, i: number, x0: number, tO
   let moved = false;
   return {
     move(x: number, _y: number, e: PointerEvent) {
-      if (!inline) return tip(e.clientX, e.clientY, `lyrics are in ${c.props.lyricsFile}: change the time there`);
+      if (!inline) return tip(e.clientX, e.clientY, tx('lyric.dragFile', { file: String(c.props.lyricsFile) }));
       if (!moved && Math.abs(x - x0) < 3) return;
       moved = true;
       const raw = startT + (tOf(x) - tOf(x0));
@@ -397,7 +400,7 @@ export function startLyricDrag(h: LyricHost, c: RClip, i: number, x0: number, tO
       t = Math.round(Math.max(prevT + 0.05, -off, Math.min(nextT - 0.05, raw)) * fps) / fps;
       draft.set(c.id, { i, t });
       h.redraw();
-      tip(e.clientX, e.clientY, `line ${l.row}: [${fmt(t + off)}] · ${fmt(t)} in the clip · ${r2(c.start + t)} s in the film`);
+      tip(e.clientX, e.clientY, tx('lyric.dragTip', { row: l.row, stamp: fmt(t + off), clip: fmt(t), film: r2(c.start + t) }));
     },
     async end() {
       draft.delete(c.id);
@@ -407,7 +410,7 @@ export function startLyricDrag(h: LyricHost, c: RClip, i: number, x0: number, tO
       const stamps = [...rowText.trim().matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)].map((m) => +m[1] * 60 + parseFloat(m[2].replace(':', '.')));
       const k = l.stamp === null ? 0 : Math.max(0, stamps.findIndex((s) => Math.abs(s - l.stamp!) < 1e-6));
       const text = setLineTime(String(c.props.lyrics), l.row, t + off, k);
-      await h.commit([{ op: 'set', path: [...c.jsonPath, 'lyrics'], value: text }], `time of lyric line ${l.row} of ${c.id}`);
+      await h.commit([{ op: 'set', path: [...c.jsonPath, 'lyrics'], value: text }], tx('lyric.hLineTime', { row: l.row, id: c.id }));
     },
   };
 }

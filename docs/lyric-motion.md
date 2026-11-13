@@ -144,7 +144,8 @@ Select a lyric motion clip:
   neighbours). Lyrics from a `lyricsFile` are edited in that file (markers are read-only).
 
 Every change is an ordinary edit of the project file: minimal diff, undo/redo, and the rules for
-changes made on disk meanwhile apply.
+changes made on disk meanwhile apply. The section's texts follow the editor's interface language
+(English / 简体中文, [i18n.md](i18n.md); keys `lyric.*`); field names and values in the file do not change.
 
 ## Determinism
 
