@@ -18,7 +18,8 @@ import { gradeView, gradesSource } from '../../render/grade/apply.ts';
 import { gradeEffects } from '../../plugins/grade-layers/effect.ts';
 import { colorWheel, el, scrubField, typeNumber, type W4 } from './controls.ts';
 import { COLOR_CSS } from './style.ts';
-import { itemText, paramText, t } from '../../i18n/index.ts';
+import { itemText, paramText, t, type MessageKey } from '../../i18n/index.ts';
+import { en } from '../../i18n/en.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -38,6 +39,8 @@ export interface ColorHost {
 }
 
 const r4 = (x: number) => Math.round(x * 10000) / 10000;
+/** a clip type as shown (the editor's type.* keys; the type itself where there is none) */
+const typeText = (type: string) => (`type.${type}` in en ? t(`type.${type}` as MessageKey) : type);
 const LS = 'ave.color.';
 const load = <T>(k: string, d: T): T => {
   try {
@@ -539,7 +542,7 @@ export function createColorPage(h: ColorHost) {
     const info = el('div', 'cg-clip');
     info.append(el('div', 'cg-clipname', c.id));
     const at = h.frame() >= c.startFrame && h.frame() < c.endFrame;
-    info.append(el('div', 'cg-sub', [c.type, gradesSource(c) ? t('grade.inSource') : t('grade.onLayer'), ...(at ? [] : [t('grade.notAtPlayhead')])].join(' · ')));
+    info.append(el('div', 'cg-sub', [typeText(c.type), gradesSource(c) ? t('grade.inSource') : t('grade.onLayer'), ...(at ? [] : [t('grade.notAtPlayhead')])].join(' · ')));
     if (gradesSource(c) && c.type !== 'module') {
       const f = el('div', 'cg-field');
       const sel = el('select') as HTMLSelectElement;
