@@ -14,6 +14,7 @@
 //                  Chrome started with the CanvasDrawElement feature ("browser": {"features":
 //                  ["html-in-canvas"]}); falls back to foreignObject (with a warning) without it.
 import { reg } from '../core/hub.ts';
+import { clamp01, getEasing, isEasingName } from '../core/anim.ts';
 import { hash32 } from '../core/random.ts';
 import { pinAnimations } from '../plugins/html-drivers/css.ts';
 import { runSeekHooks } from '../plugins/html-drivers/custom.ts';
@@ -293,11 +294,59 @@ export class HtmlClipInstance {
       }
       this.checkErrors(fromW, 'warm-up (the timeline is played to the clip end once before the first frame)');
     }
+    this.setupCounters(ctx);
     this.forwardWarnings(ctx);
     for (const fam of info.families) if (!this.fontAvailable(fam)) this.warn(ctx, `font "${fam}" is not available (not in the project's "fonts" / "fontMap" and not installed): that text is drawn with a fallback font`);
     const d = this.drivers.map((x) => x.duration?.()).filter((x): x is number => typeof x === 'number');
     if (d.length && Math.max(...d) > this.clip.duration + 0.5 / ctx.fps)
       this.warn(ctx, `its animation is ${Math.max(...d).toFixed(2)}s long but the clip only ${this.clip.duration.toFixed(2)}s: the end is cut off`);
+  }
+
+  /** <span data-ave-counter="42" data-ave-decimals="2" …>: numbers counting to a value, set every frame */
+  private counters: Array<{ el: HTMLElement; to: string; from: string; start: number; duration: number; ease: (t: number) => number; decimals?: number; separator?: string | true; prefix: string; suffix: string }> = [];
+
+  private setupCounters(ctx: { warn(m: string): void }): void {
+    for (const el of this.doc.querySelectorAll('[data-ave-counter]') as any as Iterable<HTMLElement>) {
+      const a = (k: string) => el.getAttribute(`data-ave-${k}`);
+      const ease = a('ease') ?? 'easeOutCubic';
+      if (!isEasingName(ease)) this.warn(ctx, `data-ave-ease="${ease}" is not an easing of the tool (ave list easings); using easeOutCubic`);
+      const sep = a('separator');
+      const dec = a('decimals');
+      this.counters.push({
+        el,
+        to: a('counter') ?? '0',
+        from: a('from') ?? '0',
+        start: parseFloat(a('start') ?? '0') || 0,
+        duration: Math.max(0, parseFloat(a('duration') ?? '1')),
+        ease: getEasing(isEasingName(ease) ? ease : 'easeOutCubic'),
+        decimals: dec !== null ? Math.max(0, Math.min(10, parseInt(dec, 10) || 0)) : undefined,
+        separator: sep === null ? undefined : sep === '' || sep === 'true' ? true : sep,
+        prefix: a('prefix') ?? '',
+        suffix: a('suffix') ?? '',
+      });
+    }
+  }
+
+  /** A counter's end value: a number, or the name of a number var. */
+  private counterValue(s: string, ctx: { warn(m: string): void }): number {
+    const n = Number(s);
+    if (s.trim() !== '' && Number.isFinite(n)) return n;
+    const v = Number(this.win.ave.vars[s]);
+    if (!Number.isFinite(v)) {
+      this.warn(ctx, `data-ave-counter="${s}": not a number and not a number var`);
+      return 0;
+    }
+    return v;
+  }
+
+  private updateCounters(t: number, ctx: { warn(m: string): void }): void {
+    for (const c of this.counters) {
+      const to = this.counterValue(c.to, ctx);
+      const from = this.counterValue(c.from, ctx);
+      const p = c.duration > 0 ? clamp01((t - c.start) / c.duration) : t >= c.start ? 1 : 0;
+      const decimals = c.decimals ?? (c.to.includes('.') ? c.to.split('.')[1].length : 0);
+      c.el.textContent = this.win.ave.format(from + (to - from) * c.ease(p), { decimals, separator: c.separator, prefix: c.prefix, suffix: c.suffix });
+    }
   }
 
   private warnSeen = 0;
@@ -386,6 +435,8 @@ export class HtmlClipInstance {
     // randomness used while seeking (callbacks, ScrambleText …) depends on the frame only
     this.win.__aveSeed(hash32(this.seedBase, Math.round(ctx.time * 1e6)));
     const from = (this.win.__aveErrors ?? []).length;
+    // declarative counters first: the document's own seek functions may read them
+    this.updateCounters(ctx.time, ctx);
     try {
       for (const d of this.drivers) d.seek(ctx.time);
     } catch (e) {

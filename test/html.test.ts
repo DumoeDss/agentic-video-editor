@@ -78,6 +78,27 @@ test('scanHtmlDoc: problems and refused plugins', () => {
   assert.ok(scanHtmlDoc('<script type="application/json" data-ave-vars>{ nope</script>').problems[0].message.includes('not valid JSON'));
 });
 
+test('scanHtmlDoc: GSAP callbacks are found statically, with their line, the consequence and the replacement', () => {
+  const info = scanHtmlDoc(`<span id="n"></span>
+<script>
+  const tl = ave.timeline(gsap.timeline({ paused: true }));
+  tl.to(o, { v: 42, onUpdate: () => (n.textContent = o.v) }, 0.5);
+  tl.call(() => n.classList.add('on'), [], 2);
+  tl.call(show, [], 2);
+  tl.set('#n', { textContent: 'Live' }, 2);
+  tl.fromTo('#n', { textContent: 0 }, { textContent: 42, snap: { textContent: 1 } });
+  tl.fromTo(ave.counter('#n', { decimals: 2 }), { value: 0 }, { value: 1.11 });
+</script>`);
+  const cb = info.warnings.filter((w) => /GSAP callback/.test(w.message));
+  assert.deepEqual(cb.map((w) => w.line), [4], cb.map((w) => `${w.line}: ${w.message.slice(0, 40)}`).join(' | '));
+  assert.match(cb[0].message, /\(the same on line 5\)$/, 'tl.set / snap / ave.counter are not callbacks; tl.call(name, …) is left to the run-time count');
+  assert.match(cb[0].message, /stays at the LAST value it wrote — also on frames BEFORE its tween starts/);
+  assert.match(cb[0].message, /tl\.set\(el, \{ textContent: "…" \}, t\)/);
+  assert.match(cb[0].message, /snap: \{ textContent: 1 \}/);
+  assert.match(cb[0].message, /ave\.counter/);
+  assert.match(cb[0].message, /data-ave-counter/);
+});
+
 test('gsapCdnScript recognizes the usual CDNs', () => {
   assert.deepEqual(gsapCdnScript('https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/SplitText.min.js'), { name: 'SplitText', version: '3.12.5' });
   assert.deepEqual(gsapCdnScript('https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js'), { name: 'gsap', version: '3.12.2' });

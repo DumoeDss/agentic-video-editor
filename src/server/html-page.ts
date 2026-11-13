@@ -60,7 +60,30 @@ export const CLIP_PRELUDE = `(function () {
     __timelines: [], __seek: [],
     timeline: function (tl) { this.__timelines.push(tl); return tl; },
     onSeek: function (fn) { if (typeof fn === 'function') this.__seek.push(fn); },
-    warn: function (m) { (w.__aveWarnings = w.__aveWarnings || []).push(String(m)); }
+    warn: function (m) { (w.__aveWarnings = w.__aveWarnings || []).push(String(m)); },
+    // "1,234.50": fixed decimals, optional thousands separator, prefix / suffix
+    format: function (v, o) {
+      o = o || {};
+      var d = o.decimals || 0;
+      var s = Math.abs(Number(v) || 0).toFixed(d);
+      if (o.separator) {
+        var parts = s.split('.');
+        parts[0] = parts[0].replace(/\\B(?=(\\d{3})+(?!\\d))/g, o.separator === true ? ',' : String(o.separator));
+        s = parts.join('.');
+      }
+      return (o.prefix || '') + (Number(v) < 0 && Number(s.replace(/[^\\d.]/g, '')) !== 0 ? '-' : '') + s + (o.suffix || '');
+    },
+    // a number to tween with GSAP: tl.fromTo(ave.counter(el, { decimals: 2 }), { value: 0 }, { value: 1.11 })
+    counter: function (el, o) {
+      var t = typeof el === 'string' ? document.querySelector(el) : el;
+      var self = this;
+      var c = { _v: 0 };
+      Object.defineProperty(c, 'value', {
+        get: function () { return c._v; },
+        set: function (v) { c._v = v; if (t) t.textContent = self.format(v, o); }
+      });
+      return c;
+    }
   };
 })();`;
 

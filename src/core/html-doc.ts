@@ -207,11 +207,22 @@ export function gsapCdnScript(url: string): { name: string; version?: string } |
   return null;
 }
 
+/**
+ * What a GSAP callback does to a rendered clip, and what to write instead (static warning and the
+ * driver's run-time warning; docs/html-clips.md "Deterministic recipes").
+ */
+export const CALLBACK_ADVICE =
+  'what a callback writes into the page stays at the LAST value it wrote — also on frames BEFORE its tween starts ' +
+  '(every frame the timeline is rewound without callbacks and played forward to the frame; the warm-up plays it to the end once, and going back does not undo a callback). ' +
+  'Instead: a switch of text or state at a time -> tl.set(el, { textContent: "…" }, t); a number counting up -> ' +
+  'tl.fromTo(el, { textContent: 0 }, { textContent: 42, snap: { textContent: 1 } }), or with decimals / thousands separators ' +
+  'tl.fromTo(ave.counter(el, { decimals: 2 }), { value: 0 }, { value: 1.11 }), or <span data-ave-counter="42">; ' +
+  'see docs/html-clips.md, "Deterministic recipes"';
+
 /** Things in script code that the clip runtime cannot make deterministic (with the line they are on). */
 export function scanScript(code: string, firstLine: number): Pick<HtmlDocInfo, 'warnings' | 'gsapPlugins' | 'usesGsap' | 'hasSeekHook' | 'usesCssAnimation'> {
   const warnings: HtmlDocInfo['warnings'] = [];
   const at = lineIndex(code);
-  const once = new Set<string>();
   const rules: Array<[RegExp, string]> = [
     [/\brequestAnimationFrame\s*\(/g, 'requestAnimationFrame never fires in a rendered clip (time comes from the timeline): animate with a paused GSAP timeline, CSS animations or ave.onSeek(t => …)'],
     [/\bset(?:Timeout|Interval)\s*\(/g, 'setTimeout/setInterval run on the wall clock: whatever they change depends on how fast frames are rendered (fine for one-off setup, never for animation)'],
@@ -219,14 +230,19 @@ export function scanScript(code: string, firstLine: number): Pick<HtmlDocInfo, '
     [/\brepeatRefresh\b/g, 'repeatRefresh re-randomizes values on every repeat in rendering order: the picture depends on which frames were rendered before (not deterministic); remove it'],
     [/\bcrypto\.(?:getRandomValues|randomUUID)\s*\(/g, 'crypto randomness is not seeded: use Math.random() (seeded per clip) instead'],
     [/\bnew\s+(?:XMLHttpRequest|WebSocket|EventSource)\b/g, 'network APIs are not available to clips (they render offline)'],
+    [/\b(?:onStart|onUpdate|onComplete|onRepeat|onReverseComplete)\s*:|\.call\s*\(\s*(?:\(|function\b|async\b|[A-Za-z_$][\w$]*\s*=>)/g, `GSAP callback (onStart / onUpdate / onComplete / call()): ${CALLBACK_ADVICE}`],
   ];
+  // one warning per rule, on its first line, naming the other lines
   for (const [re, msg] of rules) {
+    const lines: number[] = [];
     let m: RegExpExecArray | null;
     while ((m = re.exec(code))) {
-      if (once.has(msg)) break;
-      once.add(msg);
-      warnings.push({ line: firstLine + at(m.index) - 1, message: msg });
+      const line = firstLine + at(m.index) - 1;
+      if (!lines.includes(line)) lines.push(line);
     }
+    if (!lines.length) continue;
+    const more = lines.slice(1);
+    warnings.push({ line: lines[0], message: more.length ? `${msg} (the same on line${more.length > 1 ? 's' : ''} ${more.join(', ')})` : msg });
   }
   // remote fetches are errors (reported by the loader through refs); flag them here as warnings too
   const fetchRe = /\bfetch\s*\(\s*["'`]((?:https?:)?\/\/[^"'`]+)["'`]/g;

@@ -57,6 +57,14 @@ there from the start:
 | `timeline(tl)` | register a GSAP timeline that follows the clip time (returns it) |
 | `onSeek((t, vars) => …)` | register a function called with the clip time every frame |
 | `warn(message)` | report a problem (shown by `render`, `check` and the preview) |
+| `format(v, { decimals, separator, prefix, suffix })` | a number as text: fixed decimals, thousands separator (`true` = `,`, or the character), prefix / suffix |
+| `counter(el, options)` | an object whose `value` writes `format(value, options)` into `el` (a selector or element): tween it with GSAP, see [recipes](#deterministic-recipes) |
+
+`<span data-ave-counter="to">` counts without a script: `to` is a number or a number var;
+`data-ave-from` (default 0), `data-ave-start` (s, default 0), `data-ave-duration` (s, default 1),
+`data-ave-ease` (an easing of `ave list easings`, default `easeOutCubic`), `data-ave-decimals` (default:
+those of `to`), `data-ave-separator` (empty = `,`), `data-ave-prefix`, `data-ave-suffix`. It is set every
+frame before the drivers seek, so it works with every driver.
 
 ## Drivers
 
@@ -103,7 +111,7 @@ What the clip runtime does for you, and what remains the document's job:
 | `seek(t)` skips callbacks; other ways of seeking depend on the order | every frame: rewind to 0 **without** callbacks, then play to `t` **with** callbacks; at t = 0 to 1e-6, so a zero-length `tl.set()` at 0 always applies | – |
 | text measured before its font loaded (SplitText …) | the fonts the document names are loaded before its scripts; text that needs a font that is still loading is waited for before drawing | warning when a named font is missing |
 | `repeatRefresh` re-randomizes in rendering order | – (cannot be fixed) | warning (static and at run time): remove it |
-| callbacks (`onStart`, `onUpdate`, `call()`) that change the page: going back does not undo them | – | warning with the count; use `tl.set(el, {…})` for state changes |
+| callbacks (`onStart`, `onUpdate`, `call()`) that change the page: what they write stays at the last value, also before their tween starts | – | warning in `validate` (with the lines) and at run time, with the replacement: see [recipes](#deterministic-recipes) |
 | `requestAnimationFrame` | never fires | warning |
 | `setTimeout` / `setInterval`, `Date.now()`, `performance.now()`, `crypto.getRandomValues` | – | warnings with the line |
 | 2D canvases inside the document move between GPU and CPU | every 2D canvas in a clip rasterizes on the CPU | – |
@@ -112,6 +120,59 @@ Not detectable, so: **anything a script computes must depend only on the clip ti
 not on what was drawn before, the frame rate of the machine, the network, or the wall clock. Run
 **`ave check <project>`** after writing a document: it renders sample frames in two separate
 browsers (in order / shuffled) and names the clip that differs.
+
+## Deterministic recipes
+
+How to write the usual motion so that every frame is the same whatever was rendered before it (all
+checked by `ave check`). The rule behind them: **everything on screen must be a tween value of the
+timeline at that time** — never something a callback wrote.
+
+**Why callbacks go wrong.** Every frame, the timeline is rewound to 0 *without* callbacks and played
+forward to the frame *with* them (and once, before the first frame, to the clip end: the warm-up).
+Going back never undoes what a callback wrote. So `tl.to(obj, { n: 42, onUpdate: () => el.textContent = obj.n })`
+shows the *final* number already on the frames before the count starts. `validate` warns about every
+callback (with its line) and says this.
+
+**A number counting up** — three ways, all tween values:
+
+```js
+// GSAP's own textContent tween (integers, or snap to the decimals you want)
+tl.fromTo('#n', { textContent: 0 }, { textContent: 1240, duration: 1.2, snap: { textContent: 1 } }, 0.5);
+// fixed decimals, thousands separator, prefix / suffix: ave.counter (also with snap-free easing)
+tl.fromTo(ave.counter('#n', { decimals: 2, separator: ',', suffix: ' s' }), { value: 0 }, { value: 1.11, duration: 1 }, 0.5);
+```
+
+```html
+<!-- no script at all: counts from data-ave-from (default 0) to a number or a number var -->
+<span data-ave-counter="ours" data-ave-decimals="2" data-ave-separator data-ave-prefix="$"
+      data-ave-start="0.9" data-ave-duration="1" data-ave-ease="easeOutCubic"></span>
+```
+
+`textContent` + `snap: { textContent: 0.01 }` shows `0` instead of `0.00` (the number of digits jumps):
+use `ave.counter` / `data-ave-counter` when the digits must stay fixed. `ave.format(v, { decimals,
+separator, prefix, suffix })` formats a number the same way in your own code. A `data-ave-counter`
+whose target is a var follows the var's keyframes.
+
+**Switching a text or a state at a time:** `tl.set(el, { textContent: 'Live' }, 2)`, `tl.set(el,
+{ className: 'card on' }, 2)` — not `tl.call(() => …)`.
+
+**Characters / words appearing one after another:** `SplitText.create(el, { type: 'chars' })` (the
+fonts are loaded before your script runs, so the split measures the real font), then
+`tl.from(split.chars, { opacity: 0, y: 20, stagger: 0.04 })`. Bind the text with `data-ave-text` so a
+var change is split correctly.
+
+**Loops** (a pulsing dot, a rotating ring): inside the paused timeline, `tl.to(dot, { scale: 1.3,
+duration: 0.5, repeat: 7, yoyo: true }, 0)` — or a CSS animation (`animation: pulse 1s infinite
+alternate`, put at the clip time automatically). Give a finite `repeat` that covers the clip: an
+infinite one has no length, and the clip's animation length cannot be checked.
+
+**Random staggers / random values:** `stagger: { each: 0.05, from: 'random' }`, `gsap.utils.random(-30, 30)`,
+`Math.random()` are fine — seeded per clip (`"seed"` on the clip changes the pattern). Never
+`repeatRefresh` (re-randomizes in rendering order).
+
+**Never:** `requestAnimationFrame` loops, `setInterval`, `Date.now()` / `performance.now()` for motion,
+animations created outside the timeline (`gsap.to` at top level next to a paused timeline: frozen),
+reading layout in a callback and writing it back.
 
 ## Rasterizers
 

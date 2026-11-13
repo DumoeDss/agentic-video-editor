@@ -11,7 +11,7 @@
 // Seeking is history-free: rewind to 0 without callbacks, then play forward to t WITH callbacks
 // (at t = 0 forward to 1e-6, so a zero-length tl.set() at 0 always applies).
 import type { HtmlDriverDef } from '../../core/plugin-types.ts';
-import { GSAP_PLUGINS } from '../../core/html-doc.ts';
+import { CALLBACK_ADVICE, GSAP_PLUGINS } from '../../core/html-doc.ts';
 
 export const GSAP_SETUP = `(function () {
   var g = window.gsap;
@@ -91,8 +91,7 @@ const gsapDriver: HtmlDriverDef = {
       env.warn(`${refresh} GSAP animation(s) use repeatRefresh: values are re-randomized on every repeat in rendering order, so the picture depends on the frames rendered before it (not deterministic); remove repeatRefresh`);
     if (callbacks)
       env.warn(
-        `${callbacks} GSAP callback(s) (onStart / onUpdate / onComplete / call()): every frame the timeline is rewound without callbacks and played forward to the frame with them, ` +
-          `so a callback that changes the page must give the same result whatever it changed before (going back does not undo it); use tl.set(el, {…}) for state changes`,
+        `${callbacks} GSAP callback(s) (onStart / onUpdate / onComplete / call()) in the clip's timeline: ${CALLBACK_ADVICE}`,
       );
     // relative start of adopted top-level animations (case 3): where they sit on the global timeline
     const offset = (a: any) => (how === 'all' ? a.startTime() : 0);

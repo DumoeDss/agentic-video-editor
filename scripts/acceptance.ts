@@ -1938,6 +1938,37 @@ await step('round 8 editor: HTML clip vars in the inspector (typing writes the f
   return lines.join('\n');
 });
 
+await step('round 8 feedback: GSAP callbacks found by validate (line, consequence, replacement); number counters (ave.counter with GSAP, data-ave-counter on a var) with decimals, separators, prefix / suffix', async () => {
+  const dir = path.join(outDir, 'r8n');
+  fs.mkdirSync(dir, { recursive: true });
+  const lines: string[] = [];
+  fs.writeFileSync(
+    path.join(dir, 'n.html'),
+    `<span id="a">x</span> <span id="b" data-ave-counter="big" data-ave-separator data-ave-decimals="1" data-ave-prefix="$" data-ave-start="0.5" data-ave-duration="1" data-ave-suffix=" k">x</span>
+<script type="application/json" data-ave-vars>{ "big": { "type": "number", "default": 12345.6 } }</script>
+<script>
+  const tl = ave.timeline(gsap.timeline({ paused: true }));
+  tl.fromTo(ave.counter('#a', { decimals: 2 }), { value: 0 }, { value: 1.11, duration: 1 }, 0.5);
+  tl.to('#a', { opacity: 1, duration: 0.1, onComplete: () => {} }, 0);
+  ave.onSeek((t) => ave.warn('t=' + t.toFixed(2) + ' a=' + document.getElementById('a').textContent + ' b=' + document.getElementById('b').textContent));
+</script>`,
+  );
+  fs.writeFileSync(path.join(dir, 'n.json'), r8Project([{ id: 'n', type: 'html', src: 'n.html', start: 0, duration: 2 }], {}, 320, 180));
+  const v = aveMayFail('validate', path.join(dir, 'n.json'));
+  const vout = v.stdout + v.stderr;
+  assert(v.code === 0 && /n\.html:6: GSAP callback .*stays at the LAST value it wrote — also on frames BEFORE its tween starts.*tl\.set\(el.*snap: \{ textContent: 1 \}.*ave\.counter.*data-ave-counter/.test(vout), vout);
+  lines.push(`validate: ${vout.split('\n').find((l) => /GSAP callback/.test(l))!.slice(0, 200)}…`);
+  const f = aveMayFail('frame', path.join(dir, 'n.json'), '--time', '0.4', '--time', '1', '--time', '1.6', '-o', path.join(dir, 'n.png'), '--no-daemon');
+  const fout = f.stdout + f.stderr;
+  assert(f.code === 0, fout);
+  for (const want of ['t=0.40 a=0.00 b=$0.0 k', 't=1.00 a=0.83 b=$10,802.4 k', 't=1.60 a=1.11 b=$12,345.6 k']) assert(fout.includes(want), `missing "${want}": ${fout}`);
+  lines.push('counters at 0.4 / 1.0 / 1.6 s: a (ave.counter, GSAP, 2 decimals) 0.00 -> 0.83 -> 1.11 (fixed digits before the start); b (data-ave-counter on var "big" = 12345.6, separator, 1 decimal, $ … k, start 0.5 s, 1 s) $0.0 k -> $10,802.4 k -> $12,345.6 k');
+  const c = aveMayFail('check', path.join(dir, 'n.json'), '--frames', '12');
+  assert(c.code === 0, c.stdout + c.stderr);
+  lines.push(`ave check: ${c.stdout.trim().split('\n').filter((l) => !/^warning/.test(l)).pop()}`);
+  return lines.join('\n');
+});
+
 await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {
   const base = 'out/compat/baseline-keep.json';
   if (!fs.existsSync(base)) return 'skipped (no baseline file out/compat/baseline-keep.json)';
