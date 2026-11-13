@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "lt-name": name plate with a role tag below, news style (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "name": { "type": "text", "default": "嘉宾姓名", "label": "Name" },
+  "role": { "type": "text", "default": "职位 · Organization", "label": "Role" },
+  "color": { "type": "color", "default": "#111827", "label": "Name color" },
+  "plate": { "type": "color", "default": "#ffffff", "label": "Name plate" },
+  "accent": { "type": "color", "default": "#2563eb", "label": "Accent" },
+  "place": { "type": "text", "default": "left", "options": ["left", "right"], "label": "Position" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; }
+  .lt { position: absolute; bottom: 12rem; display: flex; flex-direction: column; }
+  body[data-place="left"] .lt { left: 12rem; align-items: flex-start; }
+  body[data-place="right"] .lt { right: 12rem; align-items: flex-end; }
+  .name { font-size: 4.8rem; font-weight: 800; line-height: 1.2; padding: 1rem 2.8rem; background: var(--plate); color: var(--color); white-space: nowrap; box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.3); }
+  .role { font-size: 2.6rem; font-weight: 600; line-height: 1.2; padding: 0.8rem 2.8rem; background: var(--accent); color: #fff; white-space: nowrap; }
+  body[data-place="left"] .role { margin-left: 2.4rem; }
+  body[data-place="right"] .role { margin-right: 2.4rem; }
+</style>
+</head>
+<body>
+  <div class="lt">
+    <div class="name" data-ave-text="name">嘉宾姓名</div>
+    <div class="role" data-ave-text="role">职位 · Organization</div>
+  </div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var right = A.vars.place === 'right';
+      document.body.dataset.place = right ? 'right' : 'left';
+      var wipe = function (p) { return right ? 'inset(0 0 0 ' + (1 - p) * 100 + '%)' : 'inset(0 ' + (1 - p) * 100 + '% 0 0)'; };
+      ave.onSeek(function (t) {
+        var d = A.duration;
+        var name = A.progress(t, 0, 0.55, 'easeOutExpo');
+        var role = A.progress(t, 0.2, 0.55, 'easeOutExpo');
+        var out = A.progress(t, d - 0.45, 0.45, 'easeInCubic');
+        $('.name').style.clipPath = wipe(name * (1 - out));
+        $('.role').style.clipPath = wipe(role * (1 - out));
+      });
+    })();
+  </script>
+</body>
+</html>

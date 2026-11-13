@@ -126,3 +126,19 @@ test('library: every transition and effect it lists, its category, parameters an
   assert.equal(paramText('softness'), '柔和度');
   setLang('en');
 });
+
+test('library: every text animation and title component has Chinese (name, description, category)', async () => {
+  const { fxZhCN } = await import('../src/i18n/fx-zh-CN.ts');
+  const { TEXT_ANIMATIONS } = await import('../src/presets/text-animations.ts');
+  const { TITLE_PRESETS } = await import('../src/presets/titles.ts');
+  const missing: string[] = [];
+  for (const a of TEXT_ANIMATIONS) {
+    if (!fxZhCN.textAnimation[a.id]?.[0] || !fxZhCN.textAnimation[a.id]?.[1]) missing.push(`text animation ${a.id}`);
+    if (!fxZhCN.category[a.category]) missing.push(`category ${a.category}`);
+  }
+  for (const p of TITLE_PRESETS) {
+    if (!fxZhCN.title[p.id]?.[0] || !fxZhCN.title[p.id]?.[1]) missing.push(`title ${p.id}`);
+    if (!fxZhCN.category[p.category]) missing.push(`category ${p.category}`);
+  }
+  assert.deepEqual(missing, []);
+});

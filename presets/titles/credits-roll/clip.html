@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "credits-roll": end credits rolling up over the whole clip (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "credits": { "type": "text", "default": "出品 PRODUCTION\n出品人：姓名\n制片人：姓名\n\n主创 CREW\n导演：姓名\n摄影：姓名\n剪辑：姓名\n音乐：姓名\n\n特别感谢 SPECIAL THANKS\n所有参与者 Everyone involved", "label": "Credits (role：name per line, a line without a colon is a heading)", "multiline": true },
+  "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
+  "accent": { "type": "color", "default": "#cbd5e1", "label": "Headings" },
+  "speed": { "type": "number", "default": 1, "min": 0.3, "max": 3, "step": 0.05, "animatable": false, "label": "Speed (1 = exactly the clip)" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; color: var(--color); }
+  .roll { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; align-items: center; }
+  .h { margin-top: 6rem; margin-bottom: 1.6rem; font-size: 2.6rem; font-weight: 700; letter-spacing: 0.2em; color: var(--accent); }
+  .row { display: grid; grid-template-columns: 50rem 50rem; gap: 3.2rem; margin-top: 1rem; font-size: 3.4rem; line-height: 1.4; }
+  .role { text-align: right; opacity: 0.65; font-weight: 500; }
+  .name { text-align: left; font-weight: 700; }
+  .gap { height: 2rem; }
+</style>
+</head>
+<body>
+  <div class="roll"></div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var roll = $('.roll');
+      String(A.vars.credits || '').split('\n').forEach(function (l) {
+        var s = l.trim();
+        var e = document.createElement('div');
+        if (!s) e.className = 'gap';
+        else {
+          var m = /^(.*?)[:：]\s*(.+)$/.exec(s);
+          if (m) {
+            e.className = 'row';
+            e.innerHTML = '<div class="role"></div><div class="name"></div>';
+            e.querySelector('.role').textContent = m[1].trim();
+            e.querySelector('.name').textContent = m[2].trim();
+          } else {
+            e.className = 'h';
+            e.textContent = s;
+          }
+        }
+        roll.appendChild(e);
+      });
+      var H = A.height, total = roll.offsetHeight;
+      var speed = Math.max(0.3, Number(A.vars.speed) || 1);
+      ave.onSeek(function (t) {
+        // from just below the frame until the last line has left the top, over the clip (speed 1)
+        var p = Math.min(1, (t / Math.max(1e-6, A.duration)) * speed);
+        roll.style.transform = 'translateY(' + A.lerp(H, -total, p) + 'px)';
+      });
+    })();
+  </script>
+</body>
+</html>

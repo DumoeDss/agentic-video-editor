@@ -1,0 +1,50 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "progress-bar": a thin bar filling over the clip, with a label (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "label": { "type": "text", "default": "第一部分 Part 1", "label": "Label" },
+  "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
+  "accent": { "type": "color", "default": "#f43f5e", "label": "Accent" },
+  "thickness": { "type": "number", "default": 8, "min": 2, "max": 40, "step": 1, "animatable": false, "label": "Thickness (px at 1080p)" },
+  "place": { "type": "text", "default": "bottom", "options": ["bottom", "top"], "label": "Position" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; color: var(--color); }
+  .pb { position: absolute; left: 0; right: 0; }
+  body[data-place="bottom"] .pb { bottom: 0; }
+  body[data-place="top"] .pb { top: 0; }
+  .track { position: relative; background: rgba(255, 255, 255, 0.16); }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); width: 0; }
+  .label { position: absolute; font-size: 2.4rem; font-weight: 700; letter-spacing: 0.06em; white-space: nowrap; text-shadow: 0 0.2rem 1.2rem rgba(0, 0, 0, 0.55); }
+  body[data-place="bottom"] .label { bottom: calc(100% + 1.4rem); }
+  body[data-place="top"] .label { top: calc(100% + 1.4rem); }
+</style>
+</head>
+<body>
+  <div class="pb"><div class="label" data-ave-text="label">第一部分 Part 1</div><div class="track"><div class="fill"></div></div></div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      var k = Math.min(A.width / 1920, A.height / 1080);
+      document.documentElement.style.fontSize = k * 10 + 'px';
+      document.body.dataset.place = A.vars.place === 'top' ? 'top' : 'bottom';
+      $('.track').style.height = Math.max(1, (Number(A.vars.thickness) || 8) * k) + 'px';
+      ave.onSeek(function (t) {
+        var d = A.duration;
+        var show = A.progress(t, 0, 0.4, 'easeOutCubic') * (1 - A.progress(t, d - 0.3, 0.3, 'linear'));
+        var p = Math.max(0, Math.min(1, t / Math.max(1e-6, d)));
+        $('.fill').style.width = p * 100 + '%';
+        $('.pb').style.opacity = show;
+        // the label rides on the head of the bar, kept inside the frame
+        var lw = $('.label').offsetWidth, W = A.width;
+        $('.label').style.left = Math.max(16 * k * 4, Math.min(W - lw - 16 * k * 4, p * W - lw / 2)) + 'px';
+      });
+    })();
+  </script>
+</body>
+</html>

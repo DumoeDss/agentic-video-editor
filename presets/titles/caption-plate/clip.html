@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "caption-plate": one or two lines of caption on a soft plate (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "text": { "type": "text", "default": "这里是一句说明文字，\nA line of caption text.", "label": "Text", "multiline": true },
+  "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
+  "plate": { "type": "color", "default": "#000000", "label": "Plate" },
+  "place": { "type": "text", "default": "bottom", "options": ["bottom", "top"], "label": "Position" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; color: var(--color); }
+  .cap { position: absolute; left: 50%; transform: translateX(-50%); max-width: 136rem; }
+  body[data-place="bottom"] .cap { bottom: 9rem; }
+  body[data-place="top"] .cap { top: 9rem; }
+  .plate { padding: 1.4rem 3.2rem 1.6rem; border-radius: 1rem; background: color-mix(in srgb, var(--plate) 62%, transparent); }
+  .text { font-size: 4rem; font-weight: 500; line-height: 1.45; text-align: center; white-space: pre-line; }
+</style>
+</head>
+<body>
+  <div class="cap"><div class="plate"><div class="text" data-ave-text="text">这里是一句说明文字，
+A line of caption text.</div></div></div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var top = A.vars.place === 'top';
+      document.body.dataset.place = top ? 'top' : 'bottom';
+      ave.onSeek(function (t) {
+        var d = A.duration;
+        var p = A.progress(t, 0, 0.4, 'easeOutCubic');
+        var out = A.progress(t, d - 0.3, 0.3, 'linear');
+        $('.cap').style.opacity = p * (1 - out);
+        $('.cap').style.transform = 'translate(-50%, ' + (1 - p) * (top ? -1.6 : 1.6) + 'rem)';
+      });
+    })();
+  </script>
+</body>
+</html>

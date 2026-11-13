@@ -1,0 +1,56 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "card-quote": a quotation with its source (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "quote": { "type": "text", "default": "好的作品，是一次又一次删减之后剩下的部分。\nGood work is what remains after cutting.", "label": "Quote", "multiline": true },
+  "source": { "type": "text", "default": "— 出处 · Source", "label": "Source" },
+  "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
+  "accent": { "type": "color", "default": "#f5b942", "label": "Accent" },
+  "plate": { "type": "color", "default": "#0b0f17", "label": "Card" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; color: var(--color); }
+  .card { position: absolute; left: 50%; top: 50%; width: 132rem; max-width: 88%; padding: 7rem 8rem 6.4rem; border-radius: 2rem; background: color-mix(in srgb, var(--plate) 78%, transparent); box-shadow: 0 2.4rem 6rem rgba(0, 0, 0, 0.35); transform: translate(-50%, -50%); box-sizing: border-box; }
+  .mark { position: absolute; left: 6rem; top: 1rem; font-size: 16rem; font-weight: 800; line-height: 1; color: var(--accent); font-family: serif; }
+  .quote { font-size: 4.6rem; font-weight: 600; line-height: 1.5; white-space: pre-line; }
+  .rule { margin-top: 4rem; width: 8rem; height: 0.4rem; background: var(--accent); transform-origin: 0 50%; }
+  .source { margin-top: 2.2rem; font-size: 2.8rem; font-weight: 500; opacity: 0.75; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="mark">“</div>
+    <div class="quote" data-ave-text="quote">好的作品，是一次又一次删减之后剩下的部分。
+Good work is what remains after cutting.</div>
+    <div class="rule"></div>
+    <div class="source" data-ave-text="source">— 出处 · Source</div>
+  </div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      ave.onSeek(function (t) {
+        var d = A.duration;
+        var card = A.progress(t, 0, 0.6, 'easeOutCubic');
+        var mark = A.progress(t, 0.2, 0.6, 'easeOutBack');
+        var quote = A.progress(t, 0.35, 0.9, 'easeOutCubic');
+        var rule = A.progress(t, 0.9, 0.6, 'easeOutCubic');
+        var src = A.progress(t, 1.05, 0.6, 'easeOutCubic');
+        var out = A.progress(t, d - 0.6, 0.6, 'easeInCubic');
+        $('.card').style.opacity = card * (1 - out);
+        $('.card').style.transform = 'translate(-50%, calc(-50% + ' + ((1 - card) * 3 - out * 2) + 'rem))';
+        $('.mark').style.transform = 'scale(' + Math.max(0, mark) + ')';
+        $('.quote').style.opacity = quote;
+        $('.quote').style.transform = 'translateY(' + (1 - quote) * 1.6 + 'rem)';
+        $('.rule').style.transform = 'scaleX(' + rule + ')';
+        $('.source').style.opacity = 0.75 * src;
+      });
+    })();
+  </script>
+</body>
+</html>

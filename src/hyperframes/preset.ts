@@ -15,13 +15,15 @@ import { fileURLToPath } from 'node:url';
 import { TOOL_ROOT } from '../server/paths.ts';
 import type { HfCategory, HfConverted, HfAnalysis } from './convert.ts';
 import type { HfSource } from './registry.ts';
+import { TITLE_PRESETS, TITLES_DIR } from '../presets/titles.ts';
+import { scanHtmlDoc } from '../core/html-doc.ts';
 
 export interface ComponentMeta {
   ave: 1;
   id: string;
   title: string;
   description: string;
-  category: HfCategory;
+  category: HfCategory | 'opening' | 'chapter' | 'lower-third' | 'corner' | 'info' | 'list' | 'ending';
   tags: string[];
   /** the converted document, relative to the preset folder */
   entry: string;
@@ -29,7 +31,9 @@ export interface ComponentMeta {
   duration: number;
   vars: Array<{ name: string; type: string; label?: string; default: unknown; options?: string[] }>;
   fonts: { mapped: Record<string, string>; requested: string[]; fallback: string[] };
-  source: { kind: 'hyperframes'; item: string; type: string; origin: string; registry?: string; importedAt: string; files: Array<{ path: string; sha256: string }> };
+  source: { kind: 'hyperframes' | 'builtin'; item: string; type: string; origin: string; registry?: string; importedAt: string; files: Array<{ path: string; sha256: string }> };
+  /** the HTML driver its document needs ("gsap" / "hyperframes" need GSAP: hidden when it is turned off) */
+  driver?: string;
   license: string;
   author?: string;
   notes: string[];
@@ -39,7 +43,7 @@ export interface ComponentMeta {
 
 export interface PresetRef {
   id: string;
-  where: 'project' | 'library';
+  where: 'project' | 'library' | 'builtin';
   dir: string;
   meta: ComponentMeta;
 }
@@ -117,6 +121,7 @@ export function writePreset(
       files: src.files.map((f) => ({ path: f.path, sha256: f.sha256 })),
     },
     license,
+    driver: 'hyperframes',
     ...(src.item.author ? { author: src.item.author } : {}),
     notes: [...a.notes, ...c.notes],
   };
@@ -174,8 +179,35 @@ function readPresets(root: string, where: PresetRef['where']): PresetRef[] {
 }
 
 /** The presets of a project (if any) and of this machine's library. */
+/** The title components that come with ave (src/presets/titles.ts): presets like imported ones. */
+export function builtinPresets(): PresetRef[] {
+  return TITLE_PRESETS.filter((p) => fs.existsSync(path.join(TITLES_DIR, p.id, 'clip.html'))).map((p) => {
+    const dir = path.join(TITLES_DIR, p.id);
+    const info = scanHtmlDoc(fs.readFileSync(path.join(dir, 'clip.html'), 'utf8'));
+    const meta: ComponentMeta = {
+      ave: 1,
+      id: p.id,
+      title: p.title,
+      description: p.description,
+      category: p.category,
+      tags: [],
+      entry: 'clip.html',
+      size: null,
+      duration: p.duration,
+      vars: info.vars.map((v) => ({ name: v.name, type: v.type, ...(v.label ? { label: v.label } : {}), default: v.default, ...(v.options ? { options: v.options } : {}) })),
+      fonts: { mapped: {}, requested: info.families, fallback: [] },
+      source: { kind: 'builtin', item: p.id, type: 'title', origin: 'ave', importedAt: '', files: [] },
+      license: 'MIT (part of ave)',
+      driver: info.usesGsap ? 'gsap' : 'custom',
+      notes: [],
+    };
+    return { id: p.id, where: 'builtin' as const, dir, meta };
+  });
+}
+
+/** The presets of a project (if any), of this machine's library, and the built-in title components. */
 export function listPresets(projectFile?: string): PresetRef[] {
-  return [...(projectFile ? readPresets(projectComponentsDir(projectFile), 'project') : []), ...readPresets(libraryComponentsDir(), 'library')];
+  return [...(projectFile ? readPresets(projectComponentsDir(projectFile), 'project') : []), ...readPresets(libraryComponentsDir(), 'library'), ...builtinPresets()];
 }
 
 const treeHash = (dir: string): string => {
@@ -203,6 +235,7 @@ export function usePreset(projectFile: string, id: string, where: PresetRef['whe
   const projDir = path.dirname(path.resolve(projectFile));
   const rel = (dir: string) => path.relative(projDir, path.join(dir, p.meta.entry)).replace(/\\/g, '/');
   if (where === 'project') return { src: rel(p.dir), meta: p.meta, copied: false };
+  // a library or built-in preset: the project gets its own copy
   const root = projectComponentsDir(projectFile);
   const hash = treeHash(p.dir);
   for (let n = 1; n < 100; n++) {
@@ -213,6 +246,8 @@ export function usePreset(projectFile: string, id: string, where: PresetRef['whe
     }
     fs.mkdirSync(root, { recursive: true });
     fs.cpSync(p.dir, target, { recursive: true });
+    // a built-in title has no component.json of its own: the copy gets one (so the project lists it)
+    if (where === 'builtin') fs.writeFileSync(path.join(target, 'component.json'), JSON.stringify({ ...p.meta, source: { ...p.meta.source, importedAt: new Date().toISOString() } }, null, 2) + '\n');
     if (n > 1) updateMeta(target, (m) => (m.id = path.basename(target)));
     return { src: rel(target), meta: p.meta, copied: true };
   }

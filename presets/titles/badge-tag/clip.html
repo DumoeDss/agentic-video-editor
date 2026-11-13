@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "badge-tag": a small tag with a pulsing dot (LIVE, REC, 独家 …) (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "label": { "type": "text", "default": "LIVE 直播", "label": "Label" },
+  "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
+  "accent": { "type": "color", "default": "#ef4444", "label": "Dot" },
+  "plate": { "type": "color", "default": "#0b0f17", "label": "Plate" },
+  "corner": { "type": "text", "default": "top-right", "options": ["top-left", "top-right", "bottom-left", "bottom-right"], "label": "Corner" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; color: var(--color); }
+  .tag { position: absolute; display: flex; align-items: center; gap: 1.2rem; padding: 1.1rem 2.2rem 1.1rem 1.8rem; border-radius: 99rem; background: color-mix(in srgb, var(--plate) 78%, transparent); box-shadow: 0 0.8rem 2.4rem rgba(0, 0, 0, 0.3); }
+  body[data-corner^="top"] .tag { top: 6.4rem; }
+  body[data-corner^="bottom"] .tag { bottom: 6.4rem; }
+  body[data-corner$="left"] .tag { left: 7.2rem; }
+  body[data-corner$="right"] .tag { right: 7.2rem; }
+  .dot { width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--accent); }
+  .label { font-size: 2.6rem; font-weight: 700; letter-spacing: 0.12em; line-height: 1; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <div class="tag"><div class="dot"></div><div class="label" data-ave-text="label">LIVE 直播</div></div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var c = ['top-left', 'top-right', 'bottom-left', 'bottom-right'].indexOf(A.vars.corner) >= 0 ? A.vars.corner : 'top-right';
+      document.body.dataset.corner = c;
+      ave.onSeek(function (t) {
+        var d = A.duration;
+        var p = A.progress(t, 0, 0.45, 'easeOutBack');
+        var out = A.progress(t, d - 0.35, 0.35, 'easeInCubic');
+        $('.tag').style.transform = 'scale(' + Math.max(0, p * (1 - out * 0.2)) + ')';
+        $('.tag').style.opacity = Math.min(1, p * 2) * (1 - out);
+        // a calm pulse, one per second (from the clip time: the same on every render)
+        $('.dot').style.opacity = 0.45 + 0.55 * (0.5 + 0.5 * Math.cos(2 * Math.PI * t));
+      });
+    })();
+  </script>
+</body>
+</html>

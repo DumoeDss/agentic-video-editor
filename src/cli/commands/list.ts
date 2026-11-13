@@ -2,8 +2,9 @@ import { reg } from '../../core/hub.ts';
 import { EXIT, UsageError, out, parse, printJson } from '../util.ts';
 import { describeParam, paramMeta } from '../../core/param-meta.ts';
 import { listPresets } from '../../hyperframes/preset.ts';
+import { TEXT_ANIMATIONS } from '../../presets/text-animations.ts';
 
-export const usage = 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers|components] [--project p.json] [--json]';
+export const usage = 'ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components] [--project p.json] [--json]';
 
 /** Short human description of a zod schema (params of plugins). */
 export function describeSchema(s: any): string {
@@ -81,9 +82,12 @@ export async function listCmd(argv: string[]): Promise<number> {
       unit: e.unit,
       params: { duration: `number (seconds) = ${e.defaultDuration}`, ease: `easing name = "${e.defaultEase}"`, ...params(e.params) },
     })),
+    // the library's text animation presets: fields to merge into a text clip (docs/titles.md)
+    'text-presets': TEXT_ANIMATIONS.map((p) => ({ name: p.id, description: p.description, category: p.category, fields: p.patch })),
     easings: r.easings.list().map((e) => ({ name: e.name, description: e.description })),
     'clip-types': r.clipTypes.list().map((e) => ({ name: e.name, description: e.description, track: e.track })),
-    // imported HTML-clip presets (ave import hyperframes): this machine's library, and the project's with --project
+    // HTML-clip presets: the project's (with --project), this machine's imported library (ave import
+    // hyperframes) and the built-in title components (presets/titles)
     components: listPresets(values.project).map((c) => ({
       name: c.id,
       description: `${c.meta.title}: ${c.meta.description || '(no description)'}`,
@@ -110,6 +114,11 @@ export async function listCmd(argv: string[]): Promise<number> {
       if (kind === 'components') {
         out(`  ${it.name} [${it.category}, ${it.where}] — ${it.description}`);
         out(`      src: ${it.src} · ${it.size ? `${it.size[0]}x${it.size[1]}` : 'fills the clip box'} · ${it.duration} s · vars: ${it.vars.join(', ') || 'none'} · license: ${it.license}`);
+        continue;
+      }
+      if (kind === 'text-presets') {
+        out(`  ${it.name} [${it.category}] — ${it.description}`);
+        out(`      fields: ${JSON.stringify(it.fields)}`);
         continue;
       }
       out(`  ${it.name}${it.unit ? ` [${it.unit}]` : ''}${it.track ? ` [${it.track} track]` : ''}${it.category ? ` [${it.category}, ${it.engine}]` : ''}${it.library ? ` [loads ${it.library}]` : ''}${it.legacy ? ` [legacy: use ${it.legacy}; not in the library]` : ''} — ${it.description}`);

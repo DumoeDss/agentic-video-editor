@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "watermark": a quiet wordmark in a corner (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "mark": { "type": "text", "default": "频道名 CHANNEL", "label": "Mark" },
+  "color": { "type": "color", "default": "#ffffff", "label": "Color" },
+  "accent": { "type": "color", "default": "#ffffff", "label": "Symbol" },
+  "strength": { "type": "number", "default": 0.55, "min": 0.1, "max": 1, "step": 0.05, "animatable": false, "label": "Opacity" },
+  "corner": { "type": "text", "default": "bottom-right", "options": ["top-left", "top-right", "bottom-left", "bottom-right"], "label": "Corner" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; color: var(--color); }
+  .w { position: absolute; display: flex; align-items: center; gap: 1.2rem; }
+  body[data-corner^="top"] .w { top: 5.6rem; }
+  body[data-corner^="bottom"] .w { bottom: 5.6rem; }
+  body[data-corner$="left"] .w { left: 6.4rem; }
+  body[data-corner$="right"] .w { right: 6.4rem; }
+  .sym { width: 3rem; height: 3rem; border: 0.35rem solid var(--accent); border-radius: 0.8rem; transform: rotate(45deg) scale(0.72); }
+  .mark { font-size: 2.6rem; font-weight: 700; letter-spacing: 0.14em; white-space: nowrap; text-shadow: 0 0.1rem 0.8rem rgba(0, 0, 0, 0.35); }
+</style>
+</head>
+<body>
+  <div class="w"><div class="sym"></div><div class="mark" data-ave-text="mark">频道名 CHANNEL</div></div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var c = ['top-left', 'top-right', 'bottom-left', 'bottom-right'].indexOf(A.vars.corner) >= 0 ? A.vars.corner : 'bottom-right';
+      document.body.dataset.corner = c;
+      var k = Math.max(0.1, Math.min(1, Number(A.vars.strength) || 0.55));
+      ave.onSeek(function (t) {
+        var d = A.duration;
+        var p = A.progress(t, 0, 0.8, 'easeInOutSine') * (1 - A.progress(t, d - 0.8, 0.8, 'easeInOutSine'));
+        $('.w').style.opacity = k * p;
+      });
+    })();
+  </script>
+</body>
+</html>

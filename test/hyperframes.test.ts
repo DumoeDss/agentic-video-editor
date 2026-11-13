@@ -247,14 +247,14 @@ test('presets: folder layout, license files, listing, use in a project (library 
     const proj = path.join(tmp, 'p', 'p.json');
     fs.mkdirSync(path.dirname(proj), { recursive: true });
     fs.writeFileSync(proj, '{}');
-    assert.deepEqual(listPresets(proj).map((x) => `${x.where}:${x.id}`), ['library:cap']);
+    assert.deepEqual(listPresets(proj).filter((x) => x.where !== 'builtin').map((x) => `${x.where}:${x.id}`), ['library:cap']);
     const u1 = usePreset(proj, 'cap', 'library');
     assert.deepEqual([u1.src, u1.copied], ['components/cap/clip.html', true]);
     assert.deepEqual([usePreset(proj, 'cap', 'library').src, usePreset(proj, 'cap', 'library').copied], ['components/cap/clip.html', false]);
     fs.writeFileSync(path.join(tmp, 'p', 'components', 'cap', 'clip.html'), 'changed in the project');
     const u3 = usePreset(proj, 'cap', 'library');
     assert.equal(u3.src, 'components/cap-2/clip.html');
-    assert.deepEqual(listPresets(proj).map((x) => `${x.where}:${x.id}`).sort(), ['library:cap', 'project:cap', 'project:cap-2']);
+    assert.deepEqual(listPresets(proj).filter((x) => x.where !== 'builtin').map((x) => `${x.where}:${x.id}`).sort(), ['library:cap', 'project:cap', 'project:cap-2']);
   } finally {
     if (was === undefined) delete process.env.AVE_LIBRARY_DIR;
     else process.env.AVE_LIBRARY_DIR = was;

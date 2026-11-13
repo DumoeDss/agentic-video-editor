@@ -1,0 +1,69 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "card-bars": up to six labelled bars growing one after another (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "title": { "type": "text", "default": "渠道占比 Share by channel", "label": "Title" },
+  "items": { "type": "text", "default": "短视频 Short video: 46\n搜索 Search: 28\n社交 Social: 17\n其他 Other: 9", "label": "Items (label: value per line)", "multiline": true },
+  "unit": { "type": "text", "default": "%", "label": "Unit" },
+  "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
+  "accent": { "type": "color", "default": "#a78bfa", "label": "Accent" },
+  "plate": { "type": "color", "default": "#0b0f17", "label": "Card" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; color: var(--color); }
+  .card { position: absolute; left: 50%; top: 50%; width: 104rem; padding: 5.2rem 6.4rem 5.6rem; border-radius: 2rem; background: color-mix(in srgb, var(--plate) 80%, transparent); box-shadow: 0 2.4rem 6rem rgba(0, 0, 0, 0.35); transform: translate(-50%, -50%); box-sizing: border-box; }
+  .title { font-size: 3.6rem; font-weight: 700; margin-bottom: 3.6rem; }
+  .row { display: grid; grid-template-columns: 30rem 1fr 12rem; align-items: center; gap: 2.4rem; margin-top: 2.2rem; }
+  .lbl { font-size: 2.6rem; font-weight: 500; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track { height: 3.2rem; border-radius: 0.6rem; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+  .fill { height: 100%; border-radius: 0.6rem; background: var(--accent); transform-origin: 0 50%; }
+  .row:first-child .fill { filter: brightness(1.12); }
+  .val { font-size: 3rem; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <div class="card"><div class="title" data-ave-text="title">渠道占比 Share by channel</div><div class="rows"></div></div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      // "label: value" per line (a full-width colon works too); at most six rows
+      var items = String(A.vars.items || '').split('\n').map(function (l) {
+        var m = /^(.*?)[:：]\s*(-?[\d.]+)\s*$/.exec(l.trim());
+        return m ? { label: m[1].trim(), value: Number(m[2]) } : null;
+      }).filter(Boolean).slice(0, 6);
+      if (!items.length) A.warn('items: write one "label: value" per line');
+      var top = Math.max.apply(null, items.map(function (i) { return Math.abs(i.value); }).concat([1e-9]));
+      var rows = $('.rows');
+      items.forEach(function (it) {
+        var r = document.createElement('div');
+        r.className = 'row';
+        r.innerHTML = '<div class="lbl"></div><div class="track"><div class="fill"></div></div><div class="val"></div>';
+        r.querySelector('.lbl').textContent = it.label;
+        rows.appendChild(r);
+      });
+      var dec = function (v) { var s = String(v); return s.indexOf('.') >= 0 ? Math.min(3, s.split('.')[1].length) : 0; };
+      var unit = A.vars.unit || '';
+      ave.onSeek(function (t) {
+        var d = A.duration;
+        var card = A.progress(t, 0, 0.6, 'easeOutCubic');
+        var out = A.progress(t, d - 0.5, 0.5, 'easeInCubic');
+        $('.card').style.opacity = card * (1 - out);
+        $('.card').style.transform = 'translate(-50%, calc(-50% + ' + ((1 - card) * 3 - out * 2) + 'rem))';
+        var rs = rows.children;
+        items.forEach(function (it, i) {
+          var p = A.progress(t, 0.4 + i * 0.14, 0.9, 'easeOutCubic');
+          rs[i].style.opacity = Math.min(1, A.progress(t, 0.3 + i * 0.14, 0.4, 'linear') * 1);
+          rs[i].querySelector('.fill').style.transform = 'scaleX(' + (Math.abs(it.value) / top) * p + ')';
+          rs[i].querySelector('.val').textContent = A.format(it.value * p, { decimals: dec(it.value), suffix: unit });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

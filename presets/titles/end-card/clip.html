@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "end-card": closing card with a line and a handle (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "title": { "type": "text", "default": "谢谢观看", "label": "Title" },
+  "subtitle": { "type": "text", "default": "THANKS FOR WATCHING", "label": "Subtitle" },
+  "handle": { "type": "text", "default": "@频道名 · example.com", "label": "Handle / link" },
+  "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
+  "accent": { "type": "color", "default": "#f5b942", "label": "Accent" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; color: var(--color); }
+  .e { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .title { font-size: 11rem; font-weight: 800; line-height: 1.15; white-space: nowrap; text-shadow: 0 0.4rem 3rem rgba(0, 0, 0, 0.35); }
+  .sub { margin-top: 2rem; font-size: 2.8rem; font-weight: 600; opacity: 0.8; white-space: nowrap; }
+  .handle { margin-top: 6rem; font-size: 3rem; font-weight: 600; padding-bottom: 1rem; position: relative; white-space: nowrap; }
+  .handle i { position: absolute; left: 0; right: 0; bottom: 0; height: 0.4rem; background: var(--accent); transform-origin: 50% 50%; }
+</style>
+</head>
+<body>
+  <div class="e">
+    <div class="title" data-ave-text="title">谢谢观看</div>
+    <div class="sub" data-ave-text="subtitle">THANKS FOR WATCHING</div>
+    <div class="handle"><span data-ave-text="handle">@频道名 · example.com</span><i></i></div>
+  </div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      ave.onSeek(function (t) {
+        var d = A.duration;
+        var title = A.progress(t, 0, 1, 'easeOutCubic');
+        var sub = A.progress(t, 0.4, 0.8, 'easeOutCubic');
+        var handle = A.progress(t, 0.8, 0.7, 'easeOutCubic');
+        var out = A.progress(t, d - 0.7, 0.7, 'easeInOutSine');
+        $('.title').style.opacity = title;
+        $('.title').style.letterSpacing = A.lerp(0.18, 0.02, title) + 'em';
+        $('.sub').style.opacity = 0.8 * sub;
+        $('.sub').style.letterSpacing = A.lerp(0.6, 0.32, sub) + 'em';
+        $('.handle').style.opacity = handle;
+        $('.handle i').style.transform = 'scaleX(' + handle + ')';
+        $('.e').style.opacity = 1 - out;
+      });
+    })();
+  </script>
+</body>
+</html>

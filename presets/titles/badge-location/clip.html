@@ -1,0 +1,59 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "badge-location": place and date in a corner, with a pin (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "place_name": { "type": "text", "default": "上海 · Shanghai", "label": "Place" },
+  "date": { "type": "text", "default": "2026.11.13", "label": "Date / time" },
+  "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
+  "accent": { "type": "color", "default": "#f97316", "label": "Accent" },
+  "corner": { "type": "text", "default": "top-left", "options": ["top-left", "top-right", "bottom-left", "bottom-right"], "label": "Corner" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; color: var(--color); }
+  .b { position: absolute; display: flex; align-items: center; gap: 1.6rem; }
+  body[data-corner^="top"] .b { top: 7rem; }
+  body[data-corner^="bottom"] .b { bottom: 7rem; }
+  body[data-corner$="left"] .b { left: 8rem; }
+  body[data-corner$="right"] .b { right: 8rem; flex-direction: row-reverse; text-align: right; }
+  .pin { width: 4.4rem; height: 4.4rem; flex: none; }
+  .pin path { fill: var(--accent); }
+  .lines { display: flex; flex-direction: column; gap: 0.4rem; }
+  .place { font-size: 3.2rem; font-weight: 700; line-height: 1.2; white-space: nowrap; text-shadow: 0 0.2rem 1.4rem rgba(0, 0, 0, 0.55); }
+  .date { font-size: 2.2rem; font-weight: 500; letter-spacing: 0.08em; line-height: 1.2; white-space: nowrap; opacity: 0.8; font-variant-numeric: tabular-nums; text-shadow: 0 0.2rem 1.2rem rgba(0, 0, 0, 0.55); }
+</style>
+</head>
+<body>
+  <div class="b">
+    <svg class="pin" viewBox="0 0 24 24"><path d="M12 2.2c-4 0-7.2 3.1-7.2 7 0 5.2 6.2 11.6 6.5 11.9.4.4 1 .4 1.4 0 .3-.3 6.5-6.7 6.5-11.9 0-3.9-3.2-7-7.2-7zm0 9.7a2.7 2.7 0 1 1 0-5.4 2.7 2.7 0 0 1 0 5.4z"/></svg>
+    <div class="lines">
+      <div class="place" data-ave-text="place_name">上海 · Shanghai</div>
+      <div class="date" data-ave-text="date">2026.11.13</div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var c = ['top-left', 'top-right', 'bottom-left', 'bottom-right'].indexOf(A.vars.corner) >= 0 ? A.vars.corner : 'top-left';
+      document.body.dataset.corner = c;
+      var dir = /right$/.test(c) ? 1 : -1;
+      ave.onSeek(function (t) {
+        var d = A.duration;
+        var pin = A.progress(t, 0, 0.5, 'easeOutBack');
+        var txt = A.progress(t, 0.15, 0.6, 'easeOutCubic');
+        var out = A.progress(t, d - 0.4, 0.4, 'easeInCubic');
+        $('.pin').style.transform = 'translateY(' + (1 - pin) * -2 + 'rem) scale(' + Math.max(0, pin) + ')';
+        $('.pin').style.opacity = Math.min(1, pin * 2);
+        $('.lines').style.opacity = txt;
+        $('.lines').style.transform = 'translateX(' + (1 - txt) * 2.4 * dir + 'rem)';
+        $('.b').style.opacity = 1 - out;
+      });
+    })();
+  </script>
+</body>
+</html>

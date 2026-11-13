@@ -1,0 +1,64 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "list-steps": a heading and numbered items appearing one by one (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "title": { "type": "text", "default": "三个要点 Key points", "label": "Title" },
+  "items": { "type": "text", "default": "先把结构定下来\nMake the structure clear\n再打磨细节 Polish the details", "label": "Items (one per line)", "multiline": true },
+  "interval": { "type": "number", "default": 0.5, "min": 0.1, "max": 3, "step": 0.05, "animatable": false, "label": "Seconds between items" },
+  "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
+  "accent": { "type": "color", "default": "#3b82f6", "label": "Accent" },
+  "place": { "type": "text", "default": "left", "options": ["left", "center"], "label": "Position" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; color: var(--color); }
+  .list { position: absolute; top: 50%; transform: translateY(-50%); max-width: 140rem; }
+  body[data-place="left"] .list { left: 14rem; }
+  body[data-place="center"] .list { left: 50%; transform: translate(-50%, -50%); }
+  .title { font-size: 6rem; font-weight: 800; line-height: 1.2; margin-bottom: 4rem; text-shadow: 0 0.3rem 2rem rgba(0, 0, 0, 0.4); }
+  .item { display: flex; align-items: center; gap: 2.4rem; margin-top: 2.4rem; }
+  .n { flex: none; width: 5.6rem; height: 5.6rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: 2.8rem; font-weight: 800; display: flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+  .txt { font-size: 4rem; font-weight: 600; line-height: 1.3; text-shadow: 0 0.2rem 1.6rem rgba(0, 0, 0, 0.45); }
+</style>
+</head>
+<body>
+  <div class="list"><div class="title" data-ave-text="title">三个要点 Key points</div><div class="items"></div></div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      document.body.dataset.place = A.vars.place === 'center' ? 'center' : 'left';
+      var lines = String(A.vars.items || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 8);
+      var box = $('.items');
+      lines.forEach(function (l, i) {
+        var it = document.createElement('div');
+        it.className = 'item';
+        it.innerHTML = '<div class="n"></div><div class="txt"></div>';
+        it.querySelector('.n').textContent = String(i + 1);
+        it.querySelector('.txt').textContent = l;
+        box.appendChild(it);
+      });
+      var gap = Math.max(0.1, Number(A.vars.interval) || 0.5);
+      ave.onSeek(function (t) {
+        var d = A.duration;
+        var title = A.progress(t, 0, 0.6, 'easeOutCubic');
+        var out = A.progress(t, d - 0.5, 0.5, 'easeInCubic');
+        $('.title').style.opacity = title;
+        $('.title').style.transform = 'translateY(' + (1 - title) * 2 + 'rem)';
+        var items = box.children;
+        for (var i = 0; i < items.length; i++) {
+          var p = A.progress(t, 0.5 + i * gap, 0.5, 'easeOutCubic');
+          items[i].style.opacity = p;
+          items[i].style.transform = 'translateX(' + (1 - p) * -3 + 'rem)';
+          items[i].querySelector('.n').style.transform = 'scale(' + A.lerp(0.4, 1, A.progress(t, 0.5 + i * gap, 0.4, 'easeOutBack')) + ')';
+        }
+        $('.list').style.opacity = 1 - out;
+      });
+    })();
+  </script>
+</body>
+</html>

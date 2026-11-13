@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- ave title component "title-chapter": chapter number, divider and chapter name (part of ave; MIT) -->
+<script type="application/json" data-ave-vars>
+{
+  "number": { "type": "text", "default": "01", "label": "Number" },
+  "title": { "type": "text", "default": "章节标题", "label": "Chapter" },
+  "caption": { "type": "text", "default": "Chapter One", "label": "Caption" },
+  "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
+  "accent": { "type": "color", "default": "#34d399", "label": "Accent" },
+  "place": { "type": "text", "default": "left", "options": ["left", "center"], "label": "Position" }
+}
+</script>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  body { font-family: system-ui, sans-serif; color: var(--color); }
+  .ch { position: absolute; top: 50%; display: flex; align-items: center; gap: 4rem; transform: translateY(-50%); }
+  body[data-place="left"] .ch { left: 14rem; }
+  body[data-place="center"] .ch { left: 50%; transform: translate(-50%, -50%); }
+  .num { font-size: 16rem; font-weight: 300; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .div { width: 0.4rem; height: 15rem; background: var(--color); opacity: 0.55; transform-origin: 50% 0; }
+  .text { display: flex; flex-direction: column; gap: 1.4rem; }
+  .mask { overflow: hidden; padding: 0.6rem 0.4rem; margin: -0.6rem -0.4rem; }
+  .title { font-size: 7.2rem; font-weight: 700; line-height: 1.15; white-space: nowrap; text-shadow: 0 0.3rem 2rem rgba(0, 0, 0, 0.35); }
+  .caption { font-size: 2.6rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.7; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <div class="ch">
+    <div class="num" data-ave-text="number">01</div>
+    <div class="div"></div>
+    <div class="text">
+      <div class="mask"><div class="title" data-ave-text="title">章节标题</div></div>
+      <div class="mask"><div class="caption" data-ave-text="caption">Chapter One</div></div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var A = ave, $ = function (s) { return document.querySelector(s); };
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      document.body.dataset.place = A.vars.place === 'center' ? 'center' : 'left';
+      ave.onSeek(function (t) {
+        var d = A.duration;
+        var num = A.progress(t, 0, 0.7, 'easeOutCubic');
+        var div = A.progress(t, 0.2, 0.6, 'easeOutExpo');
+        var title = A.progress(t, 0.35, 0.7, 'easeOutCubic');
+        var cap = A.progress(t, 0.5, 0.7, 'easeOutCubic');
+        var out = A.progress(t, d - 0.5, 0.5, 'easeInCubic');
+        $('.num').style.opacity = num * (1 - out);
+        $('.num').style.transform = 'translateX(' + (1 - num) * -4 + 'rem)';
+        $('.div').style.transform = 'scaleY(' + div * (1 - out) + ')';
+        $('.title').style.transform = 'translateX(' + (title - 1 - out) * 105 + '%)';
+        $('.caption').style.transform = 'translateX(' + (cap - 1 - out) * 105 + '%)';
+      });
+    })();
+  </script>
+</body>
+</html>
