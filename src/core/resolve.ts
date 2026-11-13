@@ -101,6 +101,8 @@ export interface ResolveOptions {
   /** HTML clips: why a vendor library ("gsap") cannot be used, or undefined (server: src/server/vendor.ts) */
   vendorStatus?(lib: string): string | undefined;
   vendorVersion?(lib: string): string | undefined;
+  /** HTML clips: is a font family installed on this machine (server: src/server/system-fonts.ts)? */
+  fontInstalled?(family: string): boolean;
 }
 
 export interface ResolveResult {
@@ -742,6 +744,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     families: provided,
     vendorStatus: opts.vendorStatus,
     vendorVersion: opts.vendorVersion,
+    installed: opts.fontInstalled,
     isColor: (v: string) => colorSchema.safeParse(v).success,
     image: (src: string, p: JsonPath) => lookup(src, [...p], 'image'),
   };

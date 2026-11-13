@@ -73,6 +73,8 @@ export interface HtmlDocInfo {
   families: string[];
   /** families the document declares itself with @font-face */
   ownFamilies: string[];
+  /** every font-family declaration: its named families (generic ones left out) and where it is */
+  fontStacks: Array<{ families: string[]; line: number }>;
   usesGsap: boolean;
   /** GSAP plugins the document's code names (SplitText, DrawSVGPlugin …) */
   gsapPlugins: string[];
@@ -341,6 +343,7 @@ export function scanHtmlDoc(text: string): HtmlDocInfo {
     provided: [],
     fontLinks: [],
     families: [],
+    fontStacks: [],
     ownFamilies: [],
     usesGsap: false,
     gsapPlugins: [],
@@ -354,6 +357,7 @@ export function scanHtmlDoc(text: string): HtmlDocInfo {
   const lineAt = lineIndex(src);
   const families = new Set<string>();
   const own = new Set<string>();
+  const stacks: Array<{ families: string[]; line: number }> = [];
   const ref = (url: string, off: number, what: string) => {
     const u = url.trim();
     if (ignorableUrl(u)) return;
@@ -371,7 +375,11 @@ export function scanHtmlDoc(text: string): HtmlDocInfo {
     const url = /url\(\s*(["']?)([^"')]*?)\1\s*\)/g;
     while ((m = url.exec(noImports))) ref(m[2], base + m.index, `${where} url()`);
     const fam = /font-family\s*:\s*([^;}{]+)/gi;
-    while ((m = fam.exec(css))) for (const f of splitFamilies(m[1])) families.add(f);
+    while ((m = fam.exec(css))) {
+      const list = splitFamilies(m[1]);
+      for (const f of list) families.add(f);
+      if (list.length) stacks.push({ families: list, line: lineAt(base + m.index) });
+    }
     const face = /@font-face\s*{([^}]*)}/gi;
     while ((m = face.exec(css))) {
       const fm = /font-family\s*:\s*([^;]+)/i.exec(m[1]);
@@ -459,6 +467,8 @@ export function scanHtmlDoc(text: string): HtmlDocInfo {
   info.gsapPlugins = [...new Set(info.gsapPlugins)].filter((p) => !GSAP_REFUSED[p]);
   info.families = [...families].filter((f) => !own.has(f));
   info.ownFamilies = [...own];
+  // (an @font-face rule's own family is not a stack to look for)
+  info.fontStacks = stacks.filter((s) => !s.families.every((f) => own.has(f)));
   const names = new Set<string>();
   for (const v of info.vars) {
     if (names.has(v.name)) info.problems.push({ line: v.line, message: `var "${v.name}" is declared twice` });

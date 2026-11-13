@@ -41,7 +41,7 @@ export interface Checked {
 }
 
 /** Validate + resolve a raw project object exactly like the loader does, with fake media. */
-export function check(raw: unknown, opts: { vendorStatus?(lib: string): string | undefined; vendorVersion?(lib: string): string | undefined } = {}): Checked {
+export function check(raw: unknown, opts: { vendorStatus?(lib: string): string | undefined; vendorVersion?(lib: string): string | undefined; fontInstalled?(family: string): boolean } = {}): Checked {
   const v = validateProject(raw);
   let project: RProject | undefined;
   if (v.input) {

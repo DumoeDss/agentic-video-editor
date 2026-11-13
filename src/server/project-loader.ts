@@ -14,6 +14,10 @@ import { parseShaderFile } from '../core/shader-source.ts';
 import { loadHtmlAsset } from './html-assets.ts';
 import { vendorStatus, vendorVersion } from './vendor.ts';
 import { prepareLyricClips } from './lyric-clips.ts';
+import { installedFamilies } from './system-fonts.ts';
+
+/** HTML clips' font stacks are checked against the fonts installed here (read once, cached on disk). */
+const fontInstalled = (family: string) => installedFamilies().has(family.toLowerCase());
 import type { RClip, RProject } from '../core/types.ts';
 
 export interface LoadResult {
@@ -156,7 +160,7 @@ export async function loadProject(file: string, stack: string[] = [], text?: str
       }
     }),
   );
-  const res = resolveProject(input, v.rep, abs, media, { ...v, vendorStatus, vendorVersion });
+  const res = resolveProject(input, v.rep, abs, media, { ...v, vendorStatus, vendorVersion, fontInstalled });
   if (res.project && nestedProjects.size) {
     attachComps(res.project, nestedProjects);
     for (const t of res.project.tracks)

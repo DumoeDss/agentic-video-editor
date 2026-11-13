@@ -253,3 +253,28 @@ test('ave check samples the film and every code clip boundary; sequential clips 
   const plain = check(base([{ id: 'c', type: 'color', color: '#000', start: 0, duration: 5 }]));
   assert.ok(!hasSequentialClips(plain.project!));
 });
+
+test('HTML clips: a font stack that nothing here provides is a warning (installed fonts, project fonts / fontMap, @font-face)', () => {
+  const doc = `<style>
+  @font-face { font-family: "Own Face"; src: url(own.woff2); }
+  .a { font-family: "Brand Sans", sans-serif; }
+  .b { font-family: "Helvetica Neue", Arial, sans-serif; }
+  .c { font-family: system-ui, sans-serif; }
+  .d { font-family: "Mapped One"; }
+  .e { font-family: "Own Face", serif; }
+  .f { font-family: "Brand Sans"; }
+</style><p class="a">x</p>`;
+  fakeHtml.set('fonts.html', doc);
+  const info = scanHtmlDoc(doc);
+  assert.deepEqual(info.fontStacks.map((s) => [s.families, s.line]), [[['Brand Sans'], 3], [['Helvetica Neue', 'Arial'], 4], [['Mapped One'], 6], [['Brand Sans'], 8]], 'stacks of the own @font-face families are left out');
+  const installed = (f: string) => f.toLowerCase() === 'arial';
+  const proj = { ...base([{ id: 'h', type: 'html', src: 'fonts.html', start: 0, duration: 1 }]), fontMap: { 'Mapped One': 'fonts/m.ttf' } };
+  const r = check(proj, { fontInstalled: installed });
+  assert.deepEqual(r.errors, []);
+  const w = r.warnings.filter((x) => /not installed/.test(x.message));
+  assert.equal(w.length, 1, JSON.stringify(r.warnings));
+  assert.match(w[0].message, /fonts\.html: font "Brand Sans" \(line 3\) not installed on this machine and not in the project: drawn with a fallback font; .*"fontMap": \{"Brand Sans": "fonts\/…ttf"\}/);
+  // the page (no installed-font lookup) does not check; with the family installed nothing is said
+  assert.ok(!check(proj).warnings.some((x) => /not installed/.test(x.message)));
+  assert.ok(!check(proj, { fontInstalled: () => true }).warnings.some((x) => /not installed/.test(x.message)));
+});

@@ -101,6 +101,16 @@ error: tracks[1].clips[0].src: html/title.html needs the "gsap" driver (it uses 
 
 GSAP's license is **not open source**: see THIRD_PARTY_NOTICES.md before distributing the tool.
 
+## Fonts
+
+`ave validate` warns when a `font-family` stack of the document has no family that this machine
+provides — the project's `fonts` / `fontMap`, the document's own `@font-face`, or a font installed on
+the system (read from the system font folders, cached in `<cache>/system-fonts.json`): the text would be
+drawn with a fallback font. A stack is fine when one of its named families is there
+(`"Helvetica Neue", Arial, sans-serif` on Windows: Arial); a stack of generic families only
+(`system-ui, sans-serif`) is never reported. The warning names the family and the line, and the
+`fontMap` entry that would provide it.
+
 ## Determinism rules
 
 What the clip runtime does for you, and what remains the document's job:

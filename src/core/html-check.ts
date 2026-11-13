@@ -12,6 +12,8 @@ export interface HtmlCheckEnv {
   warn(path: JsonPath, msg: string): void;
   /** font families the project provides (fonts + fontMap) */
   families: Set<string>;
+  /** is this family installed on this machine (server: src/server/system-fonts.ts)? Left out: not checked */
+  installed?(family: string): boolean;
   /** why a vendor library (e.g. "gsap") cannot be used, or undefined when it can */
   vendorStatus?(lib: string): string | undefined;
   /** the version of a vendor library the tool serves */
@@ -52,6 +54,24 @@ export function checkHtmlClip(clip: RClip, asset: AssetInfo, env: HtmlCheckEnv):
         at,
         `${msg}; clips render offline: add the font files to the project's "fonts", or map the name to a local file with "fontMap": {${JSON.stringify(missing[0])}: "fonts/…ttf"}`,
       );
+  }
+
+  // font stacks that nothing provides here (the project's fonts / fontMap, the document's @font-face,
+  // the installed fonts): the text falls back to the stack's generic family or the browser's default
+  if (env.installed) {
+    const linked = new Set(info.fontLinks.flatMap((l) => l.families.map((f) => f.toLowerCase())));
+    const own = new Set(info.ownFamilies.map((f) => f.toLowerCase()));
+    const available = (f: string) => env.families.has(f.toLowerCase()) || own.has(f.toLowerCase()) || env.installed!(f);
+    const missing = new Map<string, number>();
+    for (const s of info.fontStacks)
+      if (!s.families.some((f) => linked.has(f.toLowerCase())) && !s.families.some(available) && !missing.has(s.families[0])) missing.set(s.families[0], s.line);
+    if (missing.size) {
+      const list = [...missing].slice(0, 6).map(([f, line]) => `"${f}" (line ${line})`);
+      env.warn(
+        at,
+        `${label}: font${missing.size > 1 ? 's' : ''} ${list.join(', ')}${missing.size > 6 ? ` and ${missing.size - 6} more` : ''} not installed on this machine and not in the project: drawn with a fallback font; add the font files to "fonts", or map the name to a local file with "fontMap": {${JSON.stringify([...missing.keys()][0])}: "fonts/…ttf"}`,
+      );
+    }
   }
 
   // driver
