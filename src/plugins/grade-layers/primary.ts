@@ -4,15 +4,17 @@
 // Order and domains (docs/color.md):
 //   temperature/tint  linear AP1, Bradford adaptation
 //   offset            ACEScct: + stops / 17.52 (= exposure in stops, per channel)
-//   contrast, pivot   ACEScct around `pivot` (default 0.4136 = 18 % grey), as an S-curve with black
-//                     and display white pinned (slope `contrast` at the pivot; never crushes or clips
-//                     by itself — dark material keeps its shadows under strong contrast)
 //   lift/gain/gamma   ACEScct, normalized so 0 = black and 1 = display white:
-//                     u' = u·G + L·(1 − u), then u'^(2^(−2·gamma)) (per channel; master adds/multiplies).
-//                     The control values are calibrated on the Rec.709 output so that small pushes
-//                     feel like a display-referred grade: gain g puts display white at g (G = 1 +
-//                     0.2843·log2 g, the log-space slope of that), lift l puts display black at l
-//                     (L = the ACEScct position of l, negative = the mirror image: crushes).
+//   (R, G, B)         u' = u·G + L·(1 − u), then u'^(2^(−2·gamma)), per channel; lift's master too
+//                     (it adds a neutral floor). The values are calibrated on the Rec.709 output so
+//                     that small pushes feel like a display-referred grade: gain g puts display white at
+//                     g (G = 1 + 0.2843·log2 g, the log-space slope of that), lift l puts display black
+//                     at l (L = the ACEScct position of l, negative = the mirror image: crushes).
+//   contrast, pivot,  on the LUMINANCE (AP1, linear light): its ACEScct position goes through the
+//   gain/gamma master S-curve contrast (slope `contrast` at `pivot`, default 0.4136 = 18 % grey; black and
+//                     display white pinned: never crushes or clips by itself), then gain and gamma
+//                     masters; every channel is multiplied by the same factor, so hue and saturation of
+//                     colors are kept (like a luminance-only "Y" master)
 //   saturation        ACEScct around the AP1 luminance
 //   shadows … blacks  luminance-driven, hue-preserving: light × 2^stops (weighted by tonal band);
 //                     a multiplication, so they deepen or lift without ever crushing to black
@@ -87,10 +89,15 @@ export function sCurve(u: number, p: number, c: number): number {
 export function primaryState(p: PrimaryParams) {
   const wbOn = p.temperature !== 0 || p.tint !== 0;
   const off: V3 = [0, 1, 2].map((i) => (p.offset[i] + p.offset[3]) / 17.52) as V3;
+  // per channel: lift (with its master: a neutral floor) and the color of gain and gamma
   const lift: V3 = [0, 1, 2].map((i) => liftPos(p.lift[i] + p.lift[3])) as V3;
-  const gain: V3 = [0, 1, 2].map((i) => gainSlope(p.gain[i] * p.gain[3])) as V3;
-  const gexp: V3 = [0, 1, 2].map((i) => Math.pow(2, -2 * (p.gamma[i] + p.gamma[3]))) as V3;
+  const gain: V3 = [0, 1, 2].map((i) => gainSlope(p.gain[i])) as V3;
+  const gexp: V3 = [0, 1, 2].map((i) => Math.pow(2, -2 * p.gamma[i])) as V3;
   const lggOn = lift.some((v) => v !== 0) || gain.some((v) => v !== 1) || gexp.some((v) => v !== 1);
+  // on the luminance (every channel × the same factor: hue and saturation kept): contrast and the
+  // masters of gain and gamma
+  const gainM = gainSlope(p.gain[3]);
+  const gexpM = Math.pow(2, -2 * p.gamma[3]);
   // stops: light is multiplied by 2^(weighted sum) — the same factor on R, G, B (hue kept), never below black
   const tone = [p.shadows, p.highlights, p.whites, p.blacks] as [number, number, number, number];
   return {
@@ -106,6 +113,9 @@ export function primaryState(p: PrimaryParams) {
     lift,
     gain,
     gexp,
+    lumOn: p.contrast !== 1 || gainM !== 1 || gexpM !== 1,
+    gainM,
+    gexpM,
     sat: p.saturation,
     toneOn: tone.some((v) => v !== 0),
     tone,
@@ -135,7 +145,6 @@ export function primaryCpu(p: PrimaryParams, x0: V3): V3 {
     x = l.map((v) => acescct.enc(v)) as V3;
   }
   x = x.map((v, i) => v + s.off[i]) as V3;
-  if (s.conOn) x = x.map((v) => CCT_BLACK + sCurve((v - CCT_BLACK) / R, s.pivU, s.con) * R) as V3;
   if (s.lggOn) {
     x = x.map((v, i) => {
       let u = (v - CCT_BLACK) / R;
@@ -143,6 +152,17 @@ export function primaryCpu(p: PrimaryParams, x0: V3): V3 {
       u = Math.sign(u) * Math.pow(Math.abs(u), s.gexp[i]);
       return CCT_BLACK + u * R;
     }) as V3;
+  }
+  if (s.lumOn) {
+    const lin = x.map((v) => acescct.dec(v));
+    const Y = lin[0] * AP1_Y[0] + lin[1] * AP1_Y[1] + lin[2] * AP1_Y[2];
+    if (Y > 1e-7) {
+      let u = (acescct.enc(Y) - CCT_BLACK) / R;
+      if (s.conOn) u = sCurve(u, s.pivU, s.con);
+      u = Math.pow(u * s.gainM, s.gexpM);
+      const k = acescct.dec(CCT_BLACK + u * R) / Y;
+      x = lin.map((v) => acescct.enc(v * k)) as V3;
+    }
   }
   if (s.sat !== 1) {
     const y = x[0] * AP1_Y[0] + x[1] * AP1_Y[1] + x[2] * AP1_Y[2];
@@ -196,20 +216,28 @@ float ${pre}scurve(float u) {
   return u <= ${pre}piv ? ${pre}piv * pow(u / ${pre}piv, ${pre}con) : 1.0 - (1.0 - ${pre}piv) * pow((1.0 - u) / (1.0 - ${pre}piv), ${pre}con);
 }
 uniform int ${pre}lggOn; uniform vec3 ${pre}lift; uniform vec3 ${pre}gain; uniform vec3 ${pre}gexp;
+uniform int ${pre}lumOn; uniform float ${pre}gainM; uniform float ${pre}gexpM;
 uniform float ${pre}sat; uniform int ${pre}toneOn; uniform vec4 ${pre}tone;
 ${detail ? `uniform float ${pre}det; uniform sampler2D ${pre}blur;` : ''}`,
       body: `
   if (${pre}wbOn == 1) x = ave_lin2cct(${pre}wb * ave_cct2lin(x));
   x += ${pre}off;
-  if (${pre}conOn == 1) {
-    vec3 u = (x - AVE_CCT_BLACK) / (AVE_CCT_WHITE - AVE_CCT_BLACK);
-    x = AVE_CCT_BLACK + vec3(${pre}scurve(u.r), ${pre}scurve(u.g), ${pre}scurve(u.b)) * (AVE_CCT_WHITE - AVE_CCT_BLACK);
-  }
   if (${pre}lggOn == 1) {
     vec3 u = (x - AVE_CCT_BLACK) / (AVE_CCT_WHITE - AVE_CCT_BLACK);
     u = u * ${pre}gain + ${pre}lift * (1.0 - u);
     u = sign(u) * pow(abs(u), ${pre}gexp);
     x = AVE_CCT_BLACK + u * (AVE_CCT_WHITE - AVE_CCT_BLACK);
+  }
+  if (${pre}lumOn == 1) {
+    // contrast and the masters of gain / gamma on the luminance: every channel × the same factor
+    vec3 lin = ave_cct2lin(x);
+    float Y = dot(lin, AVE_AP1_Y);
+    if (Y > 1e-7) {
+      float u = (ave_cct_enc(Y) - AVE_CCT_BLACK) / (AVE_CCT_WHITE - AVE_CCT_BLACK);
+      if (${pre}conOn == 1) u = ${pre}scurve(u);
+      u = pow(u * ${pre}gainM, ${pre}gexpM);
+      x = ave_lin2cct(lin * (ave_cct_dec(AVE_CCT_BLACK + u * (AVE_CCT_WHITE - AVE_CCT_BLACK)) / Y));
+    }
   }
   if (${pre}sat != 1.0) { float y = dot(x, AVE_AP1_Y); x = y + (x - y) * ${pre}sat; }
   if (${pre}toneOn == 1) {
@@ -245,6 +273,9 @@ ${detail ? `uniform float ${pre}det; uniform sampler2D ${pre}blur;` : ''}`,
       [`${pre}lift`]: s.lift,
       [`${pre}gain`]: s.gain,
       [`${pre}gexp`]: s.gexp,
+      [`${pre}lumOn`]: s.lumOn ? 1 : 0,
+      [`${pre}gainM`]: s.gainM,
+      [`${pre}gexpM`]: s.gexpM,
       [`${pre}sat`]: s.sat,
       [`${pre}toneOn`]: s.toneOn ? 1 : 0,
       [`${pre}tone`]: s.tone,
@@ -255,7 +286,7 @@ ${detail ? `uniform float ${pre}det; uniform sampler2D ${pre}blur;` : ''}`,
   cpu: (p: PrimaryParams, x: V3) => primaryCpu(p, x),
   neutral(p: PrimaryParams) {
     const s = primaryState(p);
-    return !s.wbOn && s.off.every((v) => v === 0) && !s.conOn && !s.lggOn && s.sat === 1 && !s.toneOn && p.midtoneDetail === 0;
+    return !s.wbOn && s.off.every((v) => v === 0) && !s.lumOn && !s.lggOn && s.sat === 1 && !s.toneOn && p.midtoneDetail === 0;
   },
 };
 

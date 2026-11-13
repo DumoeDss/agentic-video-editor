@@ -62,13 +62,14 @@ grade on ordinary video.
 
 | parameter | neutral | unit / meaning |
 |---|---|---|
-| `lift` | `[0,0,0,0]` | `[R, G, B, master]`: display **black** moves to this level (0.05 = black at 5 %), white stays |
+| `lift` | `[0,0,0,0]` | `[R, G, B, master]`: display **black** moves to this level (0.05 = black at 5 %), white stays; per channel, the master too (a neutral floor) |
 | `gamma` | `[0,0,0,0]` | midtones: + brighter (0.05 ≈ +0.14 stop at mid grey), black and white stay |
 | `gain` | `[1,1,1,1]` | display **white** × gain (1.05 = white at 105 %, i.e. the top 5 % clip), black stays |
+| | | gamma and gain: R, G, B per channel (color); their **master works on the luminance** — every channel × the same factor, so colors keep hue and saturation |
 | `offset` | `[0,0,0,0]` | everything, in **stops of exposure** (+1 = twice the light) above the ACEScct toe (display ≳ 13 %); nearer to black it shifts the floor — lifts or crushes it — like Offset in an ACEScct grade |
 | `temperature` | `0` | mired shift, + warmer (Bradford adaptation from a daylight white; 20 ≈ 6500 K → 5800 K look) |
 | `tint` | `0` | + magenta / − green (1 = 0.0005 Δv in CIE 1960 uv) |
-| `contrast`, `pivot` | `1`, `0.4136` | slope at the pivot (ACEScct; 0.4136 = 18 % grey) of an S-curve that keeps black and display white: strong contrast never crushes or clips by itself |
+| `contrast`, `pivot` | `1`, `0.4136` | slope at the pivot (ACEScct; 0.4136 = 18 % grey) of an S-curve on the luminance that keeps black and display white: strong contrast never crushes or clips by itself, and does not turn hues |
 | `saturation` | `1` | around the luminance |
 | `shadows`, `highlights`, `whites`, `blacks` | `0` | stops in that tonal band: the light is multiplied by 2^stops (same factor on R, G, B: hue kept), so they deepen or lift without crushing |
 | `midtoneDetail` | `0` | local contrast of the midtones (+ crisper, − softer); blur radius 0.6 % of the picture height |
@@ -76,8 +77,16 @@ grade on ordinary video.
 The color of a wheel (R, G, B differing) works on the channels of the working space (AP1); the
 color page's wheels move the color without changing the luminance.
 
-Order inside one layer: white balance (linear light) → offset → contrast → lift/gain/gamma → saturation →
-shadows … blacks → midtone detail. Use more layers when another order is needed.
+Order inside one layer: white balance (linear light) → offset → lift, gain/gamma color (per channel) →
+contrast, gain/gamma master (luminance) → saturation → shadows … blacks → midtone detail. Use more layers
+when another order is needed.
+
+Why these response curves (checked on a dark 3D plate and on 100 % color bars, numbers in the delivery
+notes): a log-space contrast around 18 % grey sent everything below ~12 % display to black on dark
+material, and per-channel contrast/gamma turned the hue of saturated green by up to 16°; with the S-curve
+on the luminance, contrast 1.4 keeps every bar's hue within 3° (clipping aside) and dark footage keeps its
+shadows. The color science (working space, transforms) is unchanged by this; only how a number maps to
+the operation.
 
 ## effect layers
 
@@ -186,13 +195,14 @@ node ave.mjs frame film.json --time 4 --grade split -o ab.png     # left: withou
 `ave scope` prints, per frame (text; `--json` has the same as numbers):
 
 ```
-luma  black 1.6% · shadows 2.4–7.5% · median 15.3% · highlights 27.5–52.2% · peak 69.8% (mean 20.1%, contrast p95−p5 49.8%)
-clip  white 0% of pixels (R 0 G 0 B 0) · crushed black 0.4%
-cast  shadows sky blue 3.1 % · midtones neutral · highlights orange 4.2 %
-sat   mean 0.08 · median 0.06 · p95 0.21 (1 = 100 % circle; over it: 0%)
-hues  315° sky blue 41% · 135° orange 22% · 175° yellow 9%
-skin  0.8% of pixels near the skin line, mean 128.4° (+5.4° from 123°: toward yellow)
+luma  black 0.4% · shadows 0.4–3.9% · median 15.3% · highlights 38–90.6% · peak 94.1% (mean 26.6%, contrast p95−p5 90.2%)
+clip  white 0.01% of pixels (R 0.01 G 0 B 0) · crushed black 1.03%
+cast  shadows neutral · midtones yellow 3.6 % · highlights yellow 2.7 %
+sat   mean 0.02 · median 0.01 · p95 0.07 (1 = 100 % circle; over it: 0%)
+hues  155° orange 69.1% · 135° orange 0.6% · 175° yellow 0%
+skin  0.01% of pixels near the skin line, mean 136.9° (+13.9° from 123°: toward yellow)
 ```
+(a dark 3D plate, 1080p, ungraded)
 
 - *luma*: Y′ percentiles in % of full scale (what the waveform shows).
 - *clip*: share of pixels with a channel at 255, and with all channels at 0..1.

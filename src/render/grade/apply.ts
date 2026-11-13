@@ -145,21 +145,30 @@ function traceRun(g: GpuHost, jb: GradeJob, clip: RClip, domain: 'source' | 'lay
     const wv = at(k + 1);
     return { layer: l.index, type: l.def.name, name: l.p.name, working: wv, display: odtCpu(wv) };
   });
-  const cpu = gradeCpu(
-    jb.layers.map((l) => ({ ...l.p, opacity: l.opacity })),
-    jb.space,
-    input,
-    { width: W, height: H, frame: jb.frame, local: jb.local },
-  );
-  req.result = {
-    clip: clip.id,
-    domain,
-    raster: { x, y, w, h, width: W, height: H },
-    input,
-    working0,
-    stages,
-    cpu: cpu ? { working0: cpu.working0, stages: cpu.stages.map((s) => ({ layer: s.layer, working: s.working, display: s.display })) } : null,
-  };
+  // the CPU reference per pixel of the area, averaged like the GPU values (the grade is not linear)
+  const px = g.readFloat(jb.input, x, y, w, h);
+  const layers = jb.layers.map((l) => ({ ...l.p, opacity: l.opacity }));
+  const env = { width: W, height: H, frame: jb.frame, local: jb.local };
+  let cpu: TraceResult['cpu'] = null;
+  const n = px.length / 4;
+  for (let i = 0; i < px.length; i += 4) {
+    const a = px[i + 3];
+    const v: V3 = jb.inputStraight ? [px[i], px[i + 1], px[i + 2]] : a > 0 ? [px[i] / a, px[i + 1] / a, px[i + 2] / a] : [0, 0, 0];
+    const c = gradeCpu(layers, jb.space, v, env);
+    if (!c) {
+      cpu = null;
+      break;
+    }
+    if (!cpu) cpu = { working0: [0, 0, 0], stages: c.stages.map((s) => ({ layer: s.layer, working: [0, 0, 0] as V3, display: [0, 0, 0] as V3 })) };
+    for (let k = 0; k < 3; k++) cpu.working0[k] += c.working0[k] / n;
+    c.stages.forEach((s, j) => {
+      for (let k = 0; k < 3; k++) {
+        cpu!.stages[j].working[k] += s.working[k] / n;
+        cpu!.stages[j].display[k] += s.display[k] / n;
+      }
+    });
+  }
+  req.result = { clip: clip.id, domain, raster: { x, y, w, h, width: W, height: H }, input, working0, stages, cpu };
 }
 
 const wantsTrace = (clip: RClip) => !!gradeView.trace && !gradeView.trace.result && gradeView.trace.clip === clip.id;

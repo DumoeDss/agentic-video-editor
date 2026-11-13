@@ -157,7 +157,7 @@ export async function colorSteps(step: Step): Promise<void> {
     const tp = JSON.parse(ave('color', 'sample', pg, '--clip', 'shot', '--time', '45f', '--at', '640,360,8,8', '--json').stdout);
     let maxErr = 0;
     tp.trace.cpu.stages.forEach((st: any, i: number) => st.working.forEach((v: number, k: number) => (maxErr = Math.max(maxErr, Math.abs(v - tp.trace.stages[i].working[k])))));
-    assert(maxErr < 2e-4, `GPU vs CPU in the trace: ${maxErr}`);
+    assert(maxErr < 2e-4, `GPU vs CPU in the trace (8 × 8 px area, CPU per pixel and averaged): ${maxErr}`);
     lines.push(`trace of two primary layers: GPU == CPU reference within ${maxErr.toExponential(1)} (ACEScct)`);
     ave('frame', graded, '--time', '45f', '--grade', 'off', '-o', path.join(dir, 'off.png'));
     ave('frame', graded, '--time', '45f', '--grade', 'split', '-o', path.join(dir, 'split.png'));
@@ -210,9 +210,11 @@ export async function colorSteps(step: Step): Promise<void> {
         const after = fs.readFileSync(f, 'utf8');
         const m = /"gain": \[1, 1, 1, ([\d.]+)\]/.exec(after);
         assert(m && parseFloat(m[1]) > 1.04 && parseFloat(m[1]) < 1.07, `gain after a 60 px drag on the ring: ${after.match(/"gain".*/)?.[0]}`);
-        const changed = orig.split('\n').filter((l, i) => l !== after.split('\n')[i]).length;
-        assert(changed === 1, `${changed} lines changed`);
-        lines.push(`60 px on the Gain ring → "gain": [1, 1, 1, ${m[1]}] (1 line of the file changed)`);
+        // a minimal diff: the new field's line, and a comma on the line before it
+        const before = new Set(orig.split('\n'));
+        const added = after.split('\n').filter((l) => !before.has(l));
+        assert(added.length <= 2 && added.some((l) => l.includes('"gain"')) && after.split('\n').length === orig.split('\n').length + 1, `diff: ${added.join(' | ')}`);
+        lines.push(`60 px on the Gain ring → "gain": [1, 1, 1, ${m[1]}] (one line added to the file: ${added.map((l) => l.trim()).join(' / ')})`);
         // Delete on the color page must not delete the clip
         await page.mouse.click(b.x + 20, b.y - 60);
         await page.keyboard.press('Delete');
