@@ -1,5 +1,6 @@
 // Headless Chromium via playwright-core, reusing an installed Chrome or Edge (no browser download).
 import fs from 'node:fs';
+import os from 'node:os';
 import { chromium, type Browser, type BrowserServer, type Page } from 'playwright-core';
 import { redirectTempDir } from './paths.ts';
 
@@ -142,9 +143,28 @@ async function startChrome<T>(start: (o: { executablePath?: string; channel?: st
   );
 }
 
+type AssetKinds = { assets: Record<string, { kind: string; cpu?: boolean }> };
+
+/** Module clips that may draw with WebGL (all but CPU-only ones: AssetInfo.cpu, e.g. lyric motion clips). */
+export function hasGpuModules(p: AssetKinds): boolean {
+  return Object.values(p.assets).some((a) => a.kind === 'module' && !a.cpu);
+}
+
 /** True when the project (or a composition it uses) has module clips or GPU transitions/effects (WebGL). */
-export function needsGpu(p: { assets: Record<string, { kind: string; cpu?: boolean }>; gpu?: boolean } | undefined): boolean {
-  return !!p && (!!p.gpu || Object.values(p.assets).some((a) => a.kind === 'module' && !a.cpu));
+export function needsGpu(p: (AssetKinds & { gpu?: boolean }) | undefined): boolean {
+  return !!p && (!!p.gpu || hasGpuModules(p));
+}
+
+/**
+ * The default number of render workers (one Chrome each) for a project — `ave render` uses it, and
+ * `ave preview` has as many browsers started in the render daemon. Every worker initializes its own
+ * copy of each module clip (a heavy three.js scene: ~1 GB of GPU memory each) and they all share one
+ * GPU: with WebGL module clips 2 workers are as fast as 4 (film3: 52 s vs 56 s) at half the GPU
+ * memory. GPU transitions/effects alone need only a few textures per worker, and CPU-only modules
+ * none: those projects get as many workers as the others (4), at most one per 4 CPU cores.
+ */
+export function defaultRenderWorkers(p: AssetKinds): number {
+  return Math.max(1, Math.min(hasGpuModules(p) ? 2 : 4, Math.floor(os.cpus().length / 4)));
 }
 
 /**

@@ -6,6 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './free-port.ts';
 
 type Step = (name: string, fn: () => Promise<string> | string) => Promise<void>;
 
@@ -34,7 +35,7 @@ const changedLines = (a: string, b: string) => {
   return out;
 };
 async function withPreview<T>(file: string, fn: (url: string) => Promise<T>): Promise<T> {
-  const port = 4900 + Math.floor(Math.random() * 40);
+  const port = await freePort();
   const srv = spawn(process.execPath, ['ave.mjs', 'preview', file, '--port', String(port)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let log = '';
   srv.stdout!.on('data', (d) => (log += d));

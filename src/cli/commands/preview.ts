@@ -2,9 +2,8 @@ import { spawn } from 'node:child_process';
 import { startServer } from '../../server/server.ts';
 import { formatIssue } from '../../core/errors.ts';
 import { EXIT, UsageError, err, out, parse, summary } from '../util.ts';
-import { browserNeeds } from '../../server/browser.ts';
+import { browserNeeds, defaultRenderWorkers } from '../../server/browser.ts';
 import { prewarmBrowsers } from '../daemon-client.ts';
-import os from 'node:os';
 
 export const usage = 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]';
 
@@ -36,9 +35,8 @@ export async function previewCmd(argv: string[]): Promise<number> {
   out('watching the project file and its media for changes; Ctrl+C to stop');
   // an editing session ends in a render: have its browsers started in the render daemon now
   if (load.project && !process.env.AVE_NO_DAEMON) {
-    // (the same count as render.ts: CPU-only modules such as lyric motion clips do not count)
-    const hasModules = Object.values(load.project.assets).some((a) => a.kind === 'module' && !a.cpu);
-    void prewarmBrowsers(browserNeeds(load.project), Math.max(1, Math.min(hasModules ? 2 : 4, Math.floor(os.cpus().length / 4))));
+    // as many as the render will use
+    void prewarmBrowsers(browserNeeds(load.project), defaultRenderWorkers(load.project));
   }
   if (values.open) {
     const url = `${server.url}/`;

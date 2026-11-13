@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { loadProject } from '../../server/project-loader.ts';
@@ -10,7 +9,7 @@ import { outputSizeFor } from '../../render/size.ts';
 import { formatTime } from '../../core/time.ts';
 import type { RClip, RProject } from '../../core/types.ts';
 import { openSession, prefetchVideoFrames } from '../session.ts';
-import { needsGpu } from '../../server/browser.ts';
+import { defaultRenderWorkers, needsGpu } from '../../server/browser.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseBoundary, printIssues, printJson, splitIssues } from '../util.ts';
 
 export const usage =
@@ -59,15 +58,9 @@ export async function renderCmd(argv: string[]): Promise<number> {
   if (!(scale > 0 && scale <= 4)) throw new UsageError('--scale must be in (0, 4]');
   const crf = values.crf ?? (preview ? '28' : '18');
   const preset = values.preset ?? (preview ? 'ultrafast' : 'medium');
-  const cpus = os.cpus().length;
-  // Every worker is its own Chrome and initializes its own copy of each module clip (a heavy three.js
-  // scene: ~1 GB of GPU memory each), and they all share one GPU: with module clips 2 workers are as
-  // fast as 4 (film3: 52 s vs 56 s) at half the GPU memory. GPU transitions/effects alone need only a
-  // few textures per worker: those projects use as many workers as projects without GPU features.
-  // (lyric motion clips are CPU-only modules: no GPU memory, so they do not count)
-  const hasModules = Object.values(p.assets).some((a) => a.kind === 'module' && !a.cpu);
   if (hasSequentialClips(p) && !quietFlag(values)) err('note: the project has sequential clips: each worker renders one contiguous part of the film (it pre-rolls once, at its start)');
-  const defaultParallel = Math.max(1, Math.min(hasModules ? 2 : 4, Math.floor(cpus / 4)));
+  // (2 workers with WebGL module clips, else 4: see defaultRenderWorkers)
+  const defaultParallel = defaultRenderWorkers(p);
   const parallel = values.parallel ? Math.max(1, parseInt(values.parallel, 10)) : defaultParallel;
   const { width, height } = outputSizeFor(p, scale);
   const frameBytes = (width * height * 3) / 2; // I420
