@@ -53,6 +53,13 @@
 
 胶片感：调整图层上 `look`（warmFilm 等，强度 0.3–0.5）、`filmGrain`（0.1–0.25）、`lensVignette`（≤ 0.3）。宁淡勿浓。
 
+把一个片段的调色导出成 LUT，给别的软件用（中间调细节这类要看邻近像素的部分 LUT 装不下，用 `--skip-spatial` 略过）：
+
+```
+node ave.mjs lut export 工程.json --clip shot1 -o look.cube --size 65
+node ave.mjs lut info look.cube
+```
+
 ## 用标题组件
 
 效果库的「标题组件」里拖一个到画面轨道上，在属性面板改文字、颜色、位置和「整体大小」。命令行：`node ave.mjs list components` 列出全部，把 `presets/titles/<名称>/` 复制到工程旁的 `components/<名称>/`，再加一个 `"type": "html"` 片段。
