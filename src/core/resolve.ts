@@ -544,6 +544,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       props = resolveKeyframes(props, durSnapped, path, rep);
       if (gpuTin) props.transitionIn = gpuTin;
       props = shaderRefs(props, path);
+      if (props.grade?.length || props.colorSpace !== undefined) usesGpu = true; // color grading runs on the GPU (docs/color.md)
       if ((props.fadeIn ?? 0) + (props.fadeOut ?? 0) > durSnapped + 1e-9) {
         warn([...path, 'fadeOut'], `fadeIn + fadeOut (${fmtSec((props.fadeIn ?? 0) + (props.fadeOut ?? 0))}s) is longer than the clip (${fmtSec(durSnapped)}s)`);
       }

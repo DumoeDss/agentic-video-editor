@@ -78,6 +78,8 @@ interface Tex {
   w: number;
   h: number;
   half: boolean;
+  /** 32-bit float (color grading: src/render/grade/) */
+  f32?: boolean;
 }
 /** A texture of the GPU host (handed to the renderer for GPU-resident frames). */
 export type GpuTex = Tex;
@@ -198,8 +200,8 @@ export class GpuHost {
   }
 
   // ------------------------------------------------------------------ textures
-  private texture(w: number, h: number, half: boolean): Tex {
-    const i = this.free.findIndex((t) => t.w === w && t.h === h && t.half === half);
+  private texture(w: number, h: number, half: boolean, f32 = false): Tex {
+    const i = this.free.findIndex((t) => t.w === w && t.h === h && t.half === half && !!t.f32 === f32);
     if (i >= 0) return this.free.splice(i, 1)[0];
     const gl = this.gl;
     const tex = gl.createTexture()!;
@@ -208,12 +210,13 @@ export class GpuHost {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    if (half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    if (f32) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+    else if (half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     const fbo = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-    return { tex, fbo, w, h, half };
+    return f32 ? { tex, fbo, w, h, half, f32 } : { tex, fbo, w, h, half };
   }
 
   private release(t: Tex): void {
@@ -286,6 +289,10 @@ export class GpuHost {
           break;
         case gl.INT_VEC2:
           gl.uniform2i(u.loc, Math.round(a[0] ?? 0), Math.round(a[1] ?? 0));
+          break;
+        case gl.FLOAT_MAT3:
+          // column-major, 9 numbers
+          if (a.length === 9) gl.uniformMatrix3fv(u.loc, false, a as number[]);
           break;
         default:
           break;
@@ -371,10 +378,11 @@ export class GpuHost {
    * texture. `mix` < 1 blends the result with the input (an adjustment layer's opacity). The input
    * and the backdrop stay owned by the caller.
    */
-  chainTex(input: GpuTex, chain: EffectRun[], back: GpuTex | null = null, mix = 1): GpuTex {
+  chainTex(input: GpuTex, chain: EffectRun[], back: GpuTex | null = null, mix = 1, floatOut = false): GpuTex {
     if (!chain.length) throw new Error('internal: empty GPU chain');
     const rect = { w: input.w, h: input.h };
-    const blend = mix < 1;
+    // floatOut: the result stays premultiplied in a float texture (color grading continues on it)
+    const blend = mix < 1 && !floatOut;
     let cur = input;
     const live = new Set<Tex>();
     try {
@@ -386,7 +394,7 @@ export class GpuHost {
         for (let pi = 0; pi < run.passes.length; pi++) {
           const ps = run.passes[pi];
           const last = pi === run.passes.length - 1;
-          const finalOut = last && ei === chain.length - 1 && !blend;
+          const finalOut = last && ei === chain.length - 1 && !blend && !floatOut;
           const sc = last ? 1 : Math.max(0.05, Math.min(1, typeof ps.scale === 'function' ? ps.scale(run.params) : (ps.scale ?? 1)));
           const w = Math.max(1, Math.round(rect.w * sc));
           const h = Math.max(1, Math.round(rect.h * sc));
@@ -558,6 +566,48 @@ void main() {
   /** Return a texture handed out by this host. */
   freeTex(t: GpuTex | null | undefined): void {
     if (t) this.release(t);
+  }
+
+  // ------------------------------------------------------------------ color grading (src/render/grade/)
+  /** A render target: 8-bit, half float or 32-bit float RGBA. */
+  target(w: number, h: number, kind: 'u8' | 'f16' | 'f32'): GpuTex {
+    return kind === 'f32' ? this.texture(w, h, false, true) : this.texture(w, h, kind === 'f16' && this.half);
+  }
+
+  /** Upload a whole image / video frame / canvas into an 8-bit texture (canvases premultiplied on upload). */
+  uploadSource(src: TexImageSource, w: number, h: number): GpuTex {
+    const t0 = now();
+    const gl = this.gl;
+    const t = this.texture(w, h, false);
+    gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    this.stats.uploads++;
+    this.stats.uploadMs += now() - t0;
+    return t;
+  }
+
+  /**
+   * One effect-style pass (`vec4 effect(vec2 uv)` with the prelude) into `target`; samplers are bound
+   * by name from `textures`. The pass writes what effect() returns, unchanged.
+   */
+  pass(glsl: string, label: string, target: GpuTex, textures: Record<string, GpuTex>, uniforms: Record<string, UniformValue>, env?: Partial<RunEnv>): void {
+    const prog = this.program('effect', glsl, [], label);
+    const e: RunEnv = { time: 0, frame: 0, progress: 0, pxScale: 1, seed: 0, ...env };
+    this.draw(prog, target, textures, { ...this.builtins(target.w, target.h, e, false), imageSize: [target.w, target.h], prevSize: [target.w, target.h], ...uniforms });
+  }
+
+  /** Read a rectangle of a texture as floats (RGBA; row 0 = top of the picture). */
+  readFloat(t: GpuTex, x: number, y: number, w: number, h: number): Float32Array {
+    const gl = this.gl;
+    const out = new Float32Array(w * h * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
+    if (t.f32 || t.half) gl.readPixels(x, y, w, h, gl.RGBA, gl.FLOAT, out, 0);
+    else {
+      const b = new Uint8Array(w * h * 4);
+      gl.readPixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, b, 0);
+      for (let i = 0; i < b.length; i++) out[i] = b[i] / 255;
+    }
+    return out;
   }
 
   /** Draw a transition of two full-size layers into `out` (same size). */
