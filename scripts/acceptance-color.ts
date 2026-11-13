@@ -311,6 +311,163 @@ export async function colorSteps(step: Step): Promise<void> {
     return lines.join('\n');
   });
 
+  await step('LUT round trip: grades baked by ave lut export (33³ / 65³) against the grades (20 000 colors on the CPU, a rendered frame); an identity LUT changes nothing beyond 32-bit float limits; ave lut info; spatial parts refused', async () => {
+    const lines: string[] = [];
+    await import('../src/core/registries.ts');
+    const { reg } = await import('../src/core/hub.ts');
+    const { gradeCpu } = await import('../src/core/grade/reference.ts');
+    const { resolveInputSpace } = await import('../src/core/grade/spaces.ts');
+    const { parseCube, evalCube, identity3d, writeCube } = await import('../src/core/grade/cube.ts');
+    // two grades: a tonal one (contrast, luma curve, a hue-vs-saturation bump) and the same with a
+    // saturation boost that pushes channels of saturated colors through 0 (clipped): a 3D LUT can only
+    // approximate that kink (and the steep display encoding next to 0) between its grid points
+    const tonal = [
+      { type: 'primary', offset: [0.03, 0, -0.04, 0.15], contrast: 1.2, gain: [1.02, 1, 0.97, 1] },
+      { type: 'curves', luma: [[0, 0], [0.3, 0.25], [0.7, 0.78], [1, 1]], hueSat: [[280, 1], [318, 1.3], [350, 1]] },
+    ];
+    const boosted = [{ ...tonal[0], saturation: 1.1 }, tonal[1]];
+    fs.mkdirSync(path.join(dir, 'luts'), { recursive: true });
+    let seed = 99;
+    const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296);
+    const colors = Array.from({ length: 20000 }, () => [rnd(), rnd(), rnd()] as [number, number, number]);
+    const stats: Record<string, { max: number; p99: number; mean: number; over1: number }> = {};
+    for (const [name, grade] of [['tonal', tonal], ['boosted', boosted]] as const) {
+      const full = grade.map((l) => reg().gradeLayers.require(l.type).schema().parse(l));
+      const file = write(`lut-src-${name}.json`, film({ clipGrade: grade }));
+      const want = colors.map((c) => gradeCpu(full, resolveInputSpace(undefined), c)!.out.map((v) => Math.max(0, Math.min(1, v)) * 255));
+      for (const size of [33, 65]) {
+        const out = path.join(dir, 'luts', `rt-${name}-${size}.cube`);
+        ave('lut', 'export', file, '--clip', 'shot', '-o', out, '--size', String(size));
+        const lut = parseCube(fs.readFileSync(out, 'utf8'));
+        const errs = colors.map((c, i) => Math.max(...evalCube(lut, c).map((v, k) => Math.abs(v * 255 - want[i][k])))).sort((x, y) => x - y);
+        const st = (stats[`${name}${size}`] = { max: errs[errs.length - 1], p99: errs[Math.floor(errs.length * 0.99)], mean: errs.reduce((x, y) => x + y, 0) / errs.length, over1: errs.filter((e) => e > 1).length / errs.length });
+        lines.push(`${name} grade, ${size}³ tetrahedral vs the grade, 20 000 random colors (CPU, codes): mean ${st.mean.toFixed(3)}, p99 ${st.p99.toFixed(3)}, max ${st.max.toFixed(3)}, over 1 code ${(st.over1 * 100).toFixed(2)} %`);
+      }
+    }
+    // the large single errors sit where a channel is pushed through 0 and clipped (any color shift on a
+    // saturated color does that): the LUT interpolates across the kink; elsewhere it is within ~1 code
+    assert(stats.tonal65.p99 <= 2 && stats.tonal65.mean <= 0.15, `tonal grade, 65³: ${JSON.stringify(stats.tonal65)}`);
+    assert(stats.boosted65.mean <= 0.25 && stats.boosted65.p99 <= 4, `boosted grade, 65³: ${JSON.stringify(stats.boosted65)}`);
+    const srcFile = path.join(dir, 'lut-src-boosted.json');
+    fs.copyFileSync(path.join(dir, 'luts', 'rt-boosted-65.cube'), path.join(dir, 'luts', 'rt65.cube'));
+    // rendered: the same film with the LUT layer instead of the two layers
+    const viaLut = write('lut-rt.json', film({ clipGrade: [{ type: 'lut', src: 'luts/rt65.cube' }] }));
+    hashes(srcFile, '45f', [], 'lut-grade');
+    hashes(viaLut, '45f', [], 'lut-viaLut');
+    const one = (name: string) => path.join(dir, `${name}.png`); // a single frame: exactly -o
+    const d = pxDiff(rawRgb(one('lut-grade')), rawRgb(one('lut-viaLut')));
+    lines.push(`rendered frame 45 (1280×720, dithered): grade vs its 65³ LUT: ${d.n} px differ (${((d.n / (1280 * 720)) * 100).toFixed(2)} %), by up to ${d.max} codes`);
+    // an identity LUT is a no-op on 8-bit material
+    fs.writeFileSync(path.join(dir, 'luts', 'identity.cube'), writeCube(identity3d(33)));
+    const plain = write('plain.json', film());
+    const ident = write('lut-identity.json', film({ clipGrade: [{ type: 'lut', src: 'luts/identity.cube' }] }));
+    const [hp] = hashes(plain, '45f', [], 'lut-plain');
+    const [hi] = hashes(ident, '45f', [], 'lut-ident');
+    // a grade (any non-neutral layer) takes the picture through float ACEScct and back: exact, except
+    // that 32-bit floats cannot keep a channel at 1 code next to a channel at full scale (pure colors)
+    const di = hp === hi ? { n: 0, max: 0 } : pxDiff(rawRgb(one('lut-plain')), rawRgb(one('lut-ident')));
+    assert(di.max <= 1 && di.n <= 1280 * 720 * 0.001, `identity LUT changed pixels: ${JSON.stringify(di)}`);
+    lines.push(`identity 33³ LUT layer vs the film without it, frame 45: ${di.n ? `${di.n} px (${((di.n / (1280 * 720)) * 100).toFixed(3)} %) one code apart — 1-code channels next to full-scale ones (32-bit float)` : 'pixel-identical'}`);
+    const info = JSON.parse(ave('lut', 'info', path.join(dir, 'luts', 'rt65.cube'), '--json').stdout);
+    assert(info.size3D === 65 && info.maxDistanceFromIdentity > 0.01, JSON.stringify(info));
+    lines.push(`ave lut info: ${info.description}, largest change of a color ${info.maxDistanceFromIdentity.toFixed(3)}`);
+    // a spatial part is refused (midtone detail) unless --skip-spatial
+    const sp = write('lut-spatial.json', film({ clipGrade: [{ type: 'primary', midtoneDetail: 0.4 }] }));
+    const bad = sh(process.execPath, ['ave.mjs', 'lut', 'export', sp, '--clip', 'shot', '-o', path.join(dir, 'luts', 'x.cube')], { allowFail: true });
+    assert(bad.code !== 0 && /midtoneDetail/.test(bad.stderr + bad.stdout), `spatial: ${bad.code} ${bad.stderr}`);
+    lines.push(`midtone detail: refused ("${(bad.stderr + bad.stdout).trim().split('\n')[0].slice(0, 90)}…"), --skip-spatial leaves it out`);
+    return lines.join('\n');
+  });
+
+  await step('color page: curves (a point on the luma curve, a hue bump picked on the color bar, Delete, undo) and a LUT layer from a .cube file — all file edits', async () => {
+    const lines: string[] = [];
+    const f = write('page-b.json', film({ clipGrade: [{ type: 'curves', name: 'c' }] }));
+    fs.rmSync(path.join(dir, 'luts', 'pick.cube'), { force: true });
+    const cube = path.join(dir, 'pick-src.cube');
+    const { identity3d, writeCube } = await import('../src/core/grade/cube.ts');
+    fs.writeFileSync(cube, writeCube(identity3d(9)));
+    const { launchBrowser } = await import('../src/server/browser.ts');
+    await withPreview(f, async (url) => {
+      const browser = await launchBrowser({ gpu: true });
+      try {
+        const page = await (await browser.newContext({ viewport: { width: 1600, height: 1100 }, locale: 'en-US' })).newPage();
+        await page.goto(`${url}/#f=45`);
+        await page.waitForFunction(() => (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
+        await page.click('.cg-switch button:nth-child(2)');
+        await page.evaluate(() => (window as any).__aveColor.selectClip('shot', 0));
+        await page.waitForSelector('.cg-ccv');
+        const read = () => JSON.parse(fs.readFileSync(f, 'utf8')).tracks[0].clips[0].grade[0];
+        const settle = async () => {
+          await page.waitForFunction(() => !(window as any).__aveEditor.busy);
+          await new Promise((r) => setTimeout(r, 400));
+        };
+        // the luma curve: press ON the (identity) curve at x 0.75 and drag up 21 px → one new point
+        const tone = (await (await page.$$('.cg-ccv'))[0].boundingBox())!;
+        const x = tone.x + tone.width * 0.75;
+        const y = tone.y + tone.height * 0.25;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        for (let i = 1; i <= 7; i++) await page.mouse.move(x, y - i * 3);
+        await page.mouse.up();
+        await settle();
+        const luma = read().luma;
+        assert(Array.isArray(luma) && luma.length === 3 && Math.abs(luma[1][0] - 0.75) < 0.01 && luma[1][1] > 0.8, `luma after a drag on the curve: ${JSON.stringify(luma)}`);
+        lines.push(`press on the luma curve at x 0.75, drag up 21 px → "luma": ${JSON.stringify(luma)}`);
+        // a press off the curve adds nothing
+        await page.mouse.click(tone.x + tone.width * 0.25, tone.y + tone.height * 0.15);
+        await settle();
+        assert(read().luma.length === 3, 'a click away from the curve added a point');
+        // the hue bar: press red (103°) and drag up → a bump with neutral points on both sides
+        await page.evaluate(() => {
+          const b = [...document.querySelectorAll('.cg-cbox .cg-chip')].find((e) => /Hue vs Sat/.test(e.textContent!)) as HTMLElement;
+          b.click();
+        });
+        await page.waitForSelector('.cg-hbar');
+        const bar = (await (await page.$('.cg-hbar'))!.boundingBox())!;
+        const bx = bar.x + (bar.width * 103) / 360;
+        const by = bar.y + bar.height / 2;
+        await page.mouse.move(bx, by);
+        await page.mouse.down();
+        for (let i = 1; i <= 8; i++) await page.mouse.move(bx, by - i * 3);
+        await page.mouse.up();
+        await settle();
+        const hs = read().hueSat;
+        assert(Array.isArray(hs) && hs.length === 3 && Math.abs(hs[1][0] - 103) < 1.5 && hs[1][1] > 1.1 && hs[0][1] === 1 && hs[2][1] === 1, `hueSat after the color bar: ${JSON.stringify(hs)}`);
+        lines.push(`press red on the color bar, drag up → "hueSat": ${JSON.stringify(hs)}`);
+        // select the bump's point (press without moving) and Delete it; the clip stays
+        const hue = (await (await page.$$('.cg-ccv'))[1].boundingBox())!;
+        await page.mouse.click(hue.x + (hue.width * hs[1][0]) / 360, hue.y + hue.height * (1 - hs[1][1] / 2));
+        await page.keyboard.press('Delete');
+        await settle();
+        const after = read();
+        assert(after.hueSat.length === 2 && JSON.parse(fs.readFileSync(f, 'utf8')).tracks[0].clips.length === 1, `Delete: ${JSON.stringify(after.hueSat)}`);
+        lines.push(`select the point, Delete → "hueSat": ${JSON.stringify(after.hueSat)} (the clip is still there)`);
+        await page.keyboard.press('Control+z');
+        await settle();
+        assert(read().hueSat.length === 3, 'undo did not bring the point back');
+        lines.push('Ctrl+Z: the point is back');
+        // + LUT: a .cube picked in the browser → copied into luts/, a LUT layer added
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=+ LUT')]);
+        await chooser.setFiles(cube);
+        await page.waitForFunction(() => (window as any).__aveColor && document.querySelector('.cg-lut'), null, { timeout: 15000 });
+        await settle();
+        const layers = JSON.parse(fs.readFileSync(f, 'utf8')).tracks[0].clips[0].grade;
+        const lut = layers[1];
+        assert(lut?.type === 'lut' && lut.src === 'luts/pick-src.cube' && fs.existsSync(path.join(dir, 'luts', 'pick-src.cube')), `LUT layer: ${JSON.stringify(layers)}`);
+        lines.push(`+ LUT, choose pick-src.cube → copied to luts/, layer ${JSON.stringify(lut)}`);
+        await page.selectOption('.cg-lut select >> nth=2', 'trilinear');
+        await settle();
+        assert(JSON.parse(fs.readFileSync(f, 'utf8')).tracks[0].clips[0].grade[1].interpolation === 'trilinear', 'interpolation not written');
+        lines.push('interpolation → trilinear written to the file');
+        await page.screenshot({ path: path.join(dir, 'color-page-b.png') });
+      } finally {
+        await browser.close();
+      }
+    });
+    fs.rmSync(path.join(dir, 'luts', 'pick-src.cube'), { force: true });
+    return lines.join('\n');
+  });
+
   await step('color grading: existing projects frame-identical to the baseline of master (out/compat/color-baseline.json)', () => {
     const base = path.join(root, 'out', 'compat', 'color-baseline.json');
     if (!fs.existsSync(base)) return 'skipped (no baseline: node scripts/frame-hashes.ts <examples…> --out out/compat/color-baseline.json on master)';

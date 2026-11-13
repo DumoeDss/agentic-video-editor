@@ -39,7 +39,7 @@ const meta: Record<string, GradeParamMeta> = {
 export function encodeTo(space: ColorSpaceId, x: V3): V3 {
   const def = COLOR_SPACES[space];
   if (def.transfer === 'acescct' && def.gamut === 'ap1') return [x[0], x[1], x[2]];
-  const lin = apply(inv(gamutToAp1(def.gamut)), [acescct.dec(x[0]), acescct.dec(x[1]), acescct.dec(x[2])]).map(snapLin);
+  const lin = snapLin(apply(inv(gamutToAp1(def.gamut)), [acescct.dec(x[0]), acescct.dec(x[1]), acescct.dec(x[2])]));
   const t = TRANSFERS[def.transfer];
   return [t.enc(lin[0]), t.enc(lin[1]), t.enc(lin[2])];
 }

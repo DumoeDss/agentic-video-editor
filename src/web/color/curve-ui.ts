@@ -34,6 +34,8 @@ export interface CurveOpts {
 }
 
 const HIT = 8;
+/** the editor pressed last: Delete acts on its selected point only */
+let lastPressed: object | null = null;
 const XMAX = { tone: 1, hue: 360, range: 1 };
 
 /** display color of a vectorscope angle (for the hue bar) */
@@ -65,6 +67,7 @@ function hueName(deg: number): string {
 }
 
 export function curveEditor(o: CurveOpts): { root: HTMLElement; update(): void; deleteSelected(): boolean } {
+  const self = {};
   const W = o.width;
   const H = o.height;
   const xmax = XMAX[o.kind];
@@ -250,6 +253,7 @@ export function curveEditor(o: CurveOpts): { root: HTMLElement; update(): void; 
   const tipText = (p: CurvePoint) => o.fmt(p[0], p[1]) + (o.kind === 'hue' && hueName(p[0]) ? ` · ${hueName(p[0])}` : '');
   dragger(cv, {
     start(e) {
+      lastPressed = self;
       const h = hit(e);
       if (h) {
         sel = h.i;
@@ -336,6 +340,7 @@ export function curveEditor(o: CurveOpts): { root: HTMLElement; update(): void; 
     let bump: { i: number; start: CurvePoint } | null = null;
     dragger(bar, {
       start(e) {
+        lastPressed = self;
         const r = bar!.getBoundingClientRect();
         const x = vx(e.clientX - r.left);
         const existing = pts.findIndex((p) => Math.abs(((p[0] - x + 540) % 360) - 180) < 4);
@@ -382,7 +387,7 @@ export function curveEditor(o: CurveOpts): { root: HTMLElement; update(): void; 
       draw();
     },
     deleteSelected() {
-      if (sel < 0 || sel >= pts.length) return false;
+      if (lastPressed !== self || sel < 0 || sel >= pts.length) return false;
       pts.splice(sel, 1);
       sel = -1;
       o.commit(pts.map(rp), 'remove a curve point');
