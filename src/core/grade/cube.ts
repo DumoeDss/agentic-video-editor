@@ -211,3 +211,43 @@ export function describeCube(l: CubeLut): string {
   if (l.size3) parts.push(`3D ${l.size3}³`);
   return `${parts.join(' + ')}${l.title ? ` "${l.title}"` : ''}`;
 }
+
+/** A fixed sequence of `n` random colors in 0..1, the same on every run (LUT accuracy checks). */
+export function sampleColors(n: number): V3[] {
+  let s = 0x9e3779b9;
+  const rnd = () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return Array.from({ length: n }, () => [rnd(), rnd(), rnd()] as V3);
+}
+
+export interface LutError {
+  colors: number;
+  interpolation: LutInterp;
+  /** codes of 255: how far each color is off (its worst channel), over all colors */
+  mean: number;
+  p99: number;
+  max: number;
+  /** share of the colors more than one code off */
+  over1: number;
+}
+
+/** How far a LUT is from the wanted outputs (0..1) at the given inputs, in codes of 255 (per color: its worst channel). */
+export function lutError(lut: CubeLut, inputs: readonly V3[], want: readonly V3[], interp: LutInterp = 'tetrahedral'): LutError {
+  const e = new Float64Array(inputs.length);
+  inputs.forEach((v, i) => {
+    const got = evalCube(lut, v, interp);
+    e[i] = Math.max(Math.abs(got[0] - want[i][0]), Math.abs(got[1] - want[i][1]), Math.abs(got[2] - want[i][2])) * 255;
+  });
+  e.sort();
+  let sum = 0;
+  let over = 0;
+  for (const x of e) {
+    sum += x;
+    if (x > 1) over++;
+  }
+  return { colors: inputs.length, interpolation: interp, mean: sum / e.length, p99: e[Math.min(e.length - 1, Math.floor(e.length * 0.99))], max: e[e.length - 1], over1: over / e.length };
+}

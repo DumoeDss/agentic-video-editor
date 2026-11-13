@@ -7,7 +7,7 @@ import { loadProject } from '../../server/project-loader.ts';
 import { allClips } from '../../core/resolve.ts';
 import { evalDeep } from '../../core/anim.ts';
 import { formatTime } from '../../core/time.ts';
-import { describeCube, evalCube, parseCube, writeCube } from '../../core/grade/cube.ts';
+import { describeCube, evalCube, parseCube, writeCube, type LutError } from '../../core/grade/cube.ts';
 import { COLOR_SPACE_IDS, resolveInputSpace, type ColorSpaceId } from '../../core/grade/spaces.ts';
 import { runJob } from '../frame-job.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
@@ -78,6 +78,9 @@ function info(argv: string[]): number {
   return EXIT.OK;
 }
 
+/** random colors on which `ave lut export` compares the LUT with the grade */
+const SAMPLES = 20000;
+
 async function exportCmd(argv: string[]): Promise<number> {
   const { values, positionals } = parse(
     argv,
@@ -130,7 +133,7 @@ async function exportCmd(argv: string[]): Promise<number> {
   const own = resolveInputSpace(clip.props.colorSpace);
   const inputId = (values.input ?? own.id) as ColorSpaceId;
   const input = { space: inputId, range: 'full', toneMap: inputId === own.id ? own.toneMap : 'none' };
-  const r = await runJob(load, { mode: 'call', frames: [], scale: 1, format: 'png', hash: false, call: { fn: 'lutBake', arg: { grade: layers, input, size, skipSpatial: !!values['skip-spatial'] } } }, { noDaemon: values['no-daemon'] });
+  const r = await runJob(load, { mode: 'call', frames: [], scale: 1, format: 'png', hash: false, call: { fn: 'lutBake', arg: { grade: layers, input, size, skipSpatial: !!values['skip-spatial'], samples: SAMPLES } } }, { noDaemon: values['no-daemon'] });
   if (r.invalid) {
     printIssues(r.invalid);
     return EXIT.INVALID;
@@ -141,7 +144,7 @@ async function exportCmd(argv: string[]): Promise<number> {
     else err(msg);
     return EXIT.RUNTIME;
   }
-  const v = r.result.value as { data: number[]; skipped: string[] };
+  const v = r.result.value as { data: number[]; skipped: string[]; sampled: LutError | null };
   const file = path.resolve(values.out);
   const range = from === to ? `layer ${from}` : `layers ${from}-${to}`;
   const title = `${clip.id} ${range}`;
@@ -149,15 +152,24 @@ async function exportCmd(argv: string[]): Promise<number> {
     `made by ave lut export: ${path.basename(load.file)}, clip "${clip.id}", ${range} at ${formatTime(frame / p.fps)}`,
     `input: ${inputId}${input.toneMap === 'soft' ? ' (with the clip\'s soft highlight roll-off)' : ''}, full-range code values; output: Rec.709 gamma 2.4 (display), clipped to 0..1`,
     ...v.skipped.map((s) => `left out (spatial): ${s}`),
+    ...(v.sampled ? [errorLine(v.sampled)] : []),
   ]);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
-  const res = { ok: true, file, clip: clip.id, layers: [from, to], frame, input: inputId, size, skippedSpatial: v.skipped, bytes: text.length, elapsedMs: Date.now() - t0 };
+  const res = { ok: true, file, clip: clip.id, layers: [from, to], frame, input: inputId, size, skippedSpatial: v.skipped, sampledError: v.sampled, bytes: text.length, elapsedMs: Date.now() - t0 };
   if (values.json) printJson(res);
   else {
     out(`${file}: 3D ${size}³ from clip "${clip.id}" ${range} at ${formatTime(frame / p.fps)}; input ${inputId}, output Rec.709 gamma 2.4`);
     for (const s of v.skipped) out(`  left out (spatial): ${s}`);
+    const sampled = v.sampled;
+    if (sampled) {
+      out(`  ${errorLine(sampled)}`);
+      if (sampled.p99 > 1) out(`  a LUT approximates the grade${size < 128 ? ' (a larger --size follows it more closely)' : ''}; for the exact grade keep the grade layers in the project`);
+    }
     err(`done in ${ms(Date.now() - t0)}`);
   }
   return EXIT.OK;
 }
+
+const errorLine = (e: LutError) =>
+  `sampled error against the grade (${e.colors} random colors, ${e.interpolation}, codes of 255): mean ${e.mean.toFixed(2)}, p99 ${e.p99.toFixed(2)}, max ${e.max.toFixed(2)}`;
