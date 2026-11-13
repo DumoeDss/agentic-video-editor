@@ -156,6 +156,9 @@ export async function renderCmd(argv: string[]): Promise<number> {
     let waiters: Array<() => void> = [];
     let chain = Promise.resolve();
     const tStart = Date.now();
+    // the rate is measured from the first frame on (before it: browsers starting, frames being extracted)
+    let tFirst = 0;
+    progress(`render 0/${total} frames  (starting: browsers and video frames)`);
     const flush = () =>
       (chain = chain.then(async () => {
         while (pending.has(next)) {
@@ -166,10 +169,14 @@ export async function renderCmd(argv: string[]): Promise<number> {
           next++;
           lastAdvance = Date.now();
           const done = next - from;
+          if (done === 1) tFirst = Date.now();
           if (done % 5 === 0 || done === total) {
-            const el = (Date.now() - tStart) / 1000;
-            const fps = done / el;
-            progress(`render ${done}/${total} frames  ${fps.toFixed(1)} fps  eta ${Math.max(0, (total - done) / fps).toFixed(0)}s`, done === total);
+            const warm = (Date.now() - tFirst) / 1000;
+            if (done < total && (done < 15 || warm < 1.5)) progress(`render ${done}/${total} frames  (starting: browsers and video frames, ${((Date.now() - tStart) / 1000).toFixed(0)}s)`);
+            else {
+              const fps = done === total ? done / ((Date.now() - tStart) / 1000) : (done - 1) / warm;
+              progress(`render ${done}/${total} frames  ${fps.toFixed(1)} fps  eta ${Math.max(0, (total - done) / fps).toFixed(0)}s`, done === total);
+            }
           }
         }
         const w = waiters;
