@@ -218,6 +218,18 @@ export function engineEntry(e: Engine): string {
     fs.writeFileSync(path.join(dir, 'engine.js.map'), map);
     fs.writeFileSync(tmp, code + '//# sourceMappingURL=engine.js.map\n');
     fs.renameSync(tmp, engineFile);
+    // keep the newest few generated versions (each ~15 MB with its bundle); the rest is rebuilt if needed
+    try {
+      const root = path.dirname(dir);
+      const old = fs
+        .readdirSync(root)
+        .map((n) => ({ p: path.join(root, n), t: fs.statSync(path.join(root, n)).mtimeMs }))
+        .sort((a, b) => b.t - a.t)
+        .slice(4);
+      for (const o of old) fs.rmSync(o.p, { recursive: true, force: true });
+    } catch {
+      /* best effort */
+    }
   }
   const rel = path.relative(dir, ADAPTER).replace(/\\/g, '/');
   const want =
