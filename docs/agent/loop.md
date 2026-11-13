@@ -140,6 +140,8 @@ ave scope film.json --time 4.2 --clip shot3
 ave scope film.json --time 4.2 --grade off
 ave color sample film.json --clip shot3 --time 4.2 --at 960,400,8,8
 ave frame film.json --time 4.2 --grade split -o out/ab.png
+ave color sample film.json --clip shot3 --time 4.2 --at 900,300,120,80 --suggest-qualifier
+ave frame film.json --time 4.2 --matte shot3:1 -o out/key.png
 ```
 
 `luma` (black / median / peak, % of full scale), `clip` (pixels at full white / crushed black), `cast`
@@ -148,7 +150,10 @@ work: exposure and balance per shot (`offset`, `temperature`/`tint`) → black a
 `gain`) → contrast, saturation → a look on a second layer or an adjustment layer. `--grade split` shows
 before | after in one frame. `--grade off` leaves out every `grade` stack (on clips and on adjustment
 layers) and the input color spaces; `filters` (grain, vignette, a look used as a filter) stay on.
-Details: `ave guide ref color`.
+A layer meant for part of the picture (a sky, faces, a corner) gets a `qualifier` (its colors —
+`--suggest-qualifier` prints one for an area, paste it into the layer) and/or `windows` (shapes in the
+clip's own box); check its key with `--matte <clip>:<layer>` (white = the layer acts) before judging the
+look. Details: `ave guide ref color`.
 
 ## check — same frames everywhere
 

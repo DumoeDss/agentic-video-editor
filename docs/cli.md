@@ -144,6 +144,9 @@ node ave.mjs frame media/a.mp4 --sheet auto -o a.png                          # 
 - `--hash` prints the SHA-256 of the RGBA pixels — compare two runs, or the preview (`__avePreview.hash()`).
 - `--grade off` renders the frames without any color grade; `--grade split`: left half without, right half
   graded (see [color.md](color.md)).
+- `--matte <clip>:<layer>` writes the key of one grade layer of a clip (white = the layer acts fully) on
+  black, nothing above that clip; `--highlight`: what the layer selects in color, the rest gray. The same
+  picture as the color page's key view ([color.md](color.md#qualifiers-and-windows)).
 - `--sheet N`: N frames evenly spaced from `--from` (default 0) to the last frame before `--to`
   (default end), both ends included, in a grid (`--cols`, default 4) of thumbnails `--width` px wide
   (default 400), each labeled `mm:ss.mmm  f<frame>`, with a header line (file, size, fps, duration).
@@ -507,11 +510,14 @@ region, summary }] }`. Details and the hue convention: [color.md](color.md#scope
 ## color sample — a color traced through a grade
 
 ```
-node ave.mjs color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--json]
+node ave.mjs color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--suggest-qualifier [--layer n]] [--json]
 ```
 The average color of an area (canvas px) as the clip's grade sees it: input, after every active layer
-(display %, Y′, hue angle, saturation; not clipped), the finished frame there, the frame without grades,
-and the difference to the CPU reference of the same stack. Disabled / neutral layers are listed as skipped.
+(display %, Y′, hue angle, saturation; not clipped; the layer's key there when it has a qualifier or
+windows), the finished frame there, the frame without grades, and the difference to the CPU reference of
+the same stack. Disabled / neutral layers are listed as skipped. `--suggest-qualifier` prints a
+`"qualifier"` that selects the area's colors, for a new layer at the end of the stack (`--layer n`: for
+layer n, which sees the colors the layers before it made); `"suggestedQualifier"` with `--json`.
 
 ## lut — .cube files
 
@@ -522,7 +528,9 @@ node ave.mjs lut export <project.json> --clip <id> -o <out.cube> [--layers a-b] 
 `info`: what a `.cube` holds (1D / 3D / shaper sizes, input ranges, output range, how far it moves a color).
 `export`: a clip's grade layers baked into a 3D `.cube` by the render engine (input: the clip's color space
 or `--input`; output: Rec.709 gamma 2.4). Layers with a part that needs neighbouring pixels stop the
-export unless `--skip-spatial`. Accuracy and the `lut` grade layer: [color.md](color.md#lut).
+export unless `--skip-spatial`. It then prints how far the LUT is from the grade on 20 000 random colors
+(mean / p99 / max in codes of 255; `"sampledError"` in `--json`) — a LUT is an approximation, so use
+the line to choose `--size`. Accuracy and the `lut` grade layer: [color.md](color.md#lut).
 
 ## list
 

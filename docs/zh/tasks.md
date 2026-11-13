@@ -64,6 +64,13 @@ node ave.mjs lut export 工程.json --clip shot1 -o look.cube --size 65
 node ave.mjs lut info look.cube
 ```
 
+只调画面的一部分（天空、肤色、背景压暗）：在调色页加一层，用「限定器」的「吸管」框选要调的颜色，或在「窗口」页加一个形状；「键」切到「黑白」检查选区干不干净。命令行同样可以：先让取样给出限定器，粘贴进层里，再导出键看一眼：
+
+```
+node ave.mjs color sample 工程.json --clip shot1 --time 4 --at 600,300,80,80 --suggest-qualifier
+node ave.mjs frame 工程.json --time 4 --matte shot1:1 -o key.png
+```
+
 ## 用标题组件
 
 效果库的「标题组件」里拖一个到画面轨道上，在属性面板改文字、颜色、位置和「整体大小」。命令行：`node ave.mjs list components` 列出全部，把 `presets/titles/<名称>/` 复制到工程旁的 `components/<名称>/`，再加一个 `"type": "html"` 片段。

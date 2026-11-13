@@ -110,9 +110,9 @@ project/media, `2` usage error, `3` runtime failure (ffmpeg/Chrome).
   (generated); `examples/e9-gpu.json` uses them. Third-party material: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - [docs/color.md](docs/color.md) — **color grading**: a `grade` layer stack on clips, groups and adjustment
   layers (primary wheels, temperature/tint, contrast, tonal bands, detail, curves, hue curves, `.cube` LUTs,
-  library looks), input color spaces
+  library looks; each layer limited by a qualifier and windows), input color spaces
   (Rec.709, sRGB, camera log curves) into an ACEScct working space, float GPU pipeline with dithered output,
-  `ave scope` / `ave color sample` (scopes and traces as numbers), `ave lut` (bake a grade into a `.cube`), the
+  `ave scope` / `ave color sample` (scopes and traces as numbers), `ave lut` (bake a grade into a `.cube`), `ave frame --matte` (a layer's key), the
   editor's color page; `examples/e11-color.json`.
 - Small examples, one per capability: `examples/e1-groups/` (card groups with clipping, whole-scene
   filters/transitions/camera move, nested `comp`), `e2-paths.json`, `e3-masks.json`, `e4-effects.json`
