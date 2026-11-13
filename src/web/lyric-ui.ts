@@ -69,7 +69,8 @@ function css(): void {
   .lyr-line { display: grid; grid-template-columns: 52px 1fr; gap: 6px; padding: 2px 4px; border-radius: 4px; cursor: pointer; color: var(--text2); }
   .lyr-line:hover { background: var(--s3); color: var(--text); } .lyr-line .num { color: var(--text3); }
   .lyr-line.now { background: var(--accent-soft); color: var(--text); }
-  .lyr-issue { color: var(--warn); font: 11px var(--mono); }`;
+  .lyr-issue { color: var(--warn); font: 11px var(--mono); }
+  .lyr-opts { display: flex; flex-wrap: wrap; gap: 2px 10px; } .lyr-opts label { white-space: nowrap; }`;
   document.head.append(s);
 }
 
@@ -237,7 +238,7 @@ export function lyricSection(h: LyricHost, c: RClip, field: (lbl: string, input:
     w.append(i, document.createTextNode(` ${tx(lbl)}`));
     return w;
   };
-  const toggles = el('span', 'pair');
+  const toggles = el('span', 'lyr-opts');
   toggles.append(chk('typeset', 'lyric.typeset', 'lyric.typesetTip'), chk('unify', 'lyric.unify', 'lyric.unifyTip'));
   sec.append(field(tx('lyric.options'), toggles));
   // amounts (0..1)
