@@ -47,7 +47,9 @@ function sh(cmd: string, args: string[], opts: { allowFail?: boolean } = {}) {
   const t = Date.now();
   const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true });
   const res = { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '', ms: Date.now() - t };
-  if (!opts.allowFail && res.code !== 0) throw new Error(`${cmd} ${args.join(' ')} -> exit ${res.code}\n${res.stderr.slice(-1500)}`);
+  // how it ended, also when it said nothing (a signal, a buffer overflow, a timeout)
+  if (!opts.allowFail && res.code !== 0)
+    throw new Error(`${cmd} ${args.join(' ')} -> exit ${res.code}${r.signal ? `, signal ${r.signal}` : ''}${r.error ? ` (${r.error.message})` : ''} after ${res.ms} ms\n${res.stderr.slice(-1500) || res.stdout.slice(-600) || '(no output)'}`);
   return res;
 }
 const ave = (...args: string[]) => sh(process.execPath, ['ave.mjs', ...args]);
@@ -2272,13 +2274,23 @@ await step('round 8C hyperframes import: registry (a local stand-in: only it is 
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   const port = (server.address() as any).port;
   const env = { AVE_HF_REGISTRY: `http://127.0.0.1:${port}/registry`, AVE_LIBRARY_DIR: path.join(dir, 'lib') };
+  // a failed or silent run says how it ended (exit code, signal, time) and what the render daemon logged
   const run = (...args: string[]) =>
     new Promise<{ code: number; out: string }>((resolve) => {
+      const t0 = Date.now();
       const p = spawn(process.execPath, ['ave.mjs', ...args], { windowsHide: true, env: { ...process.env, ...env } });
       let out = '';
       p.stdout!.on('data', (d) => (out += d));
       p.stderr!.on('data', (d) => (out += d));
-      p.on('close', (code) => resolve({ code: code ?? -1, out }));
+      p.on('error', (e) => (out += `\n[could not start: ${e.message}]`));
+      p.on('close', (code, signal) => {
+        if (code !== 0 || !out.trim()) {
+          const log = path.join(root, '.cache', 'daemon', 'daemon.log');
+          const tail = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').slice(-12).join('\n  ') : '(no daemon log)';
+          out += `\n[ave ${args.slice(0, 3).join(' ')}: exit ${code}${signal ? `, signal ${signal}` : ''} after ${Date.now() - t0} ms${out.trim() ? '' : ', no output at all'}; render daemon log, last lines:\n  ${tail}]`;
+        }
+        resolve({ code: code ?? -1, out });
+      });
     });
   try {
     const list = await run('import', 'hyperframes', '--list');

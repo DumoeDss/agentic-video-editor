@@ -53,14 +53,27 @@ export function post(port: number, route: string, body: unknown, timeoutMs: numb
       { host: '127.0.0.1', port, path: route, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': data.length }, timeout: timeoutMs },
       (res) => {
         const chunks: Buffer[] = [];
+        let ended = false;
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {
+          ended = true;
           try {
             resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
           } catch (e) {
             reject(e);
           }
         });
+        // the connection closed before the answer was complete (the daemon exited or crashed, the socket
+        // was reset): without this the promise never settles — and with nothing else running, Node ends
+        // the command silently with exit code 0
+        const cut = () => {
+          if (ended) return;
+          ended = true;
+          reject(new Error(`the render daemon closed the connection before its answer to ${route} was complete`));
+        };
+        res.on('aborted', cut);
+        res.on('error', cut);
+        res.on('close', cut);
       },
     );
     req.on('timeout', () => req.destroy(new Error('daemon request timed out')));
@@ -181,12 +194,19 @@ export async function daemonFrameJob(file: string, job: FrameJob): Promise<Daemo
   const debug = (m: string) => {
     if (process.env.AVE_DEBUG) process.stderr.write(`[daemon] ${m}\n`);
   };
+  let st: DaemonState | null;
   try {
-    const st = await ensureDaemon(debug);
-    if (!st) return null;
-    return await post(st.port, '/job', { file, job }, 10 * 60 * 1000);
+    st = await ensureDaemon(debug);
   } catch (e) {
     debug(`unavailable: ${(e as Error).message}`);
     return null;
+  }
+  if (!st) return null;
+  try {
+    return await post(st.port, '/job', { file, job }, 10 * 60 * 1000);
+  } catch (e) {
+    // it was there and dropped the job: say so (the caller renders in-process and warns)
+    debug(`job failed: ${(e as Error).message}`);
+    return { error: (e as Error).message } as DaemonResult;
   }
 }

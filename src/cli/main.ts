@@ -106,6 +106,8 @@ async function main(): Promise<number> {
     return EXIT.OK;
   }
   try {
+    // (tests: AVE_TEST_HANG=1 waits for something that never comes, as a lost browser or child process would)
+    if (process.env.AVE_TEST_HANG === '1') await new Promise(() => {});
     return await c.run(rest);
   } catch (e) {
     if (e instanceof UsageError) {
@@ -130,7 +132,32 @@ async function main(): Promise<number> {
   }
 }
 
+// A command must never end silently. Node exits when nothing is left to wait for, even while a command
+// still awaits work that can no longer finish (a browser or ffmpeg that went away without a word, a
+// daemon connection dropped): say so instead of exiting with code 0 and no output.
+let settled = false;
+let saidSomething = false;
+const stderrWrite = process.stderr.write.bind(process.stderr);
+process.stderr.write = ((chunk: any, ...rest: any[]) => {
+  if (chunk && String(chunk).trim()) saidSomething = true;
+  return stderrWrite(chunk, ...rest);
+}) as typeof process.stderr.write;
+const what = `ave ${process.argv.slice(2).filter((a) => !a.includes(' ')).slice(0, 3).join(' ')}`.trim();
+process.on('beforeExit', () => {
+  if (settled) return;
+  settled = true;
+  err(
+    `error: ${what} stopped before it finished: it was waiting for work that can no longer complete (nothing else was running — a headless browser, ffmpeg or the render daemon ended without an answer). ` +
+      'Run it again; if it happens again, AVE_DEBUG=1 and the render daemon log (.cache/daemon/daemon.log) tell more',
+  );
+  process.exit(EXIT.RUNTIME);
+});
+process.on('exit', (code) => {
+  if (code !== 0 && !saidSomething) stderrWrite(`${what}: exited with code ${code} without a message\n`);
+});
+
 main().then(async (code) => {
+  settled = true;
   // Flush stdout/stderr, then exit right away: headless browsers are killed (and their temp
   // profiles removed) by Playwright's exit handler, which is much faster than a graceful close.
   await new Promise<void>((r) => process.stdout.write('', () => r()));
