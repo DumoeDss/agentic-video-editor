@@ -2,6 +2,7 @@
 // (docs/color.md). The numbers are what an agent "looks at" while grading.
 import path from 'node:path';
 import { loadProject } from '../../server/project-loader.ts';
+import { projectOrMedia } from '../../server/media-project.ts';
 import { formatTime } from '../../core/time.ts';
 import { SCOPE_KINDS, type ScopeKind } from '../../core/scopes.ts';
 import { runJob, type FrameJob } from '../frame-job.ts';
@@ -50,7 +51,8 @@ export async function scopeCmd(argv: string[]): Promise<number> {
     region = v as [number, number, number, number];
   }
   const t0 = Date.now();
-  const load = await loadProject(positionals[0]);
+  const src = await projectOrMedia(positionals[0]);
+  const load = await loadProject(src.file);
   if (!load.ok || !load.project) {
     if (values.json) printJson({ ok: false, file: load.file, ...splitIssues(load.issues) });
     else {
@@ -65,7 +67,7 @@ export async function scopeCmd(argv: string[]): Promise<number> {
   const results: Array<{ frame: number; time: number; file?: string; region: number[]; summary: any }> = [];
   for (const [i, f] of frames.entries()) {
     const reg = values.clip ? await clipRegion(load, f, values.clip, !!values['no-daemon']) : region;
-    const title = `${path.basename(p.file)}  frame ${f} @ ${formatTime(f / p.fps)}${reg ? `  region ${reg.map((v) => Math.round(v)).join(',')}` : ''}${values.grade === 'off' ? '  (grades off)' : ''}`;
+    const title = `${path.basename(src.media ? positionals[0] : p.file)}  frame ${f} @ ${formatTime(f / p.fps)}${reg ? `  region ${reg.map((v) => Math.round(v)).join(',')}` : ''}${values.grade === 'off' ? '  (grades off)' : ''}`;
     const job: FrameJob = {
       mode: 'call',
       frames: [f],

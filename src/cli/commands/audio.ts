@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadProject } from '../../server/project-loader.ts';
+import { projectOrMedia } from '../../server/media-project.ts';
 import { analyzeAudio, waveColumns, wavFromFloat, SAMPLE_RATE, type AudioReport } from '../../server/audio.ts';
 import { formatTime, fmtSec } from '../../core/time.ts';
 import { allClips } from '../../core/resolve.ts';
@@ -8,7 +9,7 @@ import { runJob } from '../frame-job.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseBoundary, printIssues, printJson, splitIssues } from '../util.ts';
 import type { WaveLane } from '../../render/wave-draw.ts';
 
-export const usage = 'ave audio <project.json> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]';
+export const usage = 'ave audio <project.json | media file> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]   (a song or a rendered mp4: measured as it is, to its end)';
 
 const BARS = '▁▂▃▄▅▆▇█';
 
@@ -84,9 +85,11 @@ export async function audioCmd(argv: string[]): Promise<number> {
     },
     usage,
   );
-  if (positionals.length !== 1) throw new UsageError(`expected one project file\nusage: ${usage}`);
+  if (positionals.length !== 1) throw new UsageError(`expected one project file (or a media file)\nusage: ${usage}`);
   const t0 = Date.now();
-  const load = await loadProject(positionals[0]);
+  const src = await projectOrMedia(positionals[0]);
+  const load = await loadProject(src.file);
+  const shown = (f: string) => (src.media ? path.resolve(positionals[0]) : f);
   if (!load.ok || !load.project) {
     if (values.json) printJson({ ok: false, file: load.file, ...splitIssues(load.issues) });
     else {
@@ -152,7 +155,7 @@ export async function audioCmd(argv: string[]): Promise<number> {
         waveform: {
           file: f,
           image: {
-            title: `${path.basename(p.file)}  ${formatTime(from / p.fps)}–${formatTime(to / p.fps)}   ${L.integrated ?? '-inf'} LUFS · true peak ${L.truePeakDb ?? '-inf'} dBTP · LRA ${L.loudnessRange} LU`,
+            title: `${path.basename(shown(p.file))}  ${formatTime(from / p.fps)}–${formatTime(to / p.fps)}   ${L.integrated ?? '-inf'} LUFS · true peak ${L.truePeakDb ?? '-inf'} dBTP · LRA ${L.loudnessRange} LU`,
             width,
             laneHeight: 90,
             from: from / p.fps,
@@ -171,7 +174,7 @@ export async function audioCmd(argv: string[]): Promise<number> {
   }
   if (values.json) printJson({ ok: true, file: p.file, sampleRate: SAMPLE_RATE, ...a.report, files, elapsedMs: Date.now() - t0 });
   else {
-    printReport(a.report, p.file);
+    printReport(a.report, shown(p.file));
     for (const [k, f] of Object.entries(files)) out(`${k.padEnd(9)}${f}`);
     if (a.report.warnings.length) {
       err('');

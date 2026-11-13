@@ -20,12 +20,13 @@ const USAGE = {
   info: 'ave info <project.json> [--json]',
   probe: 'ave probe <media...> [--json]',
   frame:
-    'ave frame <project.json> --time <t> [--time <t> ...] -o <out.png> [--scale s] [--boxes] [--hash] [--json]\n' +
-    '       ave frame <project.json> --sheet <N|auto> | --every <sec> | --at <t,t,…>  -o <sheet.png>\n' +
-    '                 [--from t] [--to t] [--cols c] [--width px] [--boxes] [--waveform] [--json]\n' +
+    'ave frame <project.json | media> --time <t> [--time <t> ...] -o <out.png> [--scale s] [--boxes] [--hash] [--json]\n' +
+    '       ave frame <project.json | media> --sheet <N|auto> | --every <sec> | --at <t,t,…>  -o <sheet.png>\n' +
+    '                 [--from t] [--to t] [--cols c] [--width px (of each thumbnail)] [--boxes] [--waveform] [--json]\n' +
+    '   media = a video, a song or a rendered mp4, shown as it is (no project needed)\n' +
     '   time formats: 2.5 | 2.5s | 75f | 0:02.5',
   layout: 'ave layout <project.json> --time <t> [--time <t> ...] [--all] [--json]',
-  audio: 'ave audio <project.json> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]',
+  audio: 'ave audio <project.json | media> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]',
   render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json]',
   preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',
   list: 'ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|templates] [--project p.json] [--json]',
@@ -38,7 +39,7 @@ const USAGE = {
   cache: 'ave cache [status | clear [vframes|vindex|probe|audio|bundle|tmp|all] | prune | limit [size]] [--json]',
   gpu: 'ave gpu [--json]',
   check: 'ave check <project.json> [--frames N] [--scale s] [--json]',
-  scope: 'ave scope <project.json> --time <t> [-o scopes.png] [--kind waveform,parade,vector,histogram] [--region x,y,w,h | --clip id] [--grade off] [--json]',
+  scope: 'ave scope <project.json | media> --time <t> [-o scopes.png] [--kind waveform,parade,vector,histogram] [--region x,y,w,h | --clip id] [--grade off] [--json]',
   color: 'ave color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--json]',
   guide: 'ave guide [<topic> [<section>]] [--list] [--path] [--json]',
 };

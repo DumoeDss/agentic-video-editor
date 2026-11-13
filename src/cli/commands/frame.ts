@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadProject } from '../../server/project-loader.ts';
+import { projectOrMedia } from '../../server/media-project.ts';
 import { formatTime } from '../../core/time.ts';
 import { outputSizeFor } from '../../render/size.ts';
 import { autoPicks } from '../../core/sheet-picks.ts';
@@ -9,11 +10,13 @@ import { runJob } from '../frame-job.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseBoundary, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
 
 export const usage =
-  'ave frame <project.json> --time <t> [--time <t> ...] -o <out.png> [--suffix] [--scale s] [--boxes] [--hash] [--json]\n' +
+  'ave frame <project.json | media file> --time <t> [--time <t> ...] -o <out.png> [--suffix] [--scale s] [--boxes] [--hash] [--json]\n' +
+  '       a media file (footage, a rendered mp4, a song) is shown as it is: its size, fps and length\n' +
   '       file names: one frame -> exactly <out.png>; several -> <out>_f00030.png; --suffix: always _fNNNNN;\n' +
   '       or put {frame} / {time} in -o (out/m_{frame}.png); --grade off|split: without color grades / original | graded\n' +
   '       ave frame <project.json> --sheet <N|auto> | --every <sec> | --at <t,t,…>  -o <sheet.png>\n' +
   '                 [--from t] [--to t] [--cols c] [--width px] [--boxes] [--waveform] [--json]\n' +
+  '       --width: the width of EACH thumbnail (default 400; 320 with 5 columns); a sheet stays under 8000 px wide and 40 megapixels\n' +
   '   time formats: 2.5 | 2.5s | 75f | 0:02.5';
 
 /**
@@ -58,7 +61,7 @@ export async function frameCmd(argv: string[]): Promise<number> {
     usage,
   );
   if (values.suffix && (values.sheet !== undefined || values.every !== undefined || values.at?.length)) throw new UsageError('--suffix names the separate images of --time; a contact sheet is one file');
-  if (positionals.length !== 1) throw new UsageError(`expected one project file\nusage: ${usage}`);
+  if (positionals.length !== 1) throw new UsageError(`expected one project file (or a media file)\nusage: ${usage}`);
   if (!values.out) throw new UsageError(`missing -o <output.png>\nusage: ${usage}`);
   const sheetModes = [values.sheet !== undefined, values.every !== undefined, !!values.at?.length].filter(Boolean).length;
   const sheetMode = sheetModes > 0;
@@ -67,7 +70,8 @@ export async function frameCmd(argv: string[]): Promise<number> {
   if (sheetMode && values.time?.length) throw new UsageError('use either --time (separate images) or a sheet option (--sheet/--every/--at), not both');
   if (!sheetMode && values.waveform) throw new UsageError('--waveform adds an audio strip to a contact sheet; use it with --sheet/--every/--at (or see `ave audio --waveform`)');
   const t0 = Date.now();
-  const load = await loadProject(positionals[0]);
+  const src = await projectOrMedia(positionals[0]);
+  const load = await loadProject(src.file);
   if (!load.ok || !load.project) {
     if (values.json) printJson({ ok: false, file: load.file, ...splitIssues(load.issues) });
     else {
@@ -99,6 +103,11 @@ export async function frameCmd(argv: string[]): Promise<number> {
       frames = [];
       for (let t = from / p.fps; Math.round(t * p.fps) < to; t += step) frames.push(Math.round(t * p.fps));
       how = ` every ${values.every}s`;
+    } else if (values.sheet === 'auto' && src.media) {
+      // a media file has one clip: "auto" = 12 frames over its length
+      const last = to - 1;
+      frames = Array.from({ length: 12 }, (_, i) => Math.round(from + ((last - from) * i) / 11));
+      how = ' (12 over the media)';
     } else if (values.sheet === 'auto') {
       const picks = autoPicks(p, from, to);
       if (!picks.length) throw new UsageError('no clip starts or transitions in the selected range');
@@ -120,8 +129,21 @@ export async function frameCmd(argv: string[]): Promise<number> {
   let job: FrameJob;
   if (sheetMode) {
     const cols = values.cols ? parseInt(values.cols, 10) : Math.min(labels ? 5 : 4, frames.length);
-    const thumbWidth = values.width ? parseInt(values.width, 10) : cols >= 5 ? 320 : 400;
-    const title = `${path.basename(p.file)}  ${p.width}x${p.height} ${p.fps}fps  ${formatTime(p.duration)}  — ${frames.length} frames${how}`;
+    let thumbWidth = values.width ? parseInt(values.width, 10) : cols >= 5 ? 320 : 400;
+    // a sheet stays a picture you can open: at most 8000 px wide and 40 megapixels (thumbnails shrink)
+    {
+      const c = Math.max(1, Math.min(cols, frames.length));
+      const rows = Math.ceil(frames.length / c);
+      const size = (w: number) => ({ w: c * (w + 10) + 10, h: rows * (Math.round((w * p.height) / p.width) + 46) + 40 });
+      const want = size(thumbWidth);
+      let w = thumbWidth;
+      while (w > 40 && (size(w).w > 8000 || size(w).w * size(w).h > 40e6)) w = Math.floor(w * 0.9);
+      if (w < thumbWidth) {
+        err(`note: the sheet would be ${want.w}×${want.h} px; thumbnails made ${w} px wide (${size(w).w}×${size(w).h} px) — --width is the width of one thumbnail`);
+        thumbWidth = w;
+      }
+    }
+    const title = `${path.basename(src.media ? positionals[0] : p.file)}  ${p.width}x${p.height} ${p.fps}fps  ${formatTime(p.duration)}  — ${frames.length} frames${how}`;
     job = { mode: 'sheet', frames, scale: 1, format: 'png', hash: false, boxes: !!values.boxes, sheet: { file: outFile, thumbWidth, cols, title, labels } };
     if (values.waveform) {
       // the strip spans the sheet width under the grid
