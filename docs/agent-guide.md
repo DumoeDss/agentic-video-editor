@@ -41,9 +41,10 @@ ave frame out/film.mp4 --every 1 --width 240 -o out/check.png   # 11 check the f
 ```
 
 Repeat 3–7 after every edit. Fix every `error`; read every `warning` (they are about real problems:
-a quiet mix, media too short for its clip or its transition, missing fonts, unused styles; `layout`
-adds overlaps, text off the canvas and text hard to read on the picture behind it). Look at the pictures you render — a valid file can still be an ugly or unreadable
-film. Details per step: `ave guide loop`.
+a quiet mix, media too short for its clip or its transition, missing fonts, unused styles; a `note`
+names fonts only this machine has — `ave fonts`; `layout` adds overlaps, text off the canvas and text
+hard to read on the picture behind it). Look at the pictures you render — a valid file can still be an
+ugly or unreadable film. Details per step: `ave guide loop`.
 
 ## A project in one screen
 

@@ -1,6 +1,7 @@
 // Font families installed on this machine, read from the font files' "name" tables (TrueType / OpenType /
-// collections), so `ave validate` can say which fonts a lyric motion clip will really get without starting
-// a browser. Cached in <cache>/system-fonts.json, keyed by the font folders' file lists.
+// collections), so `ave validate` can say which fonts a text or lyric motion clip will really get without
+// starting a browser, and `ave fonts` can list them with their files. Cached in <cache>/system-fonts.json,
+// keyed by the font folders' file lists.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -102,10 +103,22 @@ export function familiesOf(file: string): string[] {
 }
 
 let memo: Set<string> | null = null;
+let memoIndex: Map<string, InstalledFont> | null = null;
+
+export interface InstalledFont {
+  /** the family name as the font file spells it */
+  name: string;
+  files: string[];
+}
 
 /** Lower-cased family names of the installed fonts. */
 export function installedFamilies(): Set<string> {
-  if (memo) return memo;
+  return (memo ??= new Set(installedFonts().keys()));
+}
+
+/** The installed families (key: lower-cased name) with their name as spelled and their files. */
+export function installedFonts(): Map<string, InstalledFont> {
+  if (memoIndex) return memoIndex;
   const files: string[] = [];
   for (const d of fontDirs()) listFonts(d, files);
   const stats = files.map((f) => {
@@ -120,17 +133,24 @@ export function installedFamilies(): Set<string> {
   const cacheFile = path.join(CACHE_DIR, 'system-fonts.json');
   try {
     const c = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
-    if (c.key === key && Array.isArray(c.families)) return (memo = new Set(c.families));
+    if (c.key === key && Array.isArray(c.fonts)) return (memoIndex = new Map(c.fonts.map((f: InstalledFont) => [f.name.toLowerCase(), f])));
   } catch {
-    /* no cache yet */
+    /* no cache yet (or one without the files) */
   }
-  const fams = new Set<string>();
-  for (const f of files) for (const n of familiesOf(f)) fams.add(n.toLowerCase());
+  const index = new Map<string, InstalledFont>();
+  for (const f of files)
+    for (const n of familiesOf(f)) {
+      const k = n.toLowerCase();
+      const e = index.get(k);
+      if (!e) index.set(k, { name: n, files: [f] });
+      else if (!e.files.includes(f)) e.files.push(f);
+    }
   try {
     fs.mkdirSync(CACHE_DIR, { recursive: true });
-    fs.writeFileSync(cacheFile, JSON.stringify({ key, families: [...fams].sort() }));
+    const fonts = [...index.values()].sort((a, b) => a.name.localeCompare(b.name));
+    fs.writeFileSync(cacheFile, JSON.stringify({ key, families: [...index.keys()].sort(), fonts }));
   } catch {
     /* cache is optional */
   }
-  return (memo = fams);
+  return (memoIndex = index);
 }

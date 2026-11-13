@@ -44,7 +44,13 @@ error: styles.heading.fontSize: must be > 0, got -5 (used at tracks[0].clips[0].
 warning: audio: the mix is quiet: -24.8 LUFS integrated, true peak -9.2 dBTP (online video plays at about -14 LUFS); add "audio": {"loudness": -14} to normalize it
 ok: E:\…\demo.json — 1920x1080 @ 30 fps, 15.000s (450 frames), 7 tracks, 20 clips
 ```
-`--json`: `{ ok, file, errors: Issue[], warnings: Issue[], summary, audio }` with
+Fonts of text clips: a family that is neither installed here nor in the project's `"fonts"` is a warning
+(the text is drawn with a fallback font and its width changes). A family that is installed here but not in
+the project is a **note** (stderr, after the `ok` line; `notes` in `--json`): `note: text uses fonts installed
+on this machine but not in the project: "Microsoft YaHei" (cap1, cap2 +3) …` — another machine may not
+have it. `ave fonts --project` shows where every font comes from.
+
+`--json`: `{ ok, file, errors: Issue[], warnings: Issue[], summary, audio, notes: string[] }` with
 `Issue = { severity, path, message, context }` — `path` is the JSON path in the project file (for a
 value that came from a style or constant: where it is written there). `audio` =
 `{ integratedLufs, truePeakDbtp, loudnessRange, limiterMaxReductionDb, loudnessTarget }`.
@@ -531,6 +537,23 @@ graphics, effects original vs. effect on dark / graphic / bright pictures, a loo
 `looks-check.txt`), `node scripts/bench-gpu.ts` measures the GPU path at 1080p, and
 `node scripts/bench-film.ts <project>` renders a project with and without its GPU effects at 1/2/4
 workers.
+
+## fonts — the fonts of this machine and of a project
+
+```
+node ave.mjs fonts [<text>] [--json]                 # installed families (names containing <text>) with their files
+node ave.mjs fonts --project <project.json> [--json] # the fonts of its text clips and where each comes from
+```
+The installed families are read from the system font folders (Windows: `%WINDIR%\Fonts` and the user's
+fonts; macOS: `/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`; Linux: `/usr/share/fonts`,
+`~/.fonts` …), every name a file carries (`Microsoft YaHei` and `微软雅黑`); cached in `<cache>/system-fonts.json`.
+These are exactly the names a `fontFamily` can use here.
+
+`--project`: every font stack of the text clips (clip `fontFamily` and runs) with what it really gets —
+`in the project ("fonts" / "fontMap")`, `installed on this machine only`, `generic family` or `MISSING` — the
+files and the clips; text clips without a `fontFamily` get the system's UI font (Segoe UI / Microsoft YaHei on
+Windows, PingFang SC on macOS, Noto Sans on Linux). For a project that renders the same on every machine,
+list a font file in `"fonts"` — one whose license allows that (open fonts do; most system fonts do not).
 
 ## check — determinism self-check
 

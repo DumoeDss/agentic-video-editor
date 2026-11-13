@@ -1,6 +1,27 @@
 import { loadProject } from '../../server/project-loader.ts';
 import type { Issue } from '../../core/errors.ts';
 import { EXIT, UsageError, err, out, parse, printIssues, printJson, splitIssues, summary } from '../util.ts';
+import { installedFamilies } from '../../server/system-fonts.ts';
+import { idList, stackSource, textFontStacks } from '../../core/font-usage.ts';
+import type { RProject } from '../../core/types.ts';
+
+/** Not problems here, but on another machine: text fonts that only this machine provides. */
+export function portabilityNotes(p: RProject): string[] {
+  const own = new Set(p.fonts.map((f) => f.family.toLowerCase()));
+  const installed = installedFamilies();
+  const local = textFontStacks(p)
+    .map((u) => ({ u, s: stackSource(u.stack, own, (f) => installed.has(f.toLowerCase())) }))
+    .filter((x) => x.s.source === 'installed');
+  if (!local.length) return [];
+  const byFamily = new Map<string, string[]>();
+  for (const { u, s } of local) byFamily.set(s.family, [...(byFamily.get(s.family) ?? []), ...u.clips]);
+  return [
+    `text uses fonts installed on this machine but not in the project: ${[...byFamily].map(([f, ids]) => `"${f}" (${idList(ids)})`).join(', ')}. ` +
+      'Another machine may not have them (macOS and Linux lack most Windows fonts, and the reverse): the text falls back to another font and gets wider or narrower. ' +
+      'To render the same everywhere, put a font file next to the project and list it in "fonts" — one whose license allows that (open fonts such as Noto Sans SC or Inter do; ' +
+      'system fonts such as Microsoft YaHei or Segoe UI usually do not). ave fonts --project lists where each font comes from.',
+  ];
+}
 
 export const usage = 'ave validate <project.json> [--no-audio-check] [--json]';
 
@@ -44,6 +65,7 @@ export async function validateCmd(argv: string[]): Promise<number> {
       warnings,
       summary: load.project ? { width: load.project.width, height: load.project.height, fps: load.project.fps, duration: load.project.duration, frames: load.project.frameCount } : null,
       audio,
+      notes: load.project ? portabilityNotes(load.project) : [],
     });
     return load.ok ? EXIT.OK : EXIT.INVALID;
   }
@@ -53,5 +75,6 @@ export async function validateCmd(argv: string[]): Promise<number> {
     return EXIT.INVALID;
   }
   out(`ok: ${load.file} — ${summary(load.project!)}${warnings.length ? `, ${warnings.length} warning(s)` : ''}`);
+  for (const n of portabilityNotes(load.project!)) err(`note: ${n}`);
   return EXIT.OK;
 }

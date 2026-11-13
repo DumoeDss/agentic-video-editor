@@ -29,7 +29,7 @@ const USAGE = {
   audio: 'ave audio <project.json | media> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]',
   render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json]',
   preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',
-  list: 'ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|templates] [--project p.json] [--json]',
+  list: 'ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|templates] [<name> …] [--names] [--project p.json] [--json]',
   import:
     'ave import hyperframes <name | file.html | folder> [--from <folder>] [--project <project.json> | --library] [--id <id>]\n' +
     '                         [--font "Family=file.ttf"]... [--allow-asset-hosts] [--force] [--no-verify] [--json]\n' +
@@ -42,7 +42,8 @@ const USAGE = {
   scope: 'ave scope <project.json | media> --time <t> [-o scopes.png] [--kind waveform,parade,vector,histogram] [--region x,y,w,h | --clip id] [--grade off] [--json]',
   color: 'ave color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--json]',
   guide: 'ave guide [<topic> [<section>]] [--list] [--path] [--json]',
-  beats: 'ave beats <audio or video file> [--json]',
+  beats: 'ave beats <audio or video file> [--accents <n>] [--json]',
+  fonts: 'ave fonts [<text>] [--json] | ave fonts --project <project.json> [--json]',
   lut:
     'ave lut info <file.cube> [--json]\n' +
     '       ave lut export <project.json> --clip <id> -o <out.cube> [--layers a-b] [--time t] [--size 33] [--input <space>] [--skip-spatial] [--json]',
@@ -65,7 +66,8 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   cache: { run: lazy('cache', 'cacheCmd'), usage: USAGE.cache, about: 'cache size per kind, clear it, or set the size limit of extracted video frames (LRU eviction)' },
   check: { run: lazy('check', 'checkCmd'), usage: USAGE.check, about: 'determinism self-check: sample frames in two separate browsers (in order / shuffled); names the module/HTML clip that differs' },
   gpu: { run: lazy('gpu', 'gpuCmd'), usage: USAGE.gpu, about: 'which WebGL implementation (GPU or software) headless Chrome uses for module clips; AVE_GPU switches it' },
-  beats: { run: lazy('beats', 'beatsCmd'), usage: USAGE.beats, about: 'tempo, first downbeat, bars, sections and hits of a piece of music, with the bpm / beatOffset / markers for a project' },
+  beats: { run: lazy('beats', 'beatsCmd'), usage: USAGE.beats, about: 'tempo, first downbeat, bars, sections, hits and the ending (last hit, tail) of a piece of music, with the bpm / beatOffset / markers for a project' },
+  fonts: { run: lazy('fonts', 'fontsCmd'), usage: USAGE.fonts, about: 'font families installed on this machine with their files; the fonts of a project and where each comes from' },
   scope: { run: lazy('scope', 'scopeCmd'), usage: USAGE.scope, about: 'video scopes of frames (waveform, RGB parade, vectorscope, histogram) as an image and as numbers (levels, clipping, casts, skin tones)' },
   color: { run: lazy('color', 'colorCmd'), usage: USAGE.color, about: 'color grading helpers: trace the color at a point through a clip\'s grade, layer by layer' },
   lut: { run: lazy('lut', 'lutCmd'), usage: USAGE.lut, about: '.cube LUTs: what a file holds; bake a clip\'s grade into a .cube' },

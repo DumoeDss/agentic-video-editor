@@ -4,7 +4,7 @@ import path from 'node:path';
 import '../core/registries.ts';
 import { parseJsonc, JsonParseError } from '../core/jsonc.ts';
 import { validateProject } from '../core/validate.ts';
-import type { Issue } from '../core/errors.ts';
+import type { Issue, JsonPath } from '../core/errors.ts';
 import { allClips, collectMediaRefs, resolveProject, type MediaLookup } from '../core/resolve.ts';
 import { suggest } from '../core/strings.ts';
 import { assetFromProbe, probe, sha1 } from './probe.ts';
@@ -15,6 +15,7 @@ import { loadHtmlAsset } from './html-assets.ts';
 import { vendorStatus, vendorVersion } from './vendor.ts';
 import { prepareLyricClips } from './lyric-clips.ts';
 import { installedFamilies } from './system-fonts.ts';
+import { stackSource, textFontStacks, idList } from '../core/font-usage.ts';
 
 /** HTML clips' font stacks are checked against the fonts installed here (read once, cached on disk). */
 const fontInstalled = (family: string) => installedFamilies().has(family.toLowerCase());
@@ -174,9 +175,25 @@ export async function loadProject(file: string, stack: string[] = [], text?: str
           v.rep.warn([...c.jsonPath, 'speed'], `the audio of a nested composition is only mixed at speed 1; at speed ${c.props.speed} it is left out`);
   }
   if (res.project) markCpuModules(res.project);
+  if (res.project) textFontWarnings(res.project, (path, msg) => v.rep.warn(path, msg));
   await prepareLyricClips(input, res.project, v.rep, abs);
   const issues = v.rep.issues;
   return { ok: !!res.project && !issues.some((i) => i.severity === 'error'), file: abs, project: res.project, issues };
+}
+
+/** Text clips whose font stack nothing provides here (not in the project's fonts, not installed). */
+function textFontWarnings(p: RProject, warn: (path: JsonPath, msg: string) => void): void {
+  const own = new Set(p.fonts.map((f) => f.family.toLowerCase()));
+  for (const u of textFontStacks(p)) {
+    if (stackSource(u.stack, own, fontInstalled).source !== 'missing') continue;
+    const names = u.stack.map((f) => `"${f}"`).join(', ');
+    warn(
+      u.path,
+      `font ${names} (text ${idList(u.clips)}) is not installed on this machine and not in the project's "fonts": the text is drawn with a fallback font ` +
+        `(Segoe UI / Microsoft YaHei / PingFang SC / Noto Sans …) and its width changes; add the font file to "fonts" ({ "family": ${JSON.stringify(u.stack[0])}, "src": "fonts/….ttf" }) ` +
+        `or pick an installed font (ave fonts lists them)`,
+    );
+  }
 }
 
 /** Module files whose every clip says "gpu": false draw only on CPU 2D canvases: AssetInfo.cpu. */
