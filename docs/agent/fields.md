@@ -38,6 +38,10 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
 | `audio` | `src` `in` `speed` `volume` `pan` `eq` `crossfade` |
 
 (`text` has no `size`: its box is measured. `audio` clips go on audio tracks or inside groups.)
+`crop` (video, image, comp), one of: `{ "left", "top", "right", "bottom" }` fractions cut away ·
+`{ "rect": [x, y, w, h] }` source pixels (`ave frame <media> --time t --grid` shows them) ·
+`{ "aspect": "box" | "9:16", "center": [x, y], "zoom": 1 }` the largest window of that aspect at that center
+(fractions of the source; keyframe `center` for a pan). Full reference: `ave guide ref schema "media fit and crop"`.
 
 ## Values
 

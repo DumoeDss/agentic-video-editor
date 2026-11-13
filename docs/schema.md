@@ -267,7 +267,19 @@ a group's own length); a clip may still set an explicit `start` to pin itself.
 
 ### media fit and crop (video, image)
 - `fit`: `cover` (default: fill the box, crop overflow), `contain` (letterbox, transparent bars), `fill` (stretch), `none` (natural pixel size, centered).
-- `crop`: `{ "left": 0.1, "right": 0.1, "top": 0, "bottom": 0 }` — fractions of the source cut away **before** fitting. Each is animatable.
+- `crop`: the window of the source, cut **before** fitting; three ways to write it (one at a time), every part animatable:
+  - `{ "left": 0.1, "right": 0.1, "top": 0, "bottom": 0 }` — fractions of the source cut away;
+  - `{ "rect": [x, y, width, height] }` — a rectangle in **source pixels** (read them off `ave frame <media> --time t --grid`);
+  - `{ "aspect": "box", "center": [0.3, 0.5], "zoom": 1 }` — the largest window of that aspect inside the source
+    (`"box"` = the clip box's, the default; `"9:16"` or a number), its center as fractions of the source (kept
+    inside; keyframe it for a pan), `zoom` ≥ 1 makes it smaller. A landscape shot full-frame in a 1080×1920
+    canvas: `"crop": { "center": [{ "t": 0, "v": [0.35, 0.5] }, { "t": "end", "v": [0.6, 0.5] }] }` — no fractions
+    to compute.
+
+  `validate` warns when the window's aspect differs from the box so that `fit` changes it again —
+  `cover` cutting more than 10 % of it a second time, or `fill` stretching it — naming both sizes; a
+  `rect` past the source and a crop that leaves nothing are warnings, two ways mixed an error. A crop
+  pan or zoom counts as movement for [motion blur](#motion-blur).
 - `colorSpace` (video, image, comp): the input color space, e.g. `"slog3-sgamut3cine"`; default `"rec709"` (as it is). See [color.md](color.md#color-spaces-and-the-working-space).
 
 ### color
@@ -515,6 +527,10 @@ Common: `invert: true` (show outside), `feather` px (animatable soft edge).
 clip is drawn at `samples` instants spread over `shutter` × one frame (0.5 = 180° shutter) and averaged.
 Clips that do not move during the frame are drawn once, so the cost is only paid while something moves
 (roughly `samples` × the clip's draw cost). `"motionBlur": false` on a clip turns it off there.
+Moving = its position, scale, rotation, 3D tilt or opacity changes, a text animation runs, or the `crop`
+window of a video/image pans or zooms (the picture slides inside a still box). The setting of a
+group applies to the group's own movement; a clip inside that moves (or pans its crop) needs its own
+`"motionBlur"` or the project's.
 
 ## 3D tilt
 

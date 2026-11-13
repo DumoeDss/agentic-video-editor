@@ -15,7 +15,7 @@ import type { V3 } from '../../core/grade/matrix.ts';
 import type { EffectRun, GpuHost, GpuTex } from '../gpu/host.ts';
 import { fxSeed, withGpu } from '../gpu/runs.ts';
 import { fitRect } from '../draw-utils.ts';
-import { evalAnim } from '../../core/anim.ts';
+import { cropAt } from '../../core/crop.ts';
 import { runGrade, type ActiveLayer, type GradeJob } from './engine.ts';
 
 type Mat = [number, number, number, number, number, number];
@@ -238,12 +238,11 @@ function sourcePoint(clip: RClip, local: number, env: DrawEnv, scale: number, m:
   const dims = clip.type === 'comp' ? env.project.comps?.[clip.asset!] : env.project.assets[clip.asset!];
   const srcW = dims?.width ?? nw;
   const srcH = dims?.height ?? nh;
-  const crop = p.crop ?? {};
-  const cv = (v: any) => (v === undefined ? 0 : (evalAnim(v, local) as number));
-  const l = cv(crop.left);
-  const t = cv(crop.top);
-  const sw = srcW * (1 - l - cv(crop.right));
-  const sh = srcH * (1 - t - cv(crop.bottom));
+  const c = cropAt(p.crop, local, srcW, srcH, box.w, box.h);
+  const l = c.l;
+  const t = c.t;
+  const sw = srcW * (1 - l - c.r);
+  const sh = srcH * (1 - t - c.b);
   const dest = fitRect(p.fit ?? 'cover', box, sw, sh);
   const sx = l * srcW + ((bx - dest.x) / dest.w) * sw;
   const sy = t * srcH + ((by - dest.y) / dest.h) * sh;

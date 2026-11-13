@@ -8,6 +8,7 @@ import { groupContentFrame, itemsAt, trackItemsAt, type DrawItem } from '../core
 import type { Ctx2D, DrawEnv, EffectDef, EffectEnv, LayerEnv, MediaAccess, UnitStyle } from '../core/plugin-types.ts';
 import type { Box, RClip, RProject } from '../core/types.ts';
 import { roundRectPath } from './draw-utils.ts';
+import { cropMoves } from '../core/crop.ts';
 import { outputSizeFor } from './size.ts';
 import { path2D, pathData } from './path-geom.ts';
 import { tiltLayer, type Tilt } from './warp3d.ts';
@@ -527,6 +528,11 @@ function moving(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv, pare
   const b = clipGeometry(r, clip, local + dt, env, parent);
   if (!a || !b) return !!a !== !!b;
   for (let i = 0; i < 6; i++) if (Math.abs(a.matrix[i] - b.matrix[i]) > 1e-4) return true;
+  // a crop pan or zoom moves the picture inside a still box
+  if (p.crop && clip.asset) {
+    const src = r.project.assets[clip.asset];
+    if (src?.width && src.height && cropMoves(p.crop, local - dt, local + dt, src.width, src.height, a.box.w, a.box.h)) return true;
+  }
   return Math.abs(a.opacity - b.opacity) > 1e-4;
 }
 

@@ -465,11 +465,25 @@ export function mediaFields() {
   return {
     src: z.string().min(1),
     fit: z.enum(['cover', 'contain', 'fill', 'none']).optional(),
+    /** the window of the source: fractions cut away, a source rectangle, or an aspect + center (src/core/crop.ts) */
     crop: obj({
       left: animNum('a fraction 0..1', 0, 1).optional(),
       top: animNum('a fraction 0..1', 0, 1).optional(),
       right: animNum('a fraction 0..1', 0, 1).optional(),
       bottom: animNum('a fraction 0..1', 0, 1).optional(),
+      /** [x, y, width, height] in source pixels (instead of left/top/right/bottom) */
+      rect: anim(
+        z.tuple([z.number(), z.number(), z.number().positive(), z.number().positive()], { error: (iss: any) => `expected [x, y, width, height] in source pixels, got ${describeGot(iss.input)}` }),
+        '[x, y, width, height] in source pixels',
+      ).optional(),
+      /** the largest window of this aspect inside the source: "box" (the clip box's, default), "9:16" or a number */
+      aspect: z
+        .union([z.number().positive(), z.string().regex(/^(box|\d*\.?\d+:\d*\.?\d+)$/, { error: (iss: any) => `expected "box", "w:h" (e.g. "9:16") or a number, got ${describeGot(iss.input)}` })], { error: (iss: any) => `expected "box", "w:h" (e.g. "9:16") or a number, got ${describeGot(iss.input)}` })
+        .optional(),
+      /** where that window sits: its center as fractions of the source (default [0.5, 0.5]) */
+      center: anim(vec2, '[x, y] as fractions of the source').optional(),
+      /** 1 = the largest window of the aspect, 2 = half as wide and high */
+      zoom: animNum('a zoom ≥ 1', 1).optional(),
     }).optional(),
     colorSpace: colorSpaceSchema.optional(),
   };

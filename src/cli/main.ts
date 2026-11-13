@@ -20,7 +20,7 @@ const USAGE = {
   info: 'ave info <project.json> [--json]',
   probe: 'ave probe <media...> [--json]',
   frame:
-    'ave frame <project.json | media> --time <t> [--time <t> ...] -o <out.png> [--scale s] [--boxes] [--hash] [--json]\n' +
+    'ave frame <project.json | media> --time <t> [--time <t> ...] -o <out.png> [--scale s] [--boxes] [--grid [--grid-step px]] [--hash] [--json]\n' +
     '       ave frame <project.json | media> --sheet <N|auto> | --every <sec> | --at <t,t,…>  -o <sheet.png>\n' +
     '                 [--from t] [--to t] [--cols c] [--width px (of each thumbnail)] [--boxes] [--waveform] [--json]\n' +
     '   media = a video, a song or a rendered mp4, shown as it is (no project needed)\n' +

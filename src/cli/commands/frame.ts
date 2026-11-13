@@ -5,13 +5,15 @@ import { projectOrMedia } from '../../server/media-project.ts';
 import { formatTime } from '../../core/time.ts';
 import { outputSizeFor } from '../../render/size.ts';
 import { autoPicks } from '../../core/sheet-picks.ts';
+import { gridStep } from '../../render/grid-overlay.ts';
 import type { FrameJob, Written } from '../frame-job.ts';
 import { runJob } from '../frame-job.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseBoundary, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
 
 export const usage =
-  'ave frame <project.json | media file> --time <t> [--time <t> ...] -o <out.png> [--suffix] [--scale s] [--boxes] [--hash] [--json]\n' +
+  'ave frame <project.json | media file> --time <t> [--time <t> ...] -o <out.png> [--suffix] [--scale s] [--boxes] [--grid [--grid-step px]] [--hash] [--json]\n' +
   '       a media file (footage, a rendered mp4, a song) is shown as it is: its size, fps and length\n' +
+  '       --grid: a pixel grid with coordinates (on a media file: source pixels, what "crop": {"rect": [x, y, w, h]} takes)\n' +
   '       file names: one frame -> exactly <out.png>; several -> <out>_f00030.png; --suffix: always _fNNNNN;\n' +
   '       or put {frame} / {time} in -o (out/m_{frame}.png); --grade off|split: without color grades / original | graded\n' +
   '       ave frame <project.json> --sheet <N|auto> | --every <sec> | --at <t,t,…>  -o <sheet.png>\n' +
@@ -51,6 +53,8 @@ export async function frameCmd(argv: string[]): Promise<number> {
       cols: { type: 'string' },
       width: { type: 'string' },
       boxes: { type: 'boolean' },
+      grid: { type: 'boolean' },
+      'grid-step': { type: 'string' },
       waveform: { type: 'boolean' },
       hash: { type: 'boolean' },
       suffix: { type: 'boolean' },
@@ -69,6 +73,7 @@ export async function frameCmd(argv: string[]): Promise<number> {
   if (!sheetMode && !values.time?.length) throw new UsageError(`give --time <t> (repeatable) or --sheet <N|auto> / --every <sec> / --at <t,t,…>\nusage: ${usage}`);
   if (sheetMode && values.time?.length) throw new UsageError('use either --time (separate images) or a sheet option (--sheet/--every/--at), not both');
   if (!sheetMode && values.waveform) throw new UsageError('--waveform adds an audio strip to a contact sheet; use it with --sheet/--every/--at (or see `ave audio --waveform`)');
+  if (sheetMode && (values.grid || values['grid-step'] !== undefined)) throw new UsageError('--grid draws on full frames: use it with --time');
   const t0 = Date.now();
   const src = await projectOrMedia(positionals[0]);
   const load = await loadProject(src.file);
@@ -171,7 +176,12 @@ export async function frameCmd(argv: string[]): Promise<number> {
       call: { fn: 'compareFrames', arg: { frames, names, scale, format, mode: values.grade }, files: Object.fromEntries(names.map((n, i) => [n, files[i]])) },
     };
   } else {
-    job = { mode: 'frames', frames, files: outputNames(outFile, frames, p.fps, !!values.suffix), scale, format, hash: !!values.hash, boxes: !!values.boxes };
+    let grid: number | undefined;
+    if (values.grid || values['grid-step'] !== undefined) {
+      grid = values['grid-step'] !== undefined ? Number(values['grid-step']) : gridStep(p.width);
+      if (!(Number.isFinite(grid) && grid >= 2)) throw new UsageError('--grid-step expects a step in canvas pixels (≥ 2)');
+    }
+    job = { mode: 'frames', frames, files: outputNames(outFile, frames, p.fps, !!values.suffix), scale, format, hash: !!values.hash, boxes: !!values.boxes, grid };
   }
 
   const r = await runJob(load, job, { noDaemon: values['no-daemon'] });

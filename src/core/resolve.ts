@@ -16,6 +16,7 @@ import { checkHtmlClip } from './html-check.ts';
 import { hash32 } from './random.ts';
 import { colorSchema } from './schema-parts.ts';
 import { gradeAssets, gradeFileRefs } from './grade/refs.ts';
+import { checkCrop } from './crop.ts';
 
 export interface MediaRef {
   /** the src string as written in the project */
@@ -137,6 +138,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
   const meta = opts.clipMeta ?? new Map<string, ClipMeta>();
   const err = (path: JsonPath, msg: string) => rep.error(path, msg);
   const warn = (path: JsonPath, msg: string) => rep.warn(path, msg);
+  const cropChecked = new Set<string>();
   const fps: number = input.canvas.fps;
   const W: number = input.canvas.width;
   const H: number = input.canvas.height;
@@ -575,6 +577,19 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
         else if (def.defaultSize === 'required') {
           err([...path, 'size'], `"size": [width, height] is required for ${c.type} clips`);
           size = [100, 100];
+        }
+      }
+
+      // ---- crop: one form at a time; a window "fit" changes again (src/core/crop.ts)
+      if (props.crop && size && asset?.width && asset.height) {
+        for (const ci of checkCrop(props.crop, durSnapped, asset.width, asset.height, size[0], size[1], props.fit)) {
+          const at = ci.field ? [...path, 'crop', ci.field] : [...path, 'crop'];
+          // repeat copies and styles map back to where the crop is written: the same finding once there
+          const key = `${pathToString(rep.prov ? rep.prov.resolve(at).path : at)}|${ci.message}`;
+          if (cropChecked.has(key)) continue;
+          cropChecked.add(key);
+          if (ci.severity === 'error') err(at, ci.message);
+          else warn(at, ci.message);
         }
       }
 

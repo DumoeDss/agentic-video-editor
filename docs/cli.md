@@ -96,7 +96,8 @@ every decoded frame by a bar code in the picture):
 ## frame — still frames and contact sheets
 
 ```
-node ave.mjs frame <project.json> --time <t> [--time <t> …] -o <out.png> [--suffix] [--scale s] [--boxes] [--hash] [--json] [--no-daemon]
+node ave.mjs frame <project.json> --time <t> [--time <t> …] -o <out.png> [--suffix] [--scale s] [--boxes] [--grid [--grid-step px]] [--hash] [--json] [--no-daemon]
+node ave.mjs frame media/a.mp4 --time 2 --grid -o out/a-grid.png               # source pixel coordinates, for crop.rect
 node ave.mjs frame <project.json> --sheet <N> -o <sheet.png> [--from t] [--to t] [--cols c] [--width px] [--waveform] [--boxes] [--json]
 node ave.mjs frame <project.json> --every <sec> -o <sheet.png> [--from t] [--to t] …
 node ave.mjs frame <project.json> --at 1,4.0,10.967 -o <sheet.png> …          # chosen times on one sheet
@@ -108,6 +109,9 @@ node ave.mjs frame media/a.mp4 --sheet auto -o a.png                          # 
   `--sheet auto` then takes 12 frames over it. The same works for `ave audio` and `ave scope`, so the finished
   film can be checked as a file: `ave frame out/film.mp4 --every 1 --width 240 -o out/check.png`,
   `ave audio out/film.mp4`.
+- `--grid` (with `--time`): a pixel grid with coordinates over the frame, lines every `--grid-step` canvas
+  pixels (default: about 12 across). On a media file the canvas is the media, so the labels are source
+  pixels — what `"crop": { "rect": [x, y, w, h] }` takes.
 - `--width` is the width of **each thumbnail** (default 400; 320 with 5 columns), not of the sheet. A sheet
   stays under 8000 px wide and 40 megapixels: larger requests get smaller thumbnails and a note.
 - `--sheet auto`: the first frame (`first frame (cover)` — what a player or a feed shows before

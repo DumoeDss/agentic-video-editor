@@ -417,6 +417,83 @@ await step('readability: ave layout flags a text that is hard to read on the pic
   return `on-sky: ${note.ratio}:1 (needs ${note.need}:1) — flagged; with a plate, with a shadow + stroke, on the dark part: readable\n--every 1: ${every.trim().split('\n').pop()}`;
 });
 
+await step('layout: scrims, pictures enlarged past both edges and "decorative": true clips are counted on one line, not listed; a real collision still is', () => {
+  const pf = path.join(outDir, 'layout-quiet.json');
+  const photo = path.resolve('examples/assets/photo-mandelbrot.jpg');
+  fs.writeFileSync(
+    pf,
+    JSON.stringify({
+      schemaVersion: 1,
+      canvas: { width: 1080, height: 1920, fps: 30 },
+      tracks: [
+        {
+          id: 'v',
+          type: 'visual',
+          clips: [
+            { id: 'logo', type: 'image', src: photo, start: 0, duration: 2, size: [1600, 'auto'], position: [540, 620] },
+            { id: 'tile', type: 'image', src: photo, start: 0, duration: 2, size: [1000, 620], position: [540, 1500] },
+            { id: 'band', type: 'gradient', start: 0, duration: 2, size: [1080, 1100], anchor: [0.5, 1], position: [540, 1920], gradient: { type: 'linear', angle: 180, stops: [{ offset: 0, color: '#00000000' }, { offset: 1, color: '#000000e0' }] } },
+            { id: 'ornament', type: 'shape', start: 0, duration: 2, size: [300, 300], position: [40, 1650], fill: '#f3c98b', decorative: true },
+            { id: 'cap', type: 'text', text: 'Caption', start: 0, duration: 2, fontSize: 90, color: '#ffffff', position: [540, 1190] },
+          ],
+        },
+      ],
+    }),
+  );
+  const j = json(ave('layout', pf, '--time', '1', '--json', '--no-contrast'));
+  const fr = j.frames[0];
+  const real = fr.warnings.map((w: any) => w.message);
+  assert(real.length === 1 && /"tile" and "cap" overlap/.test(real[0]), `problems: ${real.join(' | ')}`);
+  const kinds = [...new Set(fr.folded.map((w: any) => w.quiet))].sort().join();
+  assert(kinds === 'cover,decorative,scrim', `folded: ${JSON.stringify(fr.folded)}`);
+  const every = ave('layout', pf, '--every', '1', '--no-contrast').stdout;
+  assert(/more finding\(s\) folded, not problems: .*scrim.*enlarged past both edges.*decorative \(--all lists them\)/.test(every), every);
+  return `problem: ${real[0]}\nfolded: ${fr.folded.map((w: any) => `[${w.quiet}] ${w.kind} ${w.ids.join('/')}`).join('; ')}\n--every 1: ${every.trim().split('\n').slice(-2).join(' / ')}`;
+});
+
+await step('crop: a source rectangle renders the same as the fractions; aspect + center pans; a crop pan gets motion blur; aspect mismatch warns; --grid shows source pixels', () => {
+  const dir = path.join(outDir, 'crop');
+  fs.mkdirSync(dir, { recursive: true });
+  const photo = path.resolve('examples/assets/photo-mandelbrot.jpg'); // 1920×1280
+  const proj = (crop: object, extra: object = {}) => ({
+    schemaVersion: 1,
+    canvas: { width: 540, height: 960, fps: 30 },
+    ...extra,
+    tracks: [{ id: 'v', type: 'visual', clips: [{ id: 'p', type: 'image', src: photo, start: 0, duration: 1, crop }] }],
+  });
+  const hashOf = (name: string, p: object, t = '0.5') => {
+    const f = path.join(dir, `${name}.json`);
+    fs.writeFileSync(f, JSON.stringify(p));
+    return json(ave('frame', f, '--time', t, '--hash', '-o', path.join(dir, `${name}.png`), '--json')).files[0].hash as string;
+  };
+  // the same window, two ways: 540×960 = 9:16 of 1920×1280 → width 720, at x 480
+  const a = hashOf('fractions', proj({ left: 0.25, right: 0.375, top: 0, bottom: 0 }));
+  const b = hashOf('rect', proj({ rect: [480, 0, 720, 1280] }));
+  const c = hashOf('aspect', proj({ aspect: 'box', center: [0.4375, 0.5] }));
+  assert(a === b && b === c, `fractions ${a} / rect ${b} / aspect+center ${c}`);
+  // a pan of the center with motion blur: blurred while it moves, identical when it stands still
+  const pan = { aspect: 'box', center: [{ t: 0, v: [0.2, 0.5] }, { t: 1, v: [0.8, 0.5] }] };
+  const still = { aspect: 'box', center: [0.5, 0.5] };
+  const mb = { motionBlur: { samples: 8, shutter: 1 } };
+  const panBlur = hashOf('pan-mb', proj(pan, mb));
+  const panSharp = hashOf('pan', proj(pan));
+  const stillBlur = hashOf('still-mb', proj(still, mb));
+  const stillSharp = hashOf('still', proj(still));
+  assert(panBlur !== panSharp, 'a crop pan gets motion blur');
+  assert(stillBlur === stillSharp, 'a still crop is drawn once');
+  // a square window in a wide box: "cover" would cut it again
+  const wf = path.join(dir, 'mismatch.json');
+  fs.writeFileSync(wf, JSON.stringify({ ...proj({ rect: [0, 0, 1000, 1000] }), canvas: { width: 1000, height: 620, fps: 30 } }));
+  const v = aveMayFail('validate', wf, '--no-audio-check');
+  assert(v.code === 0 && /crop window is 1000×1000 source px \(1\.00:1\) but the box is 1000×620 \(1\.61:1\): "fit": "cover" crops it again and cuts 38% of its height/.test(v.stderr), v.stderr);
+  // the grid on a media file: its own pixels
+  const g = path.join(dir, 'grid.png');
+  ave('frame', 'examples/assets/clip-720p30.mp4', '--time', '1', '--grid', '-o', g);
+  const dims = sh('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', g]).stdout.trim();
+  assert(dims === '1280,720', dims);
+  return `fractions = rect = aspect+center: ${a.slice(0, 12)}…\ncrop pan: motion blur ${panBlur.slice(0, 12)}… vs sharp ${panSharp.slice(0, 12)}…; still crop: same hash with and without\nvalidate: ${v.stderr.trim().split('\n')[0].slice(0, 160)}…\n--grid: ${g} (${dims})`;
+});
+
 await step('audio: loudness/true peak match ffmpeg ebur128; wav + waveform export; quiet-mix warning', () => {
   // (the repository's demo: the same check on every checkout, with or without the untracked promo/)
   const src = demo;

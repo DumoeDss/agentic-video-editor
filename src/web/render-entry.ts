@@ -5,6 +5,7 @@ import { PageMedia } from './page-media.ts';
 import { formatTime } from '../core/time.ts';
 import { rgbaToI420 } from '../render/yuv.ts';
 import { collectLayout, drawLayoutOverlay } from '../render/layout.ts';
+import { drawPixelGrid } from '../render/grid-overlay.ts';
 import { checkLayout, problems, type LayoutItem } from '../core/layout-check.ts';
 import { drawSheetStrip, drawWaveImage, type WaveImageOpts, type WaveLane } from '../render/wave-draw.ts';
 import type { RProject } from '../core/types.ts';
@@ -145,6 +146,8 @@ const api = {
     hash?: boolean;
     /** draw every clip's box and id over the frame (debug) */
     boxes?: boolean;
+    /** a pixel grid with coordinates every `grid` canvas px */
+    grid?: number;
   }): Promise<Record<string, string>> {
     const r = rendererFor(opts.scale);
     const { width, height } = outputSize(project!, opts.scale);
@@ -173,9 +176,10 @@ const api = {
         prof.prepare += performance.now() - tp;
         tp = performance.now();
         // GPU projects exported as video: the frame may end on the GPU and is converted to YUV there
-        const gpuYuv = !!yuvBufs && !!project!.gpu && !opts.boxes && !opts.hash && width % 8 === 0 && height % 4 === 0;
+        const gpuYuv = !!yuvBufs && !!project!.gpu && !opts.boxes && !opts.grid && !opts.hash && width % 8 === 0 && height % 4 === 0;
         renderFrame(r, ctx, f, { keepGpu: gpuYuv });
         if (opts.boxes) overlayBoxes(ctx, f, opts.scale);
+        if (opts.grid) drawPixelGrid(ctx, opts.grid, opts.scale, project!.width, project!.height);
         prof.draw += performance.now() - tp;
         tp = performance.now();
         const name = opts.names?.[i] ?? String(f);

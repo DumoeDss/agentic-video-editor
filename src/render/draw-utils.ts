@@ -2,6 +2,7 @@
 import { evalAnim, isKeyframed } from '../core/anim.ts';
 import type { Box } from '../core/types.ts';
 import type { Ctx2D } from '../core/plugin-types.ts';
+import { cropAt } from '../core/crop.ts';
 
 export interface Rect {
   x: number;
@@ -90,11 +91,7 @@ export function drawMedia(
   local: number,
   box: Box,
 ): void {
-  const crop = props.crop ?? {};
-  const l = crop.left === undefined ? 0 : (evalAnim(crop.left, local) as number);
-  const t = crop.top === undefined ? 0 : (evalAnim(crop.top, local) as number);
-  const r = crop.right === undefined ? 0 : (evalAnim(crop.right, local) as number);
-  const b = crop.bottom === undefined ? 0 : (evalAnim(crop.bottom, local) as number);
+  const { l, t, r, b } = cropAt(props.crop, local, srcW, srcH, box.w, box.h);
   const sx = l * srcW;
   const sy = t * srcH;
   const sw = srcW * (1 - l - r);

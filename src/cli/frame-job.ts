@@ -18,6 +18,8 @@ export interface FrameJob {
   hash: boolean;
   /** draw clip boxes and ids over the frames (frames / sheet) */
   boxes?: boolean;
+  /** draw a pixel grid with coordinates every `grid` canvas px (frames) */
+  grid?: number;
   sheet?: {
     file: string;
     thumbWidth: number;
@@ -115,6 +117,7 @@ export async function runFrameJob(server: AveServer, page: Page, p: RProject, jo
       quality: 0.92,
       hash: job.hash,
       boxes: job.boxes,
+      grid: job.grid,
     });
     return { written: files.map((file, i) => ({ file, frame: job.frames[i], time: job.frames[i] / p.fps, hash: hashes[String(i)] })) };
   } finally {
