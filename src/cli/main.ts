@@ -28,7 +28,7 @@ const USAGE = {
   audio: 'ave audio <project.json> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]',
   render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json]',
   preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',
-  list: 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers|components|grade] [--project p.json] [--json]',
+  list: 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers|components|grade|lyric-looks] [--project p.json] [--json]',
   import:
     'ave import hyperframes <name | file.html | folder> [--from <folder>] [--project <project.json> | --library] [--id <id>]\n' +
     '                         [--font "Family=file.ttf"]... [--allow-asset-hosts] [--force] [--no-verify] [--json]\n' +

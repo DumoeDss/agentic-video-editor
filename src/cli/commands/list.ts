@@ -1,11 +1,11 @@
 import { reg } from '../../core/hub.ts';
-import { EXIT, UsageError, out, parse, printJson } from '../util.ts';
+import { EXIT, UsageError, err, out, parse, printJson } from '../util.ts';
 import { describeParam, paramMeta } from '../../core/param-meta.ts';
 import { listPresets } from '../../hyperframes/preset.ts';
 import { TEXT_ANIMATIONS } from '../../presets/text-animations.ts';
 import { gradeListing } from '../grade-list.ts';
 
-export const usage = 'ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade] [--project p.json] [--json]';
+export const usage = 'ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks] [--project p.json] [--json]';
 
 /** Short human description of a zod schema (params of plugins). */
 export function describeSchema(s: any): string {
@@ -102,9 +102,11 @@ export async function listCmd(argv: string[]): Promise<number> {
     })),
     grade: gradeListing().layers,
   };
+  // the styles ("look") of lyric motion clips come from the user's local engine: listed on request only
+  if (positionals[0] === 'lyric-looks') return lyricLooks(!!values.json);
   const kinds = Object.keys(all) as Array<keyof typeof all>;
   const pick = positionals[0] as keyof typeof all | undefined;
-  if (pick && !kinds.includes(pick)) throw new UsageError(`unknown list "${pick}"; choose one of: ${kinds.join(', ')}`);
+  if (pick && !kinds.includes(pick)) throw new UsageError(`unknown list "${pick}"; choose one of: ${kinds.join(', ')}, lyric-looks`);
   const sel = pick ? { [pick]: all[pick] } : all;
   if (values.json) {
     printJson('grade' in sel ? { ...sel, colorSpaces: gradeListing().colorSpaces, hueAngles: gradeListing().hueAngles } : sel);
@@ -131,5 +133,25 @@ export async function listCmd(argv: string[]): Promise<number> {
     out('');
   }
   if (!pick) out('easings also accept "cubic-bezier(x1,y1,x2,y2)".');
+  if (!pick) out('lyric-looks: the styles of lyric motion clips, read from your local JIZURA engine: ave list lyric-looks');
+  return EXIT.OK;
+}
+
+/** `ave list lyric-looks`: the "look" values of lyric motion clips (docs/lyric-motion.md). */
+async function lyricLooks(json: boolean): Promise<number> {
+  const { locateEngine, engineMeta } = await import('../../server/lyric-engine.ts');
+  const { engine, error } = locateEngine();
+  if (!engine) {
+    if (json) printJson({ 'lyric-looks': [], error });
+    else err(`error: ${error}`);
+    return EXIT.INVALID;
+  }
+  const meta = engineMeta(engine);
+  if (json) {
+    printJson({ engine: { name: 'JIZURA', version: meta.version, folder: engine.root }, 'lyric-looks': meta.styles });
+    return EXIT.OK;
+  }
+  out(`lyric-looks (styles of the local JIZURA ${meta.version} engine in ${engine.root}; not part of ave):`);
+  for (const st of meta.styles) out(`  ${st.key} — ${st.name}: ${st.desc}`);
   return EXIT.OK;
 }

@@ -1,10 +1,5 @@
 {
   // Copy to ave.config.json (machine-local, not committed) and adjust. Paths are relative to this file.
   // Where the lyric motion engine (your local copy of JIZURA) is; AVE_LYRIC_ENGINE overrides it.
-  "lyricEngine": "../JIZURA",
-  // Font family (as the engine's styles name it) -> local font file, or { "<weight>": "<file>" }.
-  // Used for the families the project's lyric motion clips need; nothing is downloaded.
-  "fonts": {
-    "Dela Gothic One": "D:/fonts/DelaGothicOne-Regular.ttf"
-  }
+  "lyricEngine": "../JIZURA"
 }

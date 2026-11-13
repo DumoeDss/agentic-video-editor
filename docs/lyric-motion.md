@@ -28,13 +28,8 @@ The engine is looked up, in this order:
 
 1. the environment variable **`AVE_LYRIC_ENGINE`** = the engine's folder (its repository root, or its `src` folder);
 2. **`"lyricEngine"`** in **`ave.config.json`** in the tool folder (machine-local, not committed; the
-   environment variable `AVE_CONFIG` names another file). Relative paths are relative to that file:
-   ```jsonc
-   { "lyricEngine": "D:/tools/JIZURA",
-     "fonts": { "Dela Gothic One": "D:/fonts/DelaGothicOne-Regular.ttf",
-                "Noto Sans JP": { "400": "D:/fonts/NotoSansJP-Regular.ttf", "900": "D:/fonts/NotoSansJP-Black.ttf" } } }
-   ```
-   (`ave.config.example.json` shows the shape.)
+   environment variable `AVE_CONFIG` names another file; a relative path is relative to that file):
+   `{ "lyricEngine": "D:/tools/JIZURA" }` (see `ave.config.example.json`);
 3. otherwise a folder named **`JIZURA` next to the tool folder** (`<tool>/../JIZURA`).
 
 The folder must contain the engine's `src/01_util.js … src/09_render.js` (the layout of the JIZURA
@@ -111,20 +106,25 @@ The styles name specific typefaces (e.g. `noir`: Noto Sans JP Black, Dela Gothic
 New, Noto Serif JP, IBM Plex Mono). **Nothing is downloaded**: a face is used when it is
 
 - installed on the machine, or
-- in the project's [`"fonts"`](schema.md#fonts) (a font file next to the project, any family name), or
-- in the **font map** of `ave.config.json` (`"fonts": { "<family>": "<file>" | { "<weight>": "<file>" } }`):
-  the mapped files of the families a project's lyric clips use are loaded like project fonts.
+- in the project's [`"fonts"`](schema.md#fonts), or
+- mapped by the project's **`"fontMap"`** — a family name that code asks for, served from a local font
+  file ([docs/modules.md](modules.md#options-for-third-party-engines)):
+  ```jsonc
+  "fontMap": { "Dela Gothic One": "fonts/DelaGothicOne-Regular.ttf",
+               "Noto Sans JP": [{ "src": "fonts/NotoSansJP-VF.ttf", "weight": "100 900" }] }
+  ```
 
 Otherwise the engine's own fallback list applies, and `validate` says which face is drawn instead:
 
 ```
-warning: tracks[1].clips[0].look: look "noir" uses fonts that are not available here (not installed, not in the project's "fonts",
-  not in the font map of ave.config.json): "Dela Gothic One" (dela) → drawn with "Noto Sans JP"; "IBM Plex Mono" (mono) → drawn
-  with "Noto Sans JP". To get the real faces, add the font files to the project (…) or map the family to a local file (…)
+warning: tracks[1].clips[0].look: look "noir" uses fonts that are not available here (not installed, not in the project's "fonts"
+  or "fontMap"): "IBM Plex Mono" (mono) → drawn with "Noto Sans JP"; "Dela Gothic One" (dela) → drawn with "Noto Sans JP"; …
+  Nothing is downloaded: to get the real faces, map the family to a local font file with "fontMap": {"IBM Plex Mono": "fonts/…ttf"} …
 ```
 
-`validate` reads the installed families from the font files' name tables (cached in `.cache/system-fonts.json`);
-the render page checks again and reports a face that is missing only there.
+`validate` reads the installed families from the font files' name tables (cached in
+`.cache/system-fonts.json`); the render page checks again in the browser and reports (through the
+module warning channel) a face that is missing only there.
 
 ## In the editor
 

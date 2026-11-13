@@ -23,14 +23,9 @@ export const ENGINE_NAME = 'JIZURA';
 export const ENGINE_URL = 'https://github.com/852wa/JIZURA';
 
 // ------------------------------------------------------------------ tool configuration (machine-local)
-/** Font file(s) for a family: one file (e.g. a variable font) or one per CSS weight. */
-export type FontMapEntry = string | Record<string, string>;
-
 export interface ToolConfig {
   /** folder of the engine (its repository root, or its src folder) */
   lyricEngine?: string;
-  /** font family name (as the engine asks for it, e.g. "Dela Gothic One") -> local font file(s) */
-  fonts?: Record<string, FontMapEntry>;
   /** the config file read, if any */
   file?: string;
   /** problems reading it */
@@ -57,19 +52,9 @@ export function readToolConfig(): ToolConfig {
     cfg.problems.push(`${file}: ${(e as Error).message}`);
     return cfg;
   }
-  const dir = path.dirname(file);
-  if (raw && typeof raw === 'object') {
-    if (typeof raw.lyricEngine === 'string') cfg.lyricEngine = path.resolve(dir, raw.lyricEngine);
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    if (typeof raw.lyricEngine === 'string') cfg.lyricEngine = path.resolve(path.dirname(file), raw.lyricEngine);
     else if (raw.lyricEngine !== undefined) cfg.problems.push(`${file}: "lyricEngine" must be a folder path (string)`);
-    if (raw.fonts && typeof raw.fonts === 'object' && !Array.isArray(raw.fonts)) {
-      cfg.fonts = {};
-      for (const [fam, v] of Object.entries(raw.fonts as Record<string, unknown>)) {
-        if (typeof v === 'string') cfg.fonts[fam] = path.resolve(dir, v);
-        else if (v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'string'))
-          cfg.fonts[fam] = Object.fromEntries(Object.entries(v as Record<string, string>).map(([w, f]) => [w, path.resolve(dir, f)]));
-        else cfg.problems.push(`${file}: fonts["${fam}"] must be a font file path or {"<weight>": "<file>", …}`);
-      }
-    } else if (raw.fonts !== undefined) cfg.problems.push(`${file}: "fonts" must be an object {"<family>": "<font file>", …}`);
   } else cfg.problems.push(`${file}: expected a JSON object`);
   return cfg;
 }
@@ -241,6 +226,8 @@ export function engineEntry(e: Engine): string {
     `import { createEngine } from './engine.js';\n` +
     `import { lyricModule } from '${rel.startsWith('.') ? rel : './' + rel}';\n` +
     `const m = lyricModule(createEngine, ${JSON.stringify({ version: e.version, sig: e.sig })});\n` +
+    `// host option (docs/modules.md): every 2D canvas on the CPU raster path, like the renderer's own\n` +
+    `export const canvas2d = 'cpu';\n` +
     `export const init = (ctx) => m.init(ctx);\n` +
     `export const render = (ctx) => m.render(ctx);\n` +
     `export const dispose = (ctx) => m.dispose(ctx);\n` +

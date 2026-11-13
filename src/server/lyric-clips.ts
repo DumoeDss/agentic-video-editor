@@ -13,9 +13,8 @@ import { checkLyrics, fmtStamp } from '../core/lyrics.ts';
 import { didYouMean, suggest } from '../core/strings.ts';
 import { fmtSec } from '../core/time.ts';
 import type { AssetInfo, RClip, RProject } from '../core/types.ts';
-import { ENGINE_NAME, engineEntry, engineMeta, howToPoint, locateEngine, lyricBundle, readToolConfig, type EngineMeta, type FontMapEntry } from './lyric-engine.ts';
+import { ENGINE_NAME, engineEntry, engineMeta, howToPoint, locateEngine, lyricBundle, readToolConfig, type EngineMeta } from './lyric-engine.ts';
 import { installedFamilies } from './system-fonts.ts';
-import { assetFromProbe, probe } from './probe.ts';
 
 export const LYRIC_TYPE = 'lyricMotion';
 
@@ -99,19 +98,19 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
   } else for (const { path: p } of found) rep.error([...p, 'type'], error!);
 
   const fps = input.canvas?.fps ?? 30;
-  const projectFonts = new Set<string>((input.fonts ?? []).filter(Boolean).map((f: any) => String(f.family).toLowerCase()));
-  const mapped = new Map(Object.entries(cfg.fonts ?? {}).map(([k, v]) => [k.toLowerCase(), { family: k, files: v }]));
+  // the project's own fonts and its "fontMap" (family names the engine asks for -> local files) are
+  // loaded by every page; everything else must be installed
+  const projectFonts = new Set<string>([...(input.fonts ?? []).filter(Boolean).map((f: any) => String(f.family)), ...Object.keys(input.fontMap ?? {})].map((f) => f.toLowerCase()));
   let installed: Set<string> | null = null;
   const has = (fam: string) => {
     const f = fam.toLowerCase();
-    if (projectFonts.has(f) || mapped.has(f)) return true;
+    if (projectFonts.has(f)) return true;
     installed ??= installedFamilies();
     return installed.has(f);
   };
   const resolved = new Map<string, RClip>();
   if (project) for (const { clip } of allClips(project)) if (clip.type === LYRIC_TYPE && !clip.scope) resolved.set(clip.path, clip);
   const prepared: Prepared[] = [];
-  const fontsWanted = new Map<string, { family: string; files: FontMapEntry }>();
 
   for (const { clip: c, path: at } of found) {
     const P = (k: string): JsonPath => [...at, k];
@@ -180,7 +179,8 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
       continue;
     }
     const offset: number = c.offset ?? 0;
-    const lines = (plan.lines as any[]).map((l) => ({ row: (l.src ?? 0) + 1, text: String(l.text ?? ''), start: l.start - offset, end: l.end - offset, stamp: l.lrc ?? null }));
+    // (Array.from: the engine runs in its own vm realm; nothing of it ends up in the project)
+    const lines = Array.from(plan.lines as ArrayLike<any>, (l) => ({ row: (l.src ?? 0) + 1, text: String(l.text ?? ''), start: l.start - offset, end: l.end - offset, stamp: l.lrc ?? null }));
     if (rc) {
       // lines outside the clip: one warning per clip (showing a part of the lyrics in a clip is normal)
       const after = lines.filter((l) => l.start >= rc.duration - 1e-6);
@@ -192,7 +192,7 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
       if (parts.length) rep.warn(lyricsAt, `${fileRel ? `${fileRel}: ` : ''}${parts.join(' and ')}${offset ? ` (offset ${offset}s)` : ''}: not shown`);
     }
     // ---- fonts: what the plan draws with, and what the browser will really use
-    const keys: string[] = J.fontsOfPlan(plan);
+    const keys: string[] = Array.from(J.fontsOfPlan(plan) as ArrayLike<string>);
     J.setLang(plan.lang);
     const faces: Array<{ family: string; weight: unknown; fb: string; roles: string[] }> = [];
     const addFace = (family: string, weight: unknown, fb: string, role: string) => {
@@ -214,8 +214,6 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     const missing: string[] = [];
     const notes: string[] = [];
     for (const f of faces) {
-      const m = mapped.get(f.family.toLowerCase());
-      if (m && !projectFonts.has(f.family.toLowerCase())) fontsWanted.set(f.family.toLowerCase(), m);
       if (has(f.family)) continue;
       const stack = f.fb.split(',').map(familyOf).filter(Boolean);
       const fb = stack.find((s) => !GENERIC.has(s) && has(s)) ?? stack.find((s) => GENERIC.has(s)) ?? 'the browser default';
@@ -225,10 +223,10 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     if (notes.length)
       rep.warn(
         P('look'),
-        `look "${c.look ?? 'noir'}" uses fonts that are not available here (not installed, not in the project's "fonts", not in the font map of ave.config.json): ${notes.join('; ')}. ` +
-          `To get the real faces, add the font files to the project ("fonts": [{"family": "${missing[0]}", "src": "fonts/…"}]) or map the family to a local file in ave.config.json ("fonts": {"${missing[0]}": "D:/fonts/…"})`,
+        `look "${c.look ?? 'noir'}" uses fonts that are not available here (not installed, not in the project's "fonts" or "fontMap"): ${notes.join('; ')}. ` +
+          `Nothing is downloaded: to get the real faces, map the family to a local font file with "fontMap": {"${missing[0]}": "fonts/…ttf"} (or add it to "fonts")`,
       );
-    prepared.push({ path: at, lyrics: text, project: project0, lines, cuts: (plan.cuts as any[]).map((x) => [x.start - offset, x.end - offset]), file: fileRel, missingFonts: missing });
+    prepared.push({ path: at, lyrics: text, project: project0, lines, cuts: Array.from(plan.cuts as ArrayLike<any>, (x) => [x.start - offset, x.end - offset] as [number, number]), file: fileRel, missingFonts: missing });
   }
 
   if (!project || !engine || !meta || rep.errorCount > 0) return;
@@ -245,24 +243,6 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
   }
   project.assets[asset.id] = asset;
   project.lyricEngine = { version: meta.version, root: engine.root, styles: meta.styles, fontKeys: Object.keys(meta.J.FONTS) };
-  // font map entries for families the clips use
-  for (const { family, files } of fontsWanted.values()) {
-    // one file: every weight (a variable font, or one face used for all weights)
-    const list = typeof files === 'string' ? [['100 900', files]] : Object.entries(files);
-    for (const [weight, f] of list) {
-      if (!fs.existsSync(f)) {
-        rep.warn([], `ave.config.json: font file for "${family}" not found: ${f}`);
-        continue;
-      }
-      try {
-        const a = assetFromProbe(await probe(f));
-        project.assets[a.id] = a;
-        if (!project.fonts.some((x) => x.asset === a.id && x.family === family)) project.fonts.push({ family, asset: a.id, weight: String(weight), style: 'normal' });
-      } catch (e) {
-        rep.warn([], `ave.config.json: font file for "${family}" cannot be read: ${(e as Error).message}`);
-      }
-    }
-  }
   for (const x of prepared) {
     const rc = resolved.get(pathToString(x.path));
     if (!rc) continue;

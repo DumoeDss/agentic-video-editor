@@ -17,7 +17,7 @@ export const LYRIC_LANGS = ['auto', 'ja', 'zh-Hans', 'zh-Hant', 'ko', 'en'] as c
 const lyricMotion: ClipTypeDef = {
   name: 'lyricMotion',
   description:
-    'animated lyrics: timed lines ("[mm:ss.xx]line", inline "lyrics" or a "lyricsFile") laid out and animated in a "style" — a transparent text layer, or the full picture with "mode": "full". Drawn by the local JIZURA engine (not part of ave, MIT License; AVE_LYRIC_ENGINE / ave.config.json). See docs/lyric-motion.md',
+    'animated lyrics: timed lines ("[mm:ss.xx]line", inline "lyrics" or a "lyricsFile") laid out and animated in an engine style ("look"; ave list lyric-looks) — a transparent text layer, or the full picture with "mode": "full". Drawn by the local JIZURA engine (not part of ave, MIT License; AVE_LYRIC_ENGINE / ave.config.json). See docs/lyric-motion.md',
   track: 'visual',
   defaultSize: 'canvas',
   singleDraw: true,

@@ -85,6 +85,12 @@ window.run = async (o) => {
   let mod = null, canvas, state, ctxOf;
   const fresh = async (inst) => {
     mod = await import('/module.js?i=' + inst);
+    // the host's module option canvas2d = 'cpu' (src/web/modules.ts forceCpuCanvas2d)
+    if (mod.canvas2d === 'cpu' && !window.__cpu2d) {
+      window.__cpu2d = true;
+      const orig = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, attrs) { return orig.call(this, type, type === '2d' ? { ...(attrs ?? {}), willReadFrequently: true } : attrs); };
+    }
     canvas = document.createElement('canvas'); canvas.width = o.w; canvas.height = o.h;
     state = {};
     ctxOf = (f) => ({ canvas, width: o.w, height: o.h, scale: 1, boxWidth: o.w, boxHeight: o.h, frame: f, time: f / o.fps, duration: o.frames / o.fps,

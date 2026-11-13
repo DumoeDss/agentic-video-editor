@@ -5,28 +5,29 @@
 //
 // What the engine sees instead of the page's globals (factory parameters):
 //   window    an object holding only J
-//   document  createElement() makes real canvases whose 2D contexts are always on the CPU raster path
-//             (willReadFrequently, like every canvas of ave's renderer), and that are handed out FRESH to
-//             each frame (see `fresh` below); no <head> (the engine's Google Fonts <link>s cannot be added);
-//             document.fonts is the page's (fonts come from the project / the font map, loaded by ave)
-//   Math      Math with a seeded random(): reseeded from (seed, time) at the start of every frame
-//   console   collects the warnings of parts that failed to draw (reported once per clip)
+//   document  createElement() makes real canvases that are handed out FRESH to each frame (see `fresh`
+//             below); no <head> (the engine's Google Fonts <link>s cannot be added); document.fonts is
+//             the page's (fonts come from the project's "fonts" / "fontMap", loaded by ave)
+//   Math      Math with a seeded random(): reseeded from (seed, animation step) at the start of every frame
+//   console   collects the warnings of parts that failed to draw (reported once per clip, ctx.warn)
 //   fetch, XMLHttpRequest, WebSocket, …, indexedDB, localStorage, navigator, location: undefined
+// Every 2D canvas is on the CPU raster path (willReadFrequently, like ave's own): the module declares
+// the host's option canvas2d = 'cpu' (src/web/modules.ts; generated entry in src/server/lyric-engine.ts).
 //
 // Determinism: the engine keeps state between frames (scratch canvases that keep their last content and
 // size, glyph pieces numbered in the order they are first needed, shatter fragments cached with the
 // first seed that asked, the lyric's last bounding box per cut). Each is neutralised so that a frame is
 // a function of (clip, time) only — whatever was rendered before it, in this page or another worker:
-//   - a canvas the engine created in an earlier frame is cleared (pixels and drawing state of a new
-//     canvas; its size is kept) the first time the engine asks for its context in a frame. Root cause of
-//     the last order-dependent pixels: the engine's offscreen canvas for blurred / glowing text only
-//     grows and is cleared only where the next item goes; drawing it back with a blur samples one pixel
-//     beyond that area, so a 1 px line of an earlier, larger item showed — which one depended on the
-//     frames rendered before;
+//   - a canvas the engine created in an earlier frame is handed out like a new one (its creation size, no
+//     pixels, default drawing state) the first time the engine uses it in a frame. Root cause of the
+//     last order-dependent pixels: the engine's offscreen canvas for blurred / glowing text only grows
+//     and is cleared only where the next item goes; drawing it back with a blur samples one pixel beyond
+//     that area, so a 1 px line of an earlier, larger item showed — which one depended on the frames
+//     rendered before (and, in a second form, only its grown size: ±1 at single pixel columns);
 //   - glyph pieces get ids derived from (font, character, resolution, piece index);
 //   - shatter fragments are cached per (piece, seed);
 //   - every frame is drawn with its own copy of the plan's cut objects, so per-cut memories start empty;
-//   - Math.random is reseeded per frame; the textures built from it are built once in init.
+//   - Math.random is reseeded per step; the textures built from it are built once in init.
 import { hash32, rng } from '../core/random.ts';
 
 type Ctx2D = CanvasRenderingContext2D;
@@ -106,7 +107,6 @@ function sandbox(createEngine: (...a: any[]) => any, seed: number, flags: Record
     stats: { resets: 0, created: 0 },
   };
   let stream = rng(seed);
-  const cpu = flags.cpu !== false;
   // How a canvas made in an earlier frame is handed to the engine again ('birth' is the default):
   //   'birth'   as a NEW canvas: the size it was created with (e.g. 300×150, or 64×64 if the engine set
   //             that right away) and no pixels — so canvases that only grow, or that are cleared only
@@ -169,7 +169,7 @@ function sandbox(createEngine: (...a: any[]) => any, seed: number, flags: Record
       if (rec.born === sb.epoch) birth();
       else enter();
       if (type === '2d') {
-        const g = getContext.call(c, '2d', cpu ? { ...(attrs ?? {}), willReadFrequently: true } : attrs) as any;
+        const g = getContext.call(c, '2d', attrs) as any;
         if (g && flags.tightBlur !== false) tightBlur(g);
         if (flags.drawStats && g && !g.__aveStats) instrument(g, sb);
         return g;
@@ -530,13 +530,14 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
     } else if (s.last) s.last.key = '';
   }
 
+  /** the module warning channel (ctx.warn: CLI warnings, preview console); a console line outside ave */
+  const warnOf = (ctx: any) => (m: string) => (typeof ctx.warn === 'function' ? ctx.warn(m) : console.warn(`[lyric clip] ${m}`));
+
   /** Fonts the browser lacks although validation expected them (validate already warned about the others). */
-  function report(s: State, ctxClip: string): void {
-    const who = `lyric clip "${s.params.clip ?? ctxClip}"`;
+  function report(s: State, warn: (m: string) => void): void {
     const told = new Set((s.params.expectMissing ?? []).map((f) => f.toLowerCase()));
     for (const f of s.fonts)
-      if (f.status === 'missing' && !told.has(f.family.toLowerCase()))
-        console.error(`[ave] ${who}: font "${f.family}" (weight ${f.weight}) is not available in this browser; drawn with "${f.fallback}" instead`);
+      if (f.status === 'missing' && !told.has(f.family.toLowerCase())) warn(`font "${f.family}" (weight ${f.weight}) is not available in this browser; drawn with "${f.fallback}" instead`);
   }
 
   return {
@@ -545,7 +546,7 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
       const t0 = performance.now();
       st = build(p, ctx.width, ctx.height);
       st.fonts = await checkFonts(st.sb.J, st.plan, p.lyrics);
-      if (!ctx.state.quiet) report(st, ctx.clipId);
+      if (!ctx.state.quiet) report(st, warnOf(ctx));
       const initMs = performance.now() - t0;
       return { lines: st.lines, cuts: st.plan.cuts.map((c: any) => [+c.start, +c.end]), design: [st.plan.W, st.plan.H], fonts: st.fonts, engine: info, initMs };
     },
@@ -565,7 +566,7 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
         for (const [k, msg] of st.sb.warnings) {
           if ((st as any).told?.has(k)) continue;
           ((st as any).told ??= new Set()).add(k);
-          console.error(`[ave] lyric clip "${p.clip ?? ctx.clipId}": a part of the engine failed and was skipped: ${msg}`);
+          warnOf(ctx)(`a part of the engine failed and was skipped (the rest of the frame is drawn): ${msg}`);
         }
       }
       ctx.state.stats = { ...st.sb.stats, randomCalls: st.sb.randomCalls, timing: st.timing };

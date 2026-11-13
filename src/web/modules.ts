@@ -177,7 +177,9 @@ export class ModuleHost {
     const kind = inst.asset.kind === 'html' ? 'html' : 'module';
     clipWarnings.push({ clip: inst.clip.id, kind, message });
     if (clipWarnings.length > 500) clipWarnings.shift();
-    console.warn(`[ave:warn] ${kind === 'html' ? 'HTML' : 'module'} clip "${inst.clip.id}" (${inst.asset.path}): ${message}`);
+    // (a lyric motion clip runs the engine module ave generated: its type, not the generated file, names it)
+    const what = kind === 'html' ? `HTML clip "${inst.clip.id}" (${inst.asset.path})` : inst.clip.type === 'module' ? `module clip "${inst.clip.id}" (${inst.asset.path})` : `${inst.clip.type} clip "${inst.clip.id}"`;
+    console.warn(`[ave:warn] ${what}: ${message}`);
   }
 
   private context(inst: Instance, local: number, scale: number, exact: boolean): ModuleContext {
