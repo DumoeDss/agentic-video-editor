@@ -265,3 +265,13 @@ rest is compositing a full-size layer. (The spike measured ≈30 ms for a 1600×
 - A clip's box is the whole canvas by default: give small elements (badges, bugs) a `size` and
   `position` so less is drawn.
 - Each worker loads each HTML clip once (≈0.1–0.7 s: the document, its fonts and scripts).
+
+**A whole render** (`node scripts/bench-html.ts` part 2, 6 s of 1080p film, default 4 workers, 2026-11-13,
+other programs using 65–94 % of the CPU): a video with a clip-level GPU effect (softBlur), a 2D
+color filter and two HTML overlays (chart card + lower third) takes **10.0–12.1 s ≈ 1.7–2.0 s per
+second of film with warm browsers** (the render daemon keeps the workers' Chromes: every render after
+the first, or after `ave preview` started; docs/cli.md "render"), against 17.7–40 s with fresh browsers
+(a headless Chrome took 3–16 s to start on that machine; its shutdown 1–3 s). The frame phase is
+7.7–9.8 s (≈ 45–55 ms per frame over 4 workers): the GPU effect costs one upload and one read-back of
+the 1080p frame (~20 ms each), the HTML overlays ≈ 15–25 ms per frame and worker. Colour filters next
+to a GPU effect run in the same GPU pass, and only the region an HTML clip covers is rasterized.

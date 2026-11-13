@@ -208,7 +208,8 @@ node ave.mjs render <project.json> -o <out.mp4> [--preview] [--scale s] [--from 
   warm browsers of the kind its project needs (GPU or not, browser features, network policy) from the
   daemon, opens its own pages in them, and gives them back at the end (closing takes ~20 ms instead of
   1–3 s). A render that finds no daemon starts its own browsers as before and, when it is done, starts
-  the daemon in the background with that kind of browser for the next render. Every page is new, so the
+  the daemon in the background with that kind of browser for the next render; `ave preview` does the same
+  when it starts (an editing session ends in a render). Every page is new, so the
   pixels are the same as with fresh browsers (checked: identical frames). `--no-daemon` /
   `AVE_NO_DAEMON=1`: always fresh browsers, no daemon. The warm browsers end with the daemon (10 idle
   minutes, `ave daemon stop`); `ave check` always uses fresh browsers.

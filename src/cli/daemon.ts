@@ -228,6 +228,13 @@ export async function daemonMain(): Promise<number> {
         reply({ browsers: pool.map((b) => ({ kind: b.kind, inUse: !!b.lease })), starting: starting.length });
         return;
       }
+      if (req.url === '/prewarm') {
+        const { need, n } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        reply({ ok: true });
+        lastActivity = Date.now();
+        void prewarm(need, Math.max(1, Math.min(POOL_PER_KIND, n))).then(() => log(`prewarmed ${n} render browser(s) [${need.key}]`));
+        return;
+      }
       if (req.url === '/release') {
         const { lease: id } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         release(id);

@@ -162,12 +162,15 @@ export async function releaseBrowsers(l: BrowserLease): Promise<void> {
 }
 
 /**
- * Start the daemon in the background (not waited for) with `n` browsers of this kind, for the next
- * render: called by a render that found no daemon, when it is done (its own start-up is not slowed).
+ * Have `n` browsers of this kind started in the daemon for the next render, without waiting: a
+ * running daemon starts the missing ones (/prewarm); otherwise the daemon is started in the background
+ * with them. Called by a render that found no daemon (when it is done) and by `ave preview`.
  */
 export async function prewarmBrowsers(need: BrowserNeed, n: number): Promise<void> {
   try {
-    if (!currentDaemon()) await ensureDaemon(debugLog, { ...process.env, AVE_DAEMON_PREWARM: JSON.stringify({ need, n }) }, false);
+    const st = currentDaemon();
+    if (st) await post(st.port, '/prewarm', { need, n }, 3000);
+    else await ensureDaemon(debugLog, { ...process.env, AVE_DAEMON_PREWARM: JSON.stringify({ need, n }) }, false);
   } catch (e) {
     debugLog(`prewarm failed: ${(e as Error).message}`);
   }

@@ -153,6 +153,8 @@ Measured with `node scripts/acceptance.ts` and by hand on `examples/demo.json` (
 | `render` 1080p30, 15 s | 16.5–19.6 s ≈ **1.1–1.3 s per second of video** (23–27 fps) |
 | `render --preview` (960×540, ultrafast) | ~6.5–8 s ≈ 0.45–0.55 s per second of video |
 | `render --from 10 --to 12` (2 s at 1080p) | ~11 s (≈ 4–5 s is fixed start-up: 4 Chrome workers + encoder) |
+| `render` 6 s 1080p: video + clip GPU effect (softBlur) + 2D filter + 2 HTML overlays (`node scripts/bench-html.ts`), 2026-11-13, other programs using 65–94 % of the CPU | **warm browsers** (render daemon; every render after the first, or after `ave preview` started): 10.0–12.1 s ≈ **1.7–2.0 s per second of film**; fresh browsers (`--no-daemon`): 17.7–40 s (starting a headless Chrome took 3–16 s on this loaded machine) |
+| the same with `promo/htmltest.json` (video, effects, an HTML chart overlay, audio) | warm 9.8–12.2 s ≈ 1.6–2.0 s per second; fresh 17–23 s (was 25.75 s before round 8C) |
 
 Round-3 features, measured under heavy background load (so slower than the table above): module
 clip cube 4 s 720p 14 s with the GPU / 22 s with SwiftShader; `e8-tilt` (several tilted layers every
