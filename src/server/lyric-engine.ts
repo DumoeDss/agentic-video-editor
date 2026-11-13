@@ -218,46 +218,13 @@ export function isLyricEntry(p: string): boolean {
   return path.basename(p) === 'entry.js' && path.resolve(p).toLowerCase().startsWith(root);
 }
 
-const fileSig = (f: string) => {
-  try {
-    const st = fs.statSync(f);
-    return `${st.size}:${st.mtimeMs}`;
-  } catch {
-    return 'missing';
-  }
-};
-const bundles = new Map<string, ModuleBundle>();
-
 /**
- * The bundled clip module (engine + adapter, ~3.7 MB): built like any module clip (bundleModule), and
- * also kept on disk next to the entry, because esbuild needs ~1–1.5 s for it — every `ave` command
- * would pay that otherwise. Rebuilt when any input file changes.
+ * The bundled clip module (engine + adapter, ~3.7 MB): built like any module clip, and like any module
+ * clip kept in the disk cache (src/server/modules.ts), because esbuild needs ~1–1.5 s for it — every
+ * `ave` command would pay that otherwise. Rebuilt when any input file changes.
  */
 export async function lyricBundle(entry: string): Promise<ModuleBundle> {
-  const key = path.resolve(entry);
-  const fresh = (b: ModuleBundle | undefined) => !!b && b.inputs.every(([f, s]) => fileSig(f) === s);
-  const mem = bundles.get(key);
-  if (fresh(mem)) return mem!;
-  const disk = path.join(path.dirname(key), 'bundle.json');
-  try {
-    const b = JSON.parse(fs.readFileSync(disk, 'utf8')) as ModuleBundle;
-    if (b.path === key && fresh(b)) {
-      bundles.set(key, b);
-      return b;
-    }
-  } catch {
-    /* not built yet */
-  }
-  const b = await bundleModule(key);
-  try {
-    const tmp = `${disk}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(b));
-    fs.renameSync(tmp, disk);
-  } catch {
-    /* the disk copy is only a shortcut */
-  }
-  bundles.set(key, b);
-  return b;
+  return bundleModule(path.resolve(entry));
 }
 
 // ------------------------------------------------------------------ the engine in Node (static data only)

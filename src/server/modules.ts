@@ -1,12 +1,14 @@
 // Module clips: bundle a project's ES module (and everything it imports: relative files, and bare
 // imports such as "three" found in node_modules folders from the module's folder upwards) into one
-// browser ES module with esbuild. Cached by the size+mtime of every input file; the input list is
+// browser ES module with esbuild. Cached by the size+mtime of every input file — in memory and on disk
+// (<cache>/modules/<id>.json, so the next command starts without bundling again); the input list is
 // also what the preview watches for hot reload. Error stacks from the page are mapped back to the
 // original files with the bundle's source map.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as esbuild from 'esbuild';
 import { sha1 } from './probe.ts';
+import { cacheSubdir } from './paths.ts';
 
 export interface ModuleBundle {
   id: string;
@@ -39,6 +41,34 @@ export function moduleId(absPath: string): string {
 
 export class ModuleBuildError extends Error {}
 
+/** bump when the bundle's shape or the build options change: older disk copies are rebuilt */
+const BUNDLE_FORMAT = 1;
+const diskFile = (key: string) => path.join(cacheSubdir('modules'), `${moduleId(key)}.json`);
+
+/** The bundle of a module from the disk cache, when none of its input files changed since. */
+export function cachedBundle(absPath: string): ModuleBundle | null {
+  const key = path.resolve(absPath);
+  try {
+    const d = JSON.parse(fs.readFileSync(diskFile(key), 'utf8'));
+    const b = d?.bundle as ModuleBundle | undefined;
+    if (d.format === BUNDLE_FORMAT && d.esbuild === esbuild.version && b?.path === key && b.inputs.every(([f, s]) => sig(f) === s)) return b;
+  } catch {
+    /* not cached */
+  }
+  return null;
+}
+
+function storeBundle(b: ModuleBundle): void {
+  try {
+    const f = diskFile(b.path);
+    const tmp = `${f}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ format: BUNDLE_FORMAT, esbuild: esbuild.version, bundle: b }));
+    fs.renameSync(tmp, f);
+  } catch {
+    /* the disk copy is only a shortcut */
+  }
+}
+
 /** Bundle (or reuse) the module at `absPath`. Throws ModuleBuildError with esbuild's messages. */
 export async function bundleModule(absPath: string): Promise<ModuleBundle> {
   const key = path.resolve(absPath);
@@ -48,6 +78,13 @@ export async function bundleModule(absPath: string): Promise<ModuleBundle> {
     if (m.error) throw new ModuleBuildError(m.error);
   }
   if (m?.pending) return m.pending;
+  if (!m) {
+    const d = cachedBundle(key);
+    if (d) {
+      memo.set(key, { bundle: d, inputs: d.inputs });
+      return d;
+    }
+  }
   const dir = path.dirname(key);
   const outfile = path.join(dir, '__ave_module.js');
   const pending = (async () => {
@@ -99,6 +136,7 @@ export async function bundleModule(absPath: string): Promise<ModuleBundle> {
       inputs: inputSigs,
     };
     memo.set(key, { bundle, inputs: inputSigs });
+    storeBundle(bundle);
     return bundle;
   })();
   // while building, concurrent callers share the build (the entry is replaced when it settles)

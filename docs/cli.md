@@ -502,7 +502,7 @@ Writes a small valid starter project (gradient background + animated title).
 
 | variable | default | purpose |
 |---|---|---|
-| `AVE_CACHE_DIR` | `<repo>/.cache` | extracted frames, frame indexes, probe results, bundles, audio mixes |
+| `AVE_CACHE_DIR` | `<repo>/.cache` | extracted frames, frame indexes, probe results, module bundles (`modules/`, reused by the next command until a source file changes), installed-font list, component previews, audio mixes |
 | `AVE_TMP_DIR` | `<cache>/tmp` | temp dir for the tool and its child processes (headless Chrome profiles, Playwright artifacts); `TEMP`/`TMP` are pointed here |
 | `AVE_BROWSER` | auto (Chrome, then Edge) | path to chrome.exe / msedge.exe |
 | `AVE_FFMPEG`, `AVE_FFPROBE` | `ffmpeg`, `ffprobe` on PATH | executables |

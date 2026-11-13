@@ -278,3 +278,20 @@ test('HTML clips: a font stack that nothing here provides is a warning (installe
   assert.ok(!check(proj).warnings.some((x) => /not installed/.test(x.message)));
   assert.ok(!check(proj, { fontInstalled: () => true }).warnings.some((x) => /not installed/.test(x.message)));
 });
+
+test('module bundles: kept on disk for the next command until one of their input files changes', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { bundleModule, cachedBundle } = await import('../src/server/modules.ts');
+  const { TMP_DIR } = await import('../src/server/paths.ts');
+  const dir = (fs.mkdirSync(TMP_DIR, { recursive: true }), fs.mkdtempSync(path.join(TMP_DIR, 'mod-')));
+  const f = path.join(dir, 'm.mjs');
+  fs.writeFileSync(path.join(dir, 'dep.mjs'), 'export const k = 1;');
+  fs.writeFileSync(f, "import { k } from './dep.mjs';\nexport function render() { return k; }\n");
+  const b = await bundleModule(f);
+  assert.deepEqual(b.exports, ['render']);
+  assert.equal(cachedBundle(f)?.version, b.version, 'on disk after the first build');
+  fs.writeFileSync(path.join(dir, 'dep.mjs'), 'export const k = 22;');
+  assert.equal(cachedBundle(f), null, 'an imported file changed: rebuilt');
+  assert.notEqual((await bundleModule(f)).version, b.version);
+});
