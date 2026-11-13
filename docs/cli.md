@@ -508,8 +508,12 @@ pixels on every machine.
 
 ```
 node ave.mjs init <new-project.json> [--width 1920] [--height 1080] [--fps 30] [--force]
+node ave.mjs init <new-project.json> --template <id> [--force]     # ave list templates
 ```
-Writes a small valid starter project (gradient background + animated title).
+Without a template: a small valid starter project (gradient background + animated title). With one
+(`promo`, `interview`, `vertical`, `data`, `lyric-mv`, or `blank` = the starter): its commented project, the
+placeholder media it uses (made with ffmpeg into `media/`, existing files kept) and the built-in title
+components it needs (`components/`); the files written are listed. See [templates.md](templates.md).
 
 ## Environment variables
 

@@ -18,10 +18,14 @@ on a landscape canvas.
 ## write — start small, then grow
 
 ```sh
+ave list templates
+ave init film.json --template promo
 ave init film.json --width 1920 --height 1080 --fps 30
 ```
 
-Or copy a recipe (`ave guide recipes`). Build the skeleton first — shots on a sequence track with their
+A template (`promo`, `interview`, `vertical`, `data`, `lyric-mv`) is a whole film with placeholder media
+in `media/`: replace the files and the words, keep the structure (its comments say what is what). Or
+start minimal and copy recipes (`ave guide recipes`). Build the skeleton first — shots on a sequence track with their
 lengths — check it, then add titles, sound, transitions, grade. Small edits, checked one by one, beat a
 big file written in one go: errors come back with the JSON path, and a picture tells you what broke.
 

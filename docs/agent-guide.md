@@ -24,7 +24,7 @@ The full reference, one document or heading at a time: `ave guide ref schema`, `
 
 ```sh
 ave probe media/a.mp4 media/song.mp3     # 1 what the media is: length, size, fps, audio
-ave init film.json                       # 2 a valid starter (or start from a recipe); then edit the file
+ave init film.json --template promo      # 2 a commented project with placeholder media (ave list templates)
 ave validate film.json                   # 3 errors name the JSON path, what was found, what is expected
 ave info film.json                       #   every clip with its resolved start/end
 ave frame film.json --sheet auto -o out/sheet.png        # 4 look: a frame after every cut and transition

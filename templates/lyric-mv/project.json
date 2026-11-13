@@ -1,0 +1,44 @@
+{
+  // 歌词 MV · Lyric video (ave init --template lyric-mv)
+  // Animated lyrics over darkened footage, on the song's beat grid; a title card at the start.
+  // The lyrics are drawn by your local lyric-motion engine (not part of ave): point ave at it with the
+  // environment variable AVE_LYRIC_ENGINE=<folder> or "lyricEngine" in ave.config.json (ave guide ref lyric-motion).
+  //   - your song: media/music.mp3, its tempo "bpm" and first downbeat "beatOffset"
+  //   - the words and their times: lyrics/song.lrc ("[mm:ss.xx]line"; / splits a phrase, *word* stresses it)
+  //   - the style: "look" (ave list lyric-looks), its variation: "seed"
+  "schemaVersion": 1,
+  "name": "lyric-mv",
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#05070c" },
+  "bpm": 120,
+  "beatOffset": 0,
+  "audio": { "loudness": -14 },
+  "styles": {
+    // the footage: no sound of its own, a slow drift
+    "plate": { "type": "video", "muted": true }
+  },
+  "tracks": [
+    { "id": "bg", "type": "visual", "sequence": true, "clips": [
+      { "id": "plate-a", "style": "plate", "src": "media/plate1.mp4", "start": 0, "end": "16b",
+        "scale": [{ "t": 0, "v": 1.05 }, { "t": "end", "v": 1.15 }] },
+      { "id": "plate-b", "style": "plate", "src": "media/plate2.mp4", "end": "36b",
+        "scale": [{ "t": 0, "v": 1.15 }, { "t": "end", "v": 1.05 }], "transitionIn": { "type": "crossfade", "duration": 1 } }
+    ] },
+    // darker footage and a little grain under the lyrics (an adjustment layer acts on the tracks below it)
+    { "id": "grade", "type": "visual", "clips": [
+      { "id": "dim", "type": "adjustment", "start": 0, "end": "36b",
+        "filters": [{ "type": "brightness", "value": 0.55 }, { "type": "filmGrain", "amount": 0.12 }] }
+    ] },
+    { "id": "lyrics", "type": "visual", "clips": [
+      { "id": "song-title", "type": "group", "start": 0.3, "end": 1.9, "fadeOut": 0.3, "clips": [
+        { "id": "song-name", "type": "text", "text": "歌名 Song Title", "fontSize": 96, "fontWeight": 800, "position": [960, 500], "animIn": { "type": "blurIn", "duration": 0.6 } },
+        { "id": "song-artist", "type": "text", "text": "演唱者 Artist", "fontSize": 40, "letterSpacing": 6, "color": "#e2e8f0", "position": [960, 590], "start": 0.3,
+          "animIn": { "type": "fade", "duration": 0.5 } }
+      ] },
+      { "id": "lyric", "type": "lyricMotion", "start": 0, "end": "36b", "lyricsFile": "lyrics/song.lrc",
+        "look": "noir", "seed": 7, "unify": true, "beatSync": true, "fadeOut": 0.8 }
+    ] },
+    { "id": "music", "type": "audio", "clips": [
+      { "id": "song", "type": "audio", "src": "media/music.mp3", "start": 0, "end": "36b", "fadeOut": 1.5 }
+    ] }
+  ]
+}

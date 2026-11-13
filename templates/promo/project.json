@@ -1,0 +1,93 @@
+{
+  // 产品宣传片 · Product promo (ave init --template promo)
+  // Five scenes of 8 beats (120 BPM: 4 s) on one sequence track, captions tied to the scenes, one grade
+  // for the film, music with its final hit on the end card. Replace the files in media/ and the words.
+  //   - your music's tempo: "bpm"; the time of its first downbeat: "beatOffset"
+  //   - a longer or shorter scene: change only its "duration" — everything after it follows
+  "schemaVersion": 1,
+  "name": "promo",
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#05070c" },
+  "bpm": 120,
+  "beatOffset": 0,
+  "audio": { "loudness": -14 },
+  "constants": { "accent": "#f5b942", "ink": "#f8fafc" },
+  "styles": {
+    // a shot fills its scene; slow push-in
+    "shot": { "type": "video", "muted": true, "end": "end", "scale": [{ "t": 0, "v": 1.04 }, { "t": "end", "v": 1.12, "ease": "easeInOutSine" }] },
+    // a dark band under the captions (gradient from transparent at the top to dark at the bottom)
+    "scrim": { "type": "gradient", "size": [1920, 420], "anchor": [0.5, 1], "position": [960, 1080],
+      "gradient": { "type": "linear", "angle": 180, "stops": [{ "offset": 0, "color": "#00000000" }, { "offset": 1, "color": "#000000c0" }] } },
+    "capBar": { "type": "shape", "size": [6, 112], "fill": "$accent", "anchor": [0, 0.5], "position": [120, 924] },
+    "capMain": { "type": "text", "fontSize": 64, "fontWeight": 700, "color": "$ink", "align": "left", "anchor": [0, 0.5], "position": [150, 896],
+      "shadow": { "color": "#000000b0", "blur": 16, "offsetY": 3 }, "animIn": { "type": "slide", "direction": "right", "distance": 40, "duration": 0.5 } },
+    "capSub": { "type": "text", "fontSize": 36, "fontWeight": 500, "color": "#f8fafccc", "letterSpacing": 4, "align": "left", "anchor": [0, 0.5],
+      "position": [152, 962], "start": 0.2, "animIn": { "type": "fade", "duration": 0.5 } },
+    // a whoosh into the next scene (inside a scene group: it moves with the scene)
+    "whoosh": { "type": "audio", "src": "media/whoosh.wav", "start": "end-0.45", "volume": 1.6 }
+  },
+  "tracks": [
+    { "id": "scenes", "type": "visual", "sequence": true, "clips": [
+      { "id": "open", "type": "group", "start": 0, "duration": "8b", "fadeIn": 0.6, "clips": [
+        { "id": "open-shot", "style": "shot", "src": "media/shot1.mp4", "filters": [{ "type": "brightness", "value": 0.7 }] },
+        { "style": "whoosh" }
+      ] },
+      { "id": "feature1", "type": "group", "duration": "8b", "transitionIn": { "type": "blurDissolve", "duration": 0.6 }, "clips": [
+        { "id": "f1-shot", "style": "shot", "src": "media/shot2.mp4" }
+      ] },
+      { "id": "feature2", "type": "group", "duration": "8b", "clips": [
+        { "id": "f2-shot", "style": "shot", "src": "media/shot3.mp4" }
+      ] },
+      { "id": "feature3", "type": "group", "duration": "8b", "clips": [
+        { "id": "f3-shot", "style": "shot", "src": "media/shot4.mp4" },
+        { "style": "whoosh" }
+      ] },
+      { "id": "end", "type": "group", "duration": "8b", "transitionIn": { "type": "fadeBlack", "duration": 0.8 }, "fadeOut": 1, "clips": [
+        { "type": "gradient", "gradient": { "type": "radial", "center": [0.5, 0.45], "radius": 1,
+          "stops": [{ "offset": 0, "color": "#1e293b" }, { "offset": 1, "color": "#05070c" }] } },
+        { "id": "end-logo", "type": "image", "src": "media/logo.png", "size": [200, "auto"], "position": [960, 430],
+          "scale": [{ "t": 0, "v": 0.85 }, { "t": 0.6, "v": 1, "ease": "easeOutBack" }], "fadeIn": 0.4 }
+      ] }
+    ] },
+    // the grade: above the pictures, below the titles (an adjustment layer works on everything below it)
+    { "id": "grade", "type": "visual", "clips": [
+      { "id": "look", "type": "adjustment", "start": 0, "end": "32b",
+        "grade": [{ "type": "primary", "contrast": 1.06, "saturation": 0.95 }, { "type": "effect", "effect": "look", "look": "warmFilm", "amount": 0.3 }],
+        "filters": [{ "type": "filmGrain", "amount": 0.1 }] }
+    ] },
+    { "id": "titles", "type": "visual", "clips": [
+      { "id": "title", "type": "group", "start": "@open.start+0.6", "end": "@open.end-0.4", "fadeOut": 0.4, "clips": [
+        { "id": "title-main", "type": "text", "text": "产品名 Product", "fontSize": 128, "fontWeight": 800, "color": "$ink", "position": [960, 500],
+          "shadow": { "color": "#000000b0", "blur": 28, "offsetY": 4 }, "animIn": { "type": "chars", "duration": 1, "spread": 0.6 } },
+        { "id": "title-rule", "type": "shape", "size": [220, 6], "fill": "$accent", "position": [960, 604],
+          "scale": [{ "t": 0.4, "v": [0, 1] }, { "t": 1.1, "v": [1, 1], "ease": "easeOutCubic" }] },
+        { "id": "title-sub", "type": "text", "text": "一句话说清它是什么 · ONE LINE", "start": 0.7, "fontSize": 40, "fontWeight": 500,
+          "letterSpacing": 6, "color": "#f8fafcd9", "position": [960, 664], "animIn": { "type": "fade", "duration": 0.6 } }
+      ] },
+      { "id": "cap1", "type": "group", "start": "@feature1.start+0.5", "end": "@feature1.end-0.3", "fadeOut": 0.3, "clips": [
+        { "style": "scrim" }, { "style": "capBar" },
+        { "id": "cap1-main", "style": "capMain", "text": "第一个卖点 Feature one" },
+        { "id": "cap1-sub", "style": "capSub", "text": "一句补充说明 · A SHORT DETAIL" }
+      ] },
+      { "id": "cap2", "type": "group", "start": "@feature2.start+0.4", "end": "@feature2.end-0.3", "fadeOut": 0.3, "clips": [
+        { "style": "scrim" }, { "style": "capBar" },
+        { "id": "cap2-main", "style": "capMain", "text": "第二个卖点 Feature two" },
+        { "id": "cap2-sub", "style": "capSub", "text": "一句补充说明 · A SHORT DETAIL" }
+      ] },
+      { "id": "cap3", "type": "group", "start": "@feature3.start+0.4", "end": "@feature3.end-0.5", "fadeOut": 0.3, "clips": [
+        { "style": "scrim" }, { "style": "capBar" },
+        { "id": "cap3-main", "style": "capMain", "text": "第三个卖点 Feature three" },
+        { "id": "cap3-sub", "style": "capSub", "text": "一句补充说明 · A SHORT DETAIL" }
+      ] },
+      { "id": "end-text", "type": "group", "start": "@end.start+0.8", "end": "@end.end", "fadeOut": 1, "clips": [
+        { "id": "end-name", "type": "text", "text": "品牌名 BRAND", "fontSize": 84, "fontWeight": 800, "color": "$ink", "position": [960, 640],
+          "animIn": { "type": "blurIn", "duration": 0.7 } },
+        { "id": "end-line", "type": "text", "text": "example.com", "start": 0.5, "fontSize": 36, "letterSpacing": 4, "color": "$accent",
+          "position": [960, 724], "animIn": { "type": "fade", "duration": 0.6 } }
+      ] }
+    ] },
+    // music: the placeholder's final hit is at 16 s — the start of the end card (beat 32)
+    { "id": "music", "type": "audio", "clips": [
+      { "id": "bgm", "type": "audio", "src": "media/music.mp3", "start": 0, "end": "40b", "fadeIn": 0.3, "fadeOut": 1.5 }
+    ] }
+  ]
+}

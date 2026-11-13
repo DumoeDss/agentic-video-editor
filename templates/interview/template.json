@@ -1,0 +1,12 @@
+{
+  "order": 2,
+  "title": "Talking head / interview",
+  "titleZh": "口播 / 访谈",
+  "description": "an opening card, the recording with a name lower third and captions, a closing card; music ducked under the voice (24 s, 1920×1080)",
+  "descriptionZh": "片头卡、带人名条和字幕的口播画面、片尾卡；配乐在人声下自动压低（24 秒，1920×1080）",
+  "components": ["lt-bar"],
+  "placeholders": [
+    { "file": "media/talk.mp4", "kind": "video", "size": [1280, 720], "duration": 16, "colors": ["#1f2937", "#334155", "#64748b"], "voice": true, "seed": 5 },
+    { "file": "media/music.mp3", "kind": "music", "duration": 24, "bpm": 100, "hitAt": 20 }
+  ]
+}

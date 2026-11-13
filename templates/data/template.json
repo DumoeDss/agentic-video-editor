@@ -1,0 +1,12 @@
+{
+  "order": 4,
+  "title": "Data short",
+  "titleZh": "数据短片",
+  "description": "a title, a growing bar chart with counting values, a big number card, a before/after comparison (20 s, 1920×1080)",
+  "descriptionZh": "标题、逐条生长且数字递增的柱状图、大数字卡片、前后对比（20 秒，1920×1080）",
+  "components": ["card-data", "card-compare"],
+  "placeholders": [
+    { "file": "media/backdrop.mp4", "kind": "video", "size": [1280, 720], "duration": 20, "colors": ["#0b1020", "#1e3a8a", "#0f766e"], "type": "linear", "seed": 21 },
+    { "file": "media/music.mp3", "kind": "music", "duration": 22, "bpm": 110, "hitAt": 18.55 }
+  ]
+}

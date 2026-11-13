@@ -1,0 +1,57 @@
+{
+  // 数据短片 · Data short (ave init --template data)
+  // A title, a bar chart that grows, one big number, a before/after comparison, an end line — over a slowly
+  // moving background. Charts are native shapes and counters (sharp, editable, deterministic); the number
+  // and the comparison are the built-in title components card-data and card-compare (components/).
+  //   - the bars: "repeat" makes four bars, values and labels from one template each ("vars": one per copy)
+  //   - scene lengths: in beats (110 BPM); change a scene's "duration" and the rest follows
+  "schemaVersion": 1,
+  "name": "data",
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#0b1020" },
+  "bpm": 110,
+  "audio": { "loudness": -14 },
+  "constants": { "bar": "#38bdf8", "muted": "#94a3b8" },
+  "styles": {
+    "heading": { "type": "text", "fontSize": 60, "fontWeight": 800, "position": [960, 170], "animIn": { "type": "slideUp", "duration": 0.6 } },
+    "grow": { "anchor": [0.5, 1], "scale": [{ "t": 0, "v": [1, 0] }, { "t": 0.9, "v": [1, 1], "ease": "easeOutCubic" }] }
+  },
+  "tracks": [
+    { "id": "bg", "type": "visual", "clips": [
+      { "id": "backdrop", "type": "video", "src": "media/backdrop.mp4", "start": 0, "end": "36b", "muted": true, "opacity": 0.35 }
+    ] },
+    { "id": "scenes", "type": "visual", "sequence": true, "clips": [
+      { "id": "intro", "type": "group", "start": 0, "duration": "6b", "fadeIn": 0.4, "clips": [
+        { "id": "intro-title", "type": "text", "text": "2026 年度报告", "fontSize": 120, "fontWeight": 800, "position": [960, 500], "animIn": { "type": "chars", "duration": 0.9 } },
+        { "id": "intro-sub", "type": "text", "text": "ANNUAL REPORT · 数字一览", "start": 0.6, "fontSize": 40, "letterSpacing": 6, "color": "$muted", "position": [960, 610],
+          "animIn": { "type": "fade", "duration": 0.6 } }
+      ] },
+      { "id": "chart", "type": "group", "duration": "12b", "transitionIn": { "type": "push", "duration": 0.6 }, "clips": [
+        { "id": "chart-title", "style": "heading", "text": "季度营收 Revenue (M)" },
+        { "id": "axis", "type": "shape", "size": [1240, 4], "fill": "#475569", "position": [960, 862] },
+        { "id": "bar-{n}", "type": "shape", "style": "grow", "fill": "$bar", "radius": 6, "size": [160, 240], "position": [570, 860], "start": 0.4,
+          "repeat": { "count": 4, "stagger": 0.15, "offset": [260, 0], "vars": { "size": [[160, 240], [160, 380], [160, 300], [160, 520]] } } },
+        { "id": "value-{n}", "type": "text", "fontSize": 44, "fontWeight": 800, "anchor": [0.5, 1], "position": [570, 604], "start": 0.4,
+          "counter": { "from": 0, "to": 12.4, "decimals": 1, "duration": 0.9 },
+          "repeat": { "count": 4, "stagger": 0.15, "offset": [260, 0],
+                      "vars": { "position": [[570, 604], [830, 464], [1090, 544], [1350, 324]],
+                                "counter": [{ "from": 0, "to": 12.4, "decimals": 1, "duration": 0.9 }, { "from": 0, "to": 19.0, "decimals": 1, "duration": 0.9 },
+                                            { "from": 0, "to": 15.2, "decimals": 1, "duration": 0.9 }, { "from": 0, "to": 26.8, "decimals": 1, "duration": 0.9 }] } } },
+        { "id": "label-{n}", "type": "text", "text": "Q{n}", "fontSize": 36, "color": "$muted", "position": [570, 900], "repeat": { "count": 4, "offset": [260, 0] } }
+      ] },
+      { "id": "big-number", "type": "group", "duration": "8b", "transitionIn": { "type": "push", "duration": 0.6 }, "clips": [
+        { "id": "users", "type": "html", "src": "components/card-data/clip.html",
+          "vars": { "label": "月活跃用户 Monthly users", "value": 128.6, "suffix": " 万", "note": "▲ 12.4% 同比 YoY", "accent": "#22c55e" } }
+      ] },
+      { "id": "compare", "type": "group", "duration": "8b", "transitionIn": { "type": "push", "duration": 0.6 }, "clips": [
+        { "id": "before-after", "type": "html", "src": "components/card-compare/clip.html",
+          "vars": { "title": "转化率 Conversion", "leftLabel": "改版前 Before", "leftValue": 42, "rightLabel": "改版后 After", "rightValue": 78, "unit": "%" } }
+      ] },
+      { "id": "outro", "type": "group", "duration": "2b", "fadeOut": 0.6, "clips": [
+        { "id": "outro-line", "type": "text", "text": "数据来源 · Source: 示例", "fontSize": 36, "color": "$muted", "position": [960, 540], "animIn": { "type": "fade", "duration": 0.3 } }
+      ] }
+    ] },
+    { "id": "music", "type": "audio", "clips": [
+      { "id": "bgm", "type": "audio", "src": "media/music.mp3", "start": 0, "end": "36b", "fadeIn": 0.4, "fadeOut": 1.5 }
+    ] }
+  ]
+}

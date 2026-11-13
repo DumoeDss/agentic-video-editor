@@ -1,0 +1,49 @@
+{
+  // 口播 / 访谈 · Talking head (ave init --template interview)
+  // An opening card, the talk with a name lower third and captions, a closing card; music under the
+  // voice (it ducks while the talk track has sound). Replace media/talk.mp4 with your recording.
+  //   - captions: one clip per line on the "captions" sequence track — each starts where the previous ends
+  //   - the lower third is the built-in title component lt-bar (components/lt-bar/): its words are its "vars"
+  "schemaVersion": 1,
+  "name": "interview",
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#0b0f17" },
+  "audio": { "loudness": -14 },
+  "constants": { "accent": "#38bdf8" },
+  "styles": {
+    "caption": { "type": "text", "fontSize": 46, "fontWeight": 600, "maxWidth": 1500, "position": [960, 972],
+      "background": { "color": "#000000a6", "padding": [10, 22], "radius": 8 }, "animIn": { "type": "fade", "duration": 0.15 } }
+  },
+  "tracks": [
+    { "id": "talk", "type": "visual", "sequence": true, "clips": [
+      { "id": "open", "type": "group", "start": 0, "duration": 3.5, "clips": [
+        { "type": "gradient", "gradient": { "type": "linear", "angle": 160, "stops": [{ "offset": 0, "color": "#0f172a" }, { "offset": 1, "color": "#1e293b" }] } },
+        { "id": "open-kicker", "type": "text", "text": "第 1 期 · EPISODE 1", "fontSize": 34, "fontWeight": 700, "letterSpacing": 6, "color": "$accent",
+          "position": [960, 440], "animIn": { "type": "fade", "duration": 0.5 } },
+        { "id": "open-title", "type": "text", "text": "访谈标题 The Interview", "fontSize": 104, "fontWeight": 800, "position": [960, 540], "start": 0.2,
+          "animIn": { "type": "chars", "duration": 0.9, "spread": 0.6 } }
+      ] },
+      // the recording: its own sound is the voice
+      { "id": "rec", "type": "video", "src": "media/talk.mp4", "duration": 16, "transitionIn": { "type": "crossfade", "duration": 0.5 } },
+      { "id": "close", "type": "group", "duration": 4, "transitionIn": { "type": "crossfade", "duration": 0.5 }, "fadeOut": 1, "clips": [
+        { "type": "gradient", "gradient": { "type": "linear", "angle": 160, "stops": [{ "offset": 0, "color": "#0f172a" }, { "offset": 1, "color": "#1e293b" }] } },
+        { "id": "close-thanks", "type": "text", "text": "谢谢观看", "fontSize": 96, "fontWeight": 800, "position": [960, 500], "animIn": { "type": "blurIn", "duration": 0.7 } },
+        { "id": "close-handle", "type": "text", "text": "@频道名 · example.com", "fontSize": 36, "color": "$accent", "position": [960, 600], "start": 0.4,
+          "animIn": { "type": "fade", "duration": 0.6 } }
+      ] }
+    ] },
+    { "id": "lower-thirds", "type": "visual", "clips": [
+      { "id": "guest", "type": "html", "src": "components/lt-bar/clip.html", "start": "@rec.start+1", "duration": 5,
+        "vars": { "name": "嘉宾姓名", "role": "职位 · Organization", "accent": "$accent", "place": "left" } }
+    ] },
+    { "id": "captions", "type": "visual", "sequence": true, "clips": [
+      { "id": "cap-1", "style": "caption", "start": "@rec.start+0.5", "duration": 3, "text": "第一句字幕写在这里。" },
+      { "id": "cap-2", "style": "caption", "duration": 3.4, "text": "The second line of the captions goes here." },
+      { "id": "cap-3", "style": "caption", "duration": 3.2, "text": "一行太长的字幕会在 maxWidth 处自动换行，不会跑出画面。" },
+      { "id": "cap-4", "style": "caption", "duration": 3, "text": "最后一句字幕。The last line." }
+    ] },
+    // music under the voice: down 14 dB while the "talk" track has sound
+    { "id": "music", "type": "audio", "duck": { "under": "talk", "amount": -14, "release": 0.8 }, "clips": [
+      { "id": "bgm", "type": "audio", "src": "media/music.mp3", "start": 0, "end": "@close.end", "volume": 0.7, "fadeIn": 0.5, "fadeOut": 2 }
+    ] }
+  ]
+}

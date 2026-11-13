@@ -19,6 +19,10 @@ on a `sequence` track), **named styles and constants**, and **rich text runs**; 
 loop with the exact commands, which building block to use, 13 recipes to copy, and a checklist before
 delivering, one topic at a time (`ave guide --list`).
 
+**Templates**: `node ave.mjs init film.json --template promo` (also `interview`, `vertical`, `data`, `lyric-mv`)
+writes a complete commented project with placeholder media — replace the media and the words
+([docs/templates.md](docs/templates.md)); the editor's *New…* does the same.
+
 ## Install
 
 Requirements: Windows/macOS/Linux, **Node.js ≥ 22.18** (tested with 24.15; TypeScript runs natively, no

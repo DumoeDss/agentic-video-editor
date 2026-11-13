@@ -1,0 +1,14 @@
+{
+  "order": 5,
+  "title": "Lyric video",
+  "titleZh": "歌词 MV",
+  "description": "animated lyrics (your local lyric-motion engine) over darkened footage on the song's beat grid, a title card (18 s, 1920×1080)",
+  "descriptionZh": "按歌曲节拍的歌词动效层（需要本机的歌词动效引擎）叠在压暗的画面上，片头歌名（18 秒，1920×1080）",
+  "files": ["lyrics/song.lrc"],
+  "needs": "lyric-engine",
+  "placeholders": [
+    { "file": "media/plate1.mp4", "kind": "video", "size": [1280, 720], "duration": 9, "colors": ["#0b1324", "#312e81", "#be185d"], "seed": 11 },
+    { "file": "media/plate2.mp4", "kind": "video", "size": [1280, 720], "duration": 11, "colors": ["#0c1a1a", "#0f766e", "#7c3aed"], "type": "spiral", "seed": 12 },
+    { "file": "media/music.mp3", "kind": "music", "duration": 20, "bpm": 120, "hitAt": 14 }
+  ]
+}

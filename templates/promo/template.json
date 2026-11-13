@@ -1,0 +1,16 @@
+{
+  "order": 1,
+  "title": "Product promo",
+  "titleZh": "产品宣传片",
+  "description": "five scenes on the beat, captions on a dark band, one grade, music ending on the end card (20 s, 1920×1080)",
+  "descriptionZh": "五个按拍子排列的场景、压暗衬底上的字幕、整片调色、配乐收在落版上（20 秒，1920×1080）",
+  "placeholders": [
+    { "file": "media/shot1.mp4", "kind": "video", "size": [1280, 720], "duration": 5, "colors": ["#0b1324", "#1d4ed8", "#0ea5e9"], "seed": 1 },
+    { "file": "media/shot2.mp4", "kind": "video", "size": [1280, 720], "duration": 5, "colors": ["#1a0b2e", "#7c3aed", "#ec4899"], "seed": 2 },
+    { "file": "media/shot3.mp4", "kind": "video", "size": [1280, 720], "duration": 5, "colors": ["#0b2318", "#059669", "#a3e635"], "type": "linear", "seed": 3 },
+    { "file": "media/shot4.mp4", "kind": "video", "size": [1280, 720], "duration": 5, "colors": ["#2a1505", "#ea580c", "#facc15"], "seed": 4 },
+    { "file": "media/music.mp3", "kind": "music", "duration": 22, "bpm": 120, "hitAt": 16 },
+    { "file": "media/whoosh.wav", "kind": "whoosh" },
+    { "file": "media/logo.png", "kind": "logo", "color": "#f5b942" }
+  ]
+}

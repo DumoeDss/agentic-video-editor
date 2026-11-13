@@ -1,0 +1,14 @@
+{
+  "order": 3,
+  "title": "Vertical short",
+  "titleZh": "竖屏短视频",
+  "description": "1080×1920: a hook at the top, four shots cut on the beat, big captions over a dark band, a call to action (15 s)",
+  "descriptionZh": "1080×1920：顶部钩子标题、按拍子切换的四个镜头、压暗衬底上的大字幕、结尾引导关注（15 秒）",
+  "placeholders": [
+    { "file": "media/v1.mp4", "kind": "video", "size": [720, 1280], "duration": 5, "colors": ["#111827", "#be123c", "#f97316"], "seed": 31 },
+    { "file": "media/v2.mp4", "kind": "video", "size": [720, 1280], "duration": 4, "colors": ["#0b1324", "#2563eb", "#22d3ee"], "type": "linear", "seed": 32 },
+    { "file": "media/v3.mp4", "kind": "video", "size": [720, 1280], "duration": 4, "colors": ["#14081f", "#9333ea", "#f0abfc"], "seed": 33 },
+    { "file": "media/v4.mp4", "kind": "video", "size": [720, 1280], "duration": 4, "colors": ["#052e16", "#16a34a", "#bef264"], "type": "spiral", "seed": 34 },
+    { "file": "media/music.mp3", "kind": "music", "duration": 16, "bpm": 128, "hitAt": 12.19 }
+  ]
+}

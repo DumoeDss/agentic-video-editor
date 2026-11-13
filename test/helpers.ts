@@ -8,13 +8,17 @@ import { scanHtmlDoc } from '../src/core/html-doc.ts';
 
 /** Documents of fake HTML clip files (".html" srcs), by src. */
 export const fakeHtml = new Map<string, string>();
+/** Fake media: the length of a file, when a test needs another one than the default. */
+export const fakeDuration = new Map<string, number>();
 
 /** Sources of fake custom shader files (".glsl" srcs), by src. */
 export const fakeShaders = new Map<string, string>();
 
 /** Fake media: a 10 s 1280x720 30 fps video with audio, unless the name says otherwise: png/jpg/webp an image, wav a 4 s and mp3/m4a a 120 s audio file. */
 export function fakeAsset(src: string): AssetInfo {
-  const id = src.replace(/[^a-z0-9]/gi, '').slice(0, 12).toLowerCase() || 'x';
+  // (long names that start alike — components/card-data/…, components/card-compare/… — stay apart)
+  const plain = src.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'x';
+  const id = plain.length <= 12 ? plain : plain.slice(0, 12) + [...src].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
   if (src.includes('missing')) throw new Error('missing');
   if (src.endsWith('.glsl')) {
     const text = fakeShaders.get(src);
@@ -27,12 +31,12 @@ export function fakeAsset(src: string): AssetInfo {
     return { id, path: '/abs/' + src, url: `/html/${id}/index.html?v=1`, kind: 'html', version: '1', html: scanHtmlDoc(text), deps: ['/abs/' + src] };
   }
   if (/\.(jpe?g|webp)$/.test(src)) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'image', version: '1', width: 1600, height: 1000 };
-  if (/\.(mp3|m4a)$/.test(src)) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'audio', version: '1', duration: 120, hasAudio: true };
+  if (/\.(mp3|m4a)$/.test(src)) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'audio', version: '1', duration: fakeDuration.get(src) ?? 120, hasAudio: true };
   if (src.endsWith('.png')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'image', version: '1', width: 800, height: 400 };
-  if (src.endsWith('.wav')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'audio', version: '1', duration: 4, hasAudio: true };
+  if (src.endsWith('.wav')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'audio', version: '1', duration: fakeDuration.get(src) ?? 4, hasAudio: true };
   if (src.endsWith('.ttf')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'font', version: '1' };
   if (/\.m?js$/.test(src)) return { id, path: '/abs/' + src, url: `/mod/${id}/module.js?v=1`, kind: 'module', version: '1', exports: src.includes('noexport') ? ['init'] : ['init', 'render'] };
-  return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'video', version: '1', width: 1280, height: 720, duration: 10, fps: 30, hasVideo: true, hasAudio: true, videoStart: 0, formatStart: 0 };
+  return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'video', version: '1', width: 1280, height: 720, duration: fakeDuration.get(src) ?? 10, fps: 30, hasVideo: true, hasAudio: true, videoStart: 0, formatStart: 0 };
 }
 
 export interface Checked {

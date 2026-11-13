@@ -4,8 +4,9 @@ import { describeParam, paramMeta } from '../../core/param-meta.ts';
 import { listPresets } from '../../hyperframes/preset.ts';
 import { TEXT_ANIMATIONS } from '../../presets/text-animations.ts';
 import { gradeListing } from '../grade-list.ts';
+import { listTemplates } from '../../server/templates.ts';
 
-export const usage = 'ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks] [--project p.json] [--json]';
+export const usage = 'ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|templates] [--project p.json] [--json]';
 
 /** Short human description of a zod schema (params of plugins). */
 export function describeSchema(s: any): string {
@@ -101,6 +102,8 @@ export async function listCmd(argv: string[]): Promise<number> {
       license: c.meta.license,
     })),
     grade: gradeListing().layers,
+    // project templates (ave init --template <id>)
+    templates: listTemplates().map((t) => ({ name: t.id, description: `${t.title}: ${t.description}`, canvas: `${t.canvas.width}x${t.canvas.height} @ ${t.canvas.fps}` })),
   };
   // the styles ("look") of lyric motion clips come from the user's local engine: listed on request only
   if (positionals[0] === 'lyric-looks') return lyricLooks(!!values.json);
