@@ -115,6 +115,7 @@ export function checkHtmlClip(clip: RClip, asset: AssetInfo, env: HtmlCheckEnv):
       } else if (d.type === 'bool') {
         if (typeof x !== 'boolean') msg = `must be true or false, got ${JSON.stringify(x)}`;
       } else if (typeof x !== 'string') msg = `must be ${d.type === 'text' ? 'text' : `a ${d.type === 'color' ? 'color' : 'file path'} string`}, got ${JSON.stringify(x)}`;
+      else if (d.options && !d.options.includes(x)) msg = `must be one of ${d.options.map((o) => JSON.stringify(o)).join(', ')}, got ${JSON.stringify(x)}`;
       else if (d.type === 'color' && !env.isColor(x)) msg = `invalid color ${JSON.stringify(x)} (e.g. "#ff7ab6", "rgb(255,122,182)")`;
       if (msg) {
         env.err(vp, `var "${k}" (${d.type}, ${where(d.line)}): ${msg}`);

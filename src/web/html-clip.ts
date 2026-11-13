@@ -444,6 +444,15 @@ export class HtmlClipInstance {
     }
     this.checkErrors(from, 'seek');
     this.forwardWarnings(ctx);
+    // work a seek handed over (hyperframes "hf-seek" waitUntil): done before the picture is taken
+    const pending: Array<Promise<unknown>> | undefined = this.win.__avePending;
+    if (pending?.length) {
+      try {
+        await Promise.all(pending.splice(0));
+      } catch (e) {
+        throw new Error(`seek (a promise given to waitUntil): ${this.describe(e)}`);
+      }
+    }
     // text that appears at this time may need a font that is not loaded yet
     if (this.doc.fonts.status !== 'loaded') await this.doc.fonts.ready;
     this.stats.seekMs += performance.now() - t0;

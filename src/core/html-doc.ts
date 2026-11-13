@@ -25,6 +25,10 @@ export interface HtmlVarDecl {
   animatable: boolean;
   /** text: edited in a multi-line box */
   multiline?: boolean;
+  /** text: the only values allowed (a choice in the inspector) */
+  options?: string[];
+  /** a short name for the inspector */
+  label?: string;
   line: number;
 }
 
@@ -80,6 +84,8 @@ export interface HtmlDocInfo {
   problems: Array<{ line: number; message: string }>;
   /** inline clips ("html" field): the document text itself */
   inline?: string;
+  /** <meta name="ave-runtime" content="…">: the runtime the document was written for ("hyperframes": converted by ave import hyperframes) */
+  runtime?: string;
 }
 
 /** GSAP plugins the tool can load into a clip (deterministic when driven by a paused timeline). */
@@ -293,6 +299,13 @@ function parseVars(json: string, line: number, problems: HtmlDocInfo['problems']
       problems.push({ line, message: `var "${name}" (${type}): "default" must be a ${want}, got ${JSON.stringify(def)}` });
       continue;
     }
+    let options: string[] | undefined;
+    if (decl.options !== undefined) {
+      if (type !== 'text' || !Array.isArray(decl.options) || !decl.options.length || !decl.options.every((o: unknown) => typeof o === 'string'))
+        problems.push({ line, message: `var "${name}": "options" must be a non-empty list of strings, for a text var` });
+      else if (!decl.options.includes(def)) problems.push({ line, message: `var "${name}": its default ${JSON.stringify(def)} is not one of its options (${decl.options.join(', ')})` });
+      else options = decl.options;
+    }
     if (type === 'number') {
       for (const k of ['min', 'max', 'step'] as const)
         if (decl[k] !== undefined && typeof decl[k] !== 'number') problems.push({ line, message: `var "${name}": "${k}" must be a number` });
@@ -306,6 +319,8 @@ function parseVars(json: string, line: number, problems: HtmlDocInfo['problems']
       ...(typeof decl.max === 'number' ? { max: decl.max } : {}),
       ...(typeof decl.step === 'number' ? { step: decl.step } : {}),
       ...(typeof decl.description === 'string' ? { description: decl.description } : {}),
+      ...(typeof decl.label === 'string' ? { label: decl.label } : {}),
+      ...(options ? { options } : {}),
       animatable: type === 'number' && decl.animatable !== false,
       ...(type === 'text' && (decl.multiline || (typeof def === 'string' && def.includes('\n'))) ? { multiline: true } : {}),
       line,
@@ -410,6 +425,12 @@ export function scanHtmlDoc(text: string): HtmlDocInfo {
   // style="…"
   const styleAttr = /\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
   while ((m = styleAttr.exec(src))) scanCss(m[1] ?? m[2] ?? '', m.index, 'style attribute');
+  // <meta name="ave-runtime" content="hyperframes">
+  const metaRe = /<meta\b([^>]*)>/gi;
+  while ((m = metaRe.exec(src))) {
+    const a = parseAttrs(m[1]);
+    if ((a.name ?? '').toLowerCase() === 'ave-runtime' && a.content) info.runtime = a.content.trim().toLowerCase();
+  }
   // <link>
   const linkRe = /<link\b([^>]*)>/gi;
   while ((m = linkRe.exec(src))) {

@@ -44,7 +44,8 @@ const gsapDriver: HtmlDriverDef = {
     files: (info) => ['gsap.min.js', ...GSAP_PLUGINS.filter((p) => info.gsapPlugins.includes(p)).map((p) => `${p}.min.js`)],
     setup: GSAP_SETUP,
   },
-  detect: (info) => info.usesGsap,
+  // documents converted from hyperframes get their own driver (it loads GSAP too)
+  detect: (info) => info.usesGsap && info.runtime !== 'hyperframes',
   attach(win, env) {
     const gsap = win.gsap;
     if (!gsap) throw new Error('GSAP did not load into the clip (driver "gsap")');

@@ -221,7 +221,7 @@ test('GSAP seek protocol: rewind without callbacks, then forward with them (t = 
   seekGsap(tl, -1);
   assert.deepEqual(calls, [[0, true], [1.5, false], [0, true], [1e-6, false], [0, true]]);
   const d = reg().htmlDrivers;
-  assert.deepEqual(d.names().sort(), ['css', 'custom', 'gsap']);
+  assert.deepEqual(d.names().sort(), ['css', 'custom', 'gsap', 'hyperframes']);
   assert.equal(d.get('gsap')!.vendor!.lib, 'gsap');
   // GSAP and the plugins the document uses — by class name or by property (drawSVG, morphSVG …)
   const files = d.get('gsap')!.vendor!.files(scanHtmlDoc('<script>gsap.to(".a", { drawSVG: "0%" }); SplitText.create(".t"); gsap.to(".b", { y: 9, ease: "bounce({strength: 0.6})" })</script>'));

@@ -76,6 +76,7 @@ A driver puts the document at the clip time. `ave list html-drivers` lists them;
 | `gsap` | `"auto"` picks it when the document uses GSAP | loads GSAP into the clip (`gsap` and the plugins the code names: SplitText, DrawSVGPlugin, MorphSVGPlugin, MotionPathPlugin, TextPlugin, ScrambleTextPlugin, CustomEase …), stops GSAP's ticker, and every frame puts the clip's timelines at the clip time |
 | `css` | `"auto"` for documents without GSAP | CSS animations and Web Animations (`element.animate`) are paused and set to the clip time |
 | `custom` | `"auto"` when the document registers a seek function and uses no GSAP | the document positions itself: `ave.onSeek((t, vars) => …)` or `window.__seek = (t) => …` |
+| `hyperframes` | `"auto"` for documents converted by `ave import hyperframes` (`<meta name="ave-runtime" content="hyperframes">`) | GSAP as above plus what the hyperframes runtime gives a composition: its eases, nested `window.__timelines`, `data-start`/`data-duration` visibility, the `hf-seek` event, `window.__hyperframes` — see [hyperframes.md](hyperframes.md) |
 
 CSS / Web Animations pinning and `ave.onSeek` functions are active for **every** clip, whatever the
 driver (otherwise CSS animations would run on the wall clock).
@@ -200,9 +201,13 @@ A document declares its variables in a JSON block:
   "accent": { "type": "color",  "default": "#ff7ab6" },
   "value":  { "type": "number", "default": 42, "min": 0, "max": 100 },
   "logo":   { "type": "image",  "default": "logo.png" },
-  "dark":   { "type": "bool",   "default": false } }
+  "dark":   { "type": "bool",   "default": false },
+  "unit":   { "type": "text",   "default": "letter", "options": ["letter", "word"], "label": "Split unit" } }
 </script>
 ```
+
+`"options"` (text vars) lists the only values allowed (the inspector shows a choice); `"label"` is
+the name the inspector shows; `"description"` its tooltip.
 
 The clip gives values in `"vars"`; **numbers can have keyframes** (`"value": [{"t": 0, "v": 10}, {"t": 2, "v": 80}]`)
 unless declared `"animatable": false`. The document reads them as:
