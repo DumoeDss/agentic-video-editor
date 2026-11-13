@@ -2297,7 +2297,7 @@ await step('lyric motion determinism: every frame with 4 workers == 1 worker; sh
   return lines.join('\n');
 });
 
-await step('lyric motion: render (ffprobe), nothing leaves the machine (requests recorded; also with "network": "offline"), CPU only (no GPU browser, 4 workers)', async () => {
+await step('lyric motion: render (ffprobe), nothing leaves the machine (requests recorded; also with "network": "offline"), CPU only (no GPU browser, 4 workers); warm render browsers of the daemon == a fresh Chrome', async () => {
   if (!lyricEngine.engine) return lyricSkipped();
   const dir = path.join(outDir, 'lyric');
   fs.mkdirSync(dir, { recursive: true });
@@ -2308,7 +2308,15 @@ await step('lyric motion: render (ffprobe), nothing leaves the machine (requests
   assert(!/network:/.test(r.stderr) && !(j.warnings ?? []).some((w: string) => /network:/.test(w)), `network warnings: ${r.stderr}`);
   const v = JSON.parse(sh('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', out]).stdout).streams.find((s: any) => s.codec_type === 'video');
   assert(v.width === 1920 && v.height === 1080 && parseInt(v.nb_frames, 10) === 525, `video ${v.width}x${v.height} ${v.nb_frames}`);
-  lines.push(`render ${path.basename(out)}: ${j.frames} frames 1080p in ${(j.elapsedMs / 1000).toFixed(1)} s (${j.secondsPerVideoSecond} s per video second), no network warning`);
+  lines.push(`render ${path.basename(out)}: ${j.frames} frames 1080p in ${(j.elapsedMs / 1000).toFixed(1)} s (${j.secondsPerVideoSecond} s per video second), no network warning (${j.warmBrowsers} warm browser(s))`);
+  // the same frames with warm browsers of the render daemon (leased: the daemon runs since the frame job above) and with a fresh Chrome
+  const part = (o: string, ...extra: string[]) => JSON.parse(sh(process.execPath, ['ave.mjs', 'render', LYRIC_EXAMPLES[0], '-o', path.join(dir, o), '--from', '9', '--to', '10.5', '--no-audio', '--json', ...extra]).stdout);
+  const pw = part('part-warm.mp4');
+  const pf = part('part-fresh.mp4', '--no-daemon');
+  assert(pw.warmBrowsers > 0 && pf.warmBrowsers === 0, `warm browsers: ${pw.warmBrowsers} / --no-daemon ${pf.warmBrowsers}`);
+  const md5 = (o: string) => sh('ffmpeg', ['-v', 'error', '-i', path.join(dir, o), '-f', 'framemd5', '-']).stdout.split('\n').filter((l) => l && !l.startsWith('#')).join('\n');
+  assert(md5('part-warm.mp4') === md5('part-fresh.mp4'), 'warm daemon browsers and a fresh Chrome rendered different frames');
+  lines.push(`render 9–10.5 s (${pw.frames} frames) with ${pw.warmBrowsers} warm daemon browser(s) and with --no-daemon (fresh Chrome): identical frames (framemd5)`);
   // CPU only: the engine module is a CPU module, so the project keeps the GPU off and the default worker count
   const { loadProject } = await import('../src/server/project-loader.ts');
   const { needsGpu, launchBrowser } = await import('../src/server/browser.ts');
