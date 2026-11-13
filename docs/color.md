@@ -518,7 +518,8 @@ footage.mp4]` renders them all side by side with the numbers):
 On the dark 3D plate (mean luma 31 %) none of them clips white and only the hard ones crush more
 black: Noir 6.3 %, Bleach bypass 3.9 % of the pixels, the others at most 1.7 % (the shot itself: 0.4 %); Day
 for night darkens it to a mean of 19 % with no pixel crushed. On the saturated test graphic none clips
-more white than the picture itself (1.6 %; Noir 1.7 %).
+more white than the picture itself (1.6 %; Noir 1.7 %). Film print and Faded matte lift black by design
+(pure black comes out at 3.2 % and 7 % luma): a very dark shot gets brighter by about that much.
 
 More presets are files `<id>.json` — `{ "name", "description", "category", "grade": [ … ] }` — in the
 project's **`grades/`** folder (next to the project file) or in a shared library, the folder named by

@@ -22,7 +22,19 @@ function changedLines(a: string, b: string): number {
 export async function colorPresetSteps(step: Step, h: Helpers): Promise<void> {
   const { root, dir, sh, ave, assert, A, write, withPreview, film } = h;
 
-  await step('grade presets: 12 built-in starting points rendered on dark footage and on saturated graphics (contact sheet + numbers): none clips white beyond the picture, crushes the dark shot or blacks it out', () => {
+  await step('grade presets: 12 built-in starting points rendered on dark footage and on saturated graphics (contact sheet + numbers): none clips white beyond the picture, crushes the dark shot or blacks it out', async () => {
+    // the display luma (%) a preset gives to pure black (the CPU reference): a lifted-toe look (film
+    // print, faded matte) raises a dark shot by that much by design
+    await import('../src/core/registries.ts');
+    const { reg } = await import('../src/core/hub.ts');
+    const { GRADE_PRESETS } = await import('../src/presets/grade-presets.ts');
+    const { gradeCpu } = await import('../src/core/grade/reference.ts');
+    const { resolveInputSpace } = await import('../src/core/grade/spaces.ts');
+    const blackLevel = (id: string) => {
+      const layers = GRADE_PRESETS.find((p) => p.id === id)!.grade.map((l) => reg().gradeLayers.require(l.type as string).schema().parse(l) as Record<string, any>);
+      const q = gradeCpu(layers, resolveInputSpace('rec709'), [0, 0, 0])!.out;
+      return Math.max(0, (0.2126 * q[0] + 0.7152 * q[1] + 0.0722 * q[2]) * 100);
+    };
     const plate = path.join(root, 'promo', 'assets', 'plate2.mp4');
     const out = path.join(dir, 'presets');
     const args = ['scripts/grade-presets-sheet.ts', '--out', out, ...(fs.existsSync(plate) ? ['--plate', plate, '--at', '6'] : [])];
@@ -36,10 +48,31 @@ export async function colorPresetSteps(step: Step, h: Helpers): Promise<void> {
       const g = s['saturated graphics'];
       // white: never more than the picture had; the dark shot keeps a recognizable level
       assert(g.white <= o['saturated graphics'].white + 0.2 && d.white <= o['dark footage'].white + 0.2, `${id}: clips white (${d.white} / ${g.white} %)`);
-      // (a very dark shot: a milky-black preset may add a couple of points)
-      assert(d.meanLuma >= o['dark footage'].meanLuma * 0.4 && d.meanLuma <= Math.max(o['dark footage'].meanLuma * 1.4, o['dark footage'].meanLuma + 2), `${id}: dark shot mean luma ${d.meanLuma} % (original ${o['dark footage'].meanLuma} %)`);
+      // brighter by at most 40 % or 2 points, plus the preset's own black level (a lifted toe is a look,
+      // an exposure push on a dark shot is not)
+      const lift = blackLevel(id);
+      const od = o['dark footage'].meanLuma;
+      assert(d.meanLuma >= od * 0.4 && d.meanLuma <= Math.max(od * 1.4, od + 2) + lift, `${id}: dark shot mean luma ${d.meanLuma} % (original ${od} %, the preset's black ${lift.toFixed(1)} %)`);
       assert(g.black <= o['saturated graphics'].black + 1, `${id}: crushes the graphic (${g.black} %)`);
-      lines.push(`${id.padEnd(15)} dark: luma ${d.meanLuma} % (was ${o['dark footage'].meanLuma}) black ${d.black} % · graphics: luma ${g.meanLuma} % sat ${g.sat} (was ${o['saturated graphics'].sat}) white ${g.white} %`);
+      lines.push(`${id.padEnd(15)} dark: luma ${d.meanLuma} % (was ${od}; black → ${lift.toFixed(1)} %) black ${d.black} % · graphics: luma ${g.meanLuma} % sat ${g.sat} (was ${o['saturated graphics'].sat}) white ${g.white} %`);
+    }
+    if (fs.existsSync(plate)) {
+      // docs/color.md quotes these numbers of the 3D plate: they are the ones measured here
+      const doc = fs.readFileSync(path.join(root, 'docs', 'color.md'), 'utf8').replace(/\s+/g, ' ');
+      const para = /On the dark 3D plate .*?more white than the picture itself \([^)]*\)/.exec(doc)?.[0] ?? '';
+      const dk = (id: string) => stats[id]['dark footage'];
+      const hard = ['noir', 'bleach-bypass'];
+      const others = Math.max(...Object.keys(stats).filter((id) => id !== 'original' && !hard.includes(id)).map((id) => dk(id).black));
+      const says = [
+        `mean luma ${Math.round(o['dark footage'].meanLuma)} %`,
+        `Noir ${dk('noir').black} %, Bleach bypass ${dk('bleach-bypass').black} %`,
+        `the others at most ${others} %`,
+        `the shot itself: ${o['dark footage'].black} %`,
+        `to a mean of ${Math.round(dk('day-for-night').meanLuma)} %${dk('day-for-night').black === 0 ? ' with no pixel crushed' : ''}`,
+        `picture itself (${o['saturated graphics'].white} %; Noir ${stats.noir['saturated graphics'].white} %)`,
+      ];
+      for (const x of says) assert(para.includes(x), `docs/color.md (presets on the 3D plate) does not say "${x}":\n${para}`);
+      lines.push(`docs/color.md quotes the plate's numbers: ${says.join(' · ')}`);
     }
     return lines.join('\n');
   });
