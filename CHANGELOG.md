@@ -100,7 +100,12 @@ without installing).
 
 - Long renders no longer fail after ~690 frames in one worker (browser blob storage); lost WebGL contexts
   are recovered or explained; cut uploads are retried.
-- The acceptance's memory sampling tells "not measured" from "0 MB".
+- A command no longer ends silently: when the render daemon's answer was cut off mid-way (the daemon
+  exiting or crashing under load), the client waited forever and Node ended the command with exit code 0
+  and no output; now it reports the daemon's failure and renders in-process. Any command left waiting
+  for work that can no longer finish says so and exits 3.
+- The acceptance's memory sampling tells "not measured" from "0 MB"; the manual's screenshots are
+  compared tile by tile (a new button is found, not only a changed page).
 
 ## 1.0 — 2026-11-13 (tag `v1.0`, package 0.1.0)
 
