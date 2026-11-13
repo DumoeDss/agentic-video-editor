@@ -15,10 +15,12 @@ import { CLIENT_ID, createEditorUI } from './editor-ui.ts';
 import { collectLayout } from '../render/layout.ts';
 import { LANGS, applyI18n, initLang, lang, storeLang, storedLang, t } from '../i18n/index.ts';
 import { createColorPage } from './color/page.ts';
+import { attachNewProject } from './new-project.ts';
 
 // the interface language first: every text below comes from the catalogs (src/i18n/, docs/i18n.md)
 initLang();
 applyI18n(document);
+attachNewProject();
 {
   const sel = document.getElementById('lang') as HTMLSelectElement | null;
   if (sel) {

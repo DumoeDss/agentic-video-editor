@@ -31,6 +31,19 @@ export const PREVIEW_HTML = `<!doctype html>
   header { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 16px; background: var(--s1); border-bottom: 1px solid var(--line); }
   header .name { font-weight: 600; letter-spacing: .01em; }
   header .file { color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .newbtn { height: 22px; padding: 0 10px; font-size: 11px; margin-left: auto; }
+  .dlg { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(4, 6, 10, 0.62); }
+  .dlg[hidden] { display: none; }
+  .dlgbox { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; padding: 18px 20px; border-radius: 12px; background: var(--s1); border: 1px solid var(--line2); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+  .dlgbox h3 { margin: 0 0 12px; font-size: 15px; }
+  .tpls { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-bottom: 14px; }
+  .tpl { text-align: left; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--s2); color: var(--text); cursor: pointer; font: inherit; }
+  .tpl:hover { border-color: var(--text2); } .tpl.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .tpltitle { font-weight: 700; font-size: 13px; margin-bottom: 4px; } .tpldesc { font-size: 11.5px; color: var(--text2); line-height: 1.4; } .tplmeta { margin-top: 6px; font-size: 10.5px; color: var(--text2); opacity: 0.8; }
+  .dlgrow { display: flex; align-items: center; gap: 10px; font-size: 12px; } .dlgrow input { flex: 1; height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line2); background: var(--s2); color: var(--text); font: inherit; }
+  .dlgwhere { margin: 6px 0 4px; font-size: 11px; color: var(--text2); word-break: break-all; }
+  .dlgbox .note.err { color: var(--err); }
+  .dlgbtns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; } .btn.primary { background: var(--accent); color: #06121f; border-color: var(--accent); font-weight: 700; }
   .langsel { height: 22px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--line2); background: var(--s2); color: var(--text2); font-size: 11px; }
   .pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .02em; background: var(--s2); color: var(--text2); white-space: nowrap; }
   .pill.ok { color: #06140d; background: var(--ok); } .pill.warn { color: #1b1200; background: var(--warn); } .pill.err { color: #fff; background: var(--err); }
@@ -204,8 +217,19 @@ export const PREVIEW_HTML = `<!doctype html>
     <span class="file" id="pfile"></span>
     <span class="pill" id="status" data-i18n="status.loading">loading</span>
     <span class="pill" id="health">…</span>
+    <button class="btn newbtn" id="bnew" data-i18n="app.new" data-i18n-title="app.newTip">New…</button>
     <select id="lang" class="langsel" data-i18n-title="app.lang" data-i18n-aria="app.lang"></select>
   </header>
+  <div id="newdlg" class="dlg" hidden>
+    <div class="dlgbox">
+      <h3 data-i18n="new.title">New project</h3>
+      <div id="newlist" class="tpls"></div>
+      <label class="dlgrow"><span data-i18n="new.name">Name</span><input id="newname" spellcheck="false"></label>
+      <div id="newwhere" class="dlgwhere"></div>
+      <div id="newnote" class="note"></div>
+      <div class="dlgbtns"><button class="btn" id="newcancel" data-i18n="new.cancel">Cancel</button><button class="btn primary" id="newgo" data-i18n="new.create">Create</button></div>
+    </div>
+  </div>
   <div id="issues"></div>
   <div id="viewer"><canvas id="canvas" width="1920" height="1080" data-i18n-title="viewer.canvasTip"></canvas><div id="loading"><span id="loadingtext" data-i18n="status.loadingFrame">loading frame…</span></div><div id="toast"></div></div>
   <div id="controls">
