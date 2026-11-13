@@ -59,6 +59,9 @@ const HEAD = 224;
 
 /** This page's id: sent with every write, echoed in the server's 'edited' event (own writes are not reloaded). */
 /** the media fit values and their labels */
+/** a clip or track type as shown (the type itself in English) */
+const typeText = (type: string) => (`type.${type}` in TYPE_KEYS ? tx(`type.${type}` as never) : type);
+const TYPE_KEYS: Record<string, true> = { 'type.video': true, 'type.image': true, 'type.color': true, 'type.gradient': true, 'type.shape': true, 'type.text': true, 'type.audio': true, 'type.group': true, 'type.module': true, 'type.path': true, 'type.comp': true, 'type.adjustment': true, 'type.html': true, 'type.visual': true, 'type.shader': true };
 const EQ_KEYS = { highpass: 'eq.highpass', lowpass: 'eq.lowpass', lowshelf: 'eq.lowshelf', highshelf: 'eq.highshelf', peak: 'eq.peak' } as const;
 const FIT_KEYS = { cover: 'fit.cover', contain: 'fit.contain', fill: 'fit.fill', none: 'fit.none' } as const;
 
@@ -397,7 +400,7 @@ export function createEditorUI(host: EditorHost) {
     const head = el('div', 'head');
     const name = el('div', 'tname');
     name.append(el('i', '', audioRow ? '♪' : '▭'), el('span', '', t.id));
-    name.title = tx('ed.trackTip', { index: t.index, id: t.id, type: t.type });
+    name.title = tx('ed.trackTip', { index: t.index, id: t.id, type: typeText(t.type) });
     const btns = el('div', 'tbtns');
     const entry: Row = { track: t, row, lane: el('div', 'lane'), cv: el('canvas'), sig };
     if (hasAudio(t)) {
@@ -2046,7 +2049,7 @@ export function createEditorUI(host: EditorHost) {
 
   function clipInspector(c: RClip) {
     const base = c.jsonPath;
-    insp.append(el('h3', '', c.id), el('div', 'sub', `${c.type} · ${c.start.toFixed(2)}–${c.end.toFixed(2)} s${c.parent ? tx('ed.inGroup', { id: c.parent }) : ''}`));
+    insp.append(el('h3', '', c.id), el('div', 'sub', `${typeText(c.type)} · ${c.start.toFixed(2)}–${c.end.toFixed(2)} s${c.parent ? tx('ed.inGroup', { id: c.parent }) : ''}`));
     // timing
     const st = el('section');
     st.append(el('div', 'label', tx('f.timing')));

@@ -309,6 +309,21 @@ export const en = {
   'ed.richTextCanvas': 'rich text (runs): edit its runs in the project file',
   'ed.level': 'Level',
   'ed.colorClip': 'Color',
+  'type.video': 'video',
+  'type.image': 'image',
+  'type.color': 'color',
+  'type.gradient': 'gradient',
+  'type.shape': 'shape',
+  'type.text': 'text',
+  'type.audio': 'audio',
+  'type.group': 'group',
+  'type.module': 'module',
+  'type.path': 'path',
+  'type.comp': 'comp',
+  'type.adjustment': 'adjustment',
+  'type.html': 'html',
+  'type.visual': 'visual',
+  'type.shader': 'shader',
 } as const;
 
 export type MessageKey = keyof typeof en;

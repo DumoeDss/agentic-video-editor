@@ -100,3 +100,29 @@ test('language: browser languages, interpolation, fallback to the key text', () 
   assert.equal(categoryText('blur'), 'blur');
   assert.equal(paramText('radius'), 'radius');
 });
+
+test('library: every transition and effect it lists, its category, parameters and choices have Chinese', async () => {
+  const { reg } = await import('../src/core/hub.ts');
+  const { paramMeta } = await import('../src/core/param-meta.ts');
+  const { fxZhCN } = await import('../src/i18n/fx-zh-CN.ts');
+  const missing: string[] = [];
+  for (const kind of ['transition', 'effect'] as const) {
+    const list = (kind === 'transition' ? reg().transitions : reg().effects).list().filter((d: any) => !d.custom && !d.legacy);
+    for (const d of list as any[]) {
+      const z = (fxZhCN as any)[kind][d.name];
+      if (!z || !z[0]?.trim() || !z[1]?.trim()) missing.push(`${kind} ${d.name}`);
+      if (!fxZhCN.category[d.category ?? 'basic']) missing.push(`category ${d.category}`);
+      for (const [k, s] of Object.entries(d.params ?? {})) {
+        if (!fxZhCN.param[k]) missing.push(`param ${k} (${d.name})`);
+        const m = paramMeta(s as any);
+        if (m?.kind === 'enum') for (const o of m.options ?? []) if (!fxZhCN.value[o]) missing.push(`choice ${o} (${d.name}.${k})`);
+      }
+    }
+  }
+  assert.deepEqual([...new Set(missing)], []);
+  setLang('zh-CN');
+  assert.deepEqual(itemText('transition', 'pageCurl', 'x'), { name: '翻页', desc: fxZhCN.transition.pageCurl[1] });
+  assert.equal(categoryText('blur'), '模糊');
+  assert.equal(paramText('softness'), '柔和度');
+  setLang('en');
+});
