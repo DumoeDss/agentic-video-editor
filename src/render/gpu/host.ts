@@ -608,7 +608,11 @@ void main() {
     const gl = this.gl;
     const t = this.texture(w, h, false, true);
     gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    // the data as they are: the context premultiplies uploads by default, also for arrays (the alpha
+    // channel of a table is data, e.g. a fourth curve)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, data);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     return t;
   }
 

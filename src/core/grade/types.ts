@@ -71,6 +71,8 @@ export interface GradeLayerDef extends EntryBase {
   data?(p: any, env: GradeEnv): Record<string, GradeData>;
   /** a spatial part (neighbours) that a LUT cannot hold: its description, or null (ave lut export) */
   spatial?(p: any): string | null;
+  /** the same parameters without the spatial part */
+  withoutSpatial?(p: any): any;
   /** CPU reference of the stage (no spatial part): x in the layer's domain */
   cpu?(p: any, x: V3, env: GradeEnv): V3;
   /** true when the layer changes nothing */

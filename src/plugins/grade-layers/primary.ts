@@ -203,6 +203,8 @@ const primary: GradeLayerDef = {
   },
   structure: (p: PrimaryParams) => (p.midtoneDetail !== 0 ? 'detail' : ''),
   needsBlur: (p: PrimaryParams) => p.midtoneDetail !== 0,
+  spatial: (p: PrimaryParams) => (p.midtoneDetail !== 0 ? 'midtoneDetail (local contrast)' : null),
+  withoutSpatial: (p: PrimaryParams) => ({ ...p, midtoneDetail: 0 }),
   glsl(p: PrimaryParams, pre: string) {
     const B = TONE_BANDS;
     const D = DETAIL;

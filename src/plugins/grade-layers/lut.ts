@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import type { GradeData, GradeLayerDef, GradeParamMeta } from '../../core/grade/types.ts';
 import { apply, glslMat3, inv, type V3 } from '../../core/grade/matrix.ts';
-import { COLOR_SPACES, COLOR_SPACE_IDS, TRANSFERS, acescct, gamutToAp1, type ColorSpaceId } from '../../core/grade/spaces.ts';
+import { COLOR_SPACES, COLOR_SPACE_IDS, TRANSFERS, acescct, gamutToAp1, snapLin, type ColorSpaceId } from '../../core/grade/spaces.ts';
 import { evalCube, type CubeLut, type LutInterp } from '../../core/grade/cube.ts';
 import { lutStore } from '../../core/grade/lut-store.ts';
 import { layerSchema } from './common.ts';
@@ -39,7 +39,7 @@ const meta: Record<string, GradeParamMeta> = {
 export function encodeTo(space: ColorSpaceId, x: V3): V3 {
   const def = COLOR_SPACES[space];
   if (def.transfer === 'acescct' && def.gamut === 'ap1') return [x[0], x[1], x[2]];
-  const lin = apply(inv(gamutToAp1(def.gamut)), [acescct.dec(x[0]), acescct.dec(x[1]), acescct.dec(x[2])]);
+  const lin = apply(inv(gamutToAp1(def.gamut)), [acescct.dec(x[0]), acescct.dec(x[1]), acescct.dec(x[2])]).map(snapLin);
   const t = TRANSFERS[def.transfer];
   return [t.enc(lin[0]), t.enc(lin[1]), t.enc(lin[2])];
 }
@@ -61,7 +61,7 @@ function glslCodec(pre: string, space: ColorSpaceId, dir: 'enc' | 'dec'): string
   if (dir === 'enc')
     return `${t.glsl(tf)}
 const mat3 ${pre}encM = ${glslMat3(inv(gamutToAp1(def.gamut)))};
-vec3 ${name}(vec3 x) { vec3 l = ${pre}encM * ave_cct2lin(x); return vec3(${tf}_enc(l.r), ${tf}_enc(l.g), ${tf}_enc(l.b)); }`;
+vec3 ${name}(vec3 x) { vec3 l = ave_snapLin(${pre}encM * ave_cct2lin(x)); return vec3(${tf}_enc(l.r), ${tf}_enc(l.g), ${tf}_enc(l.b)); }`;
   return `${t.glsl(tf)}
 const mat3 ${pre}decM = ${glslMat3(gamutToAp1(def.gamut))};
 vec3 ${name}(vec3 v) { return ave_lin2cct(${pre}decM * vec3(${tf}_dec(v.r), ${tf}_dec(v.g), ${tf}_dec(v.b))); }`;

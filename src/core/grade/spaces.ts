@@ -266,9 +266,16 @@ export function idtCpu(space: InputSpace, v: readonly number[]): V3 {
 }
 
 /** working space → display (Rec.709 primaries, gamma 2.4), not clipped */
+/**
+ * Linear light within this of 0 is 0 before a display encoding: float round-off of the matrices
+ * leaves ±1e-7 on a channel that is 0, and the 1/2.4 power would show it as up to half a code.
+ */
+export const LIN_SNAP = 2 ** -22;
+export const snapLin = (l: number) => (Math.abs(l) < LIN_SNAP ? 0 : l);
+
 export function odtCpu(x: readonly number[]): V3 {
   const l = apply(AP1_TO_REC709, cct2lin(x));
-  return [gamma24.enc(l[0]), gamma24.enc(l[1]), gamma24.enc(l[2])];
+  return [gamma24.enc(snapLin(l[0])), gamma24.enc(snapLin(l[1])), gamma24.enc(snapLin(l[2]))];
 }
 
 /** display value (Rec.709, gamma 2.4) → working space */
@@ -292,7 +299,8 @@ const float AVE_CCT_WHITE = ${F(CCT_WHITE)};
 vec3 ave_lin2cct(vec3 l) { return vec3(ave_cct_enc(l.r), ave_cct_enc(l.g), ave_cct_enc(l.b)); }
 vec3 ave_cct2lin(vec3 x) { return vec3(ave_cct_dec(x.r), ave_cct_dec(x.g), ave_cct_dec(x.b)); }
 /** working (ACEScct) → display Rec.709 gamma 2.4, not clipped */
-vec3 ave_toDisplay(vec3 x) { vec3 l = AVE_AP1_TO_709 * ave_cct2lin(x); return vec3(ave_g24_enc(l.r), ave_g24_enc(l.g), ave_g24_enc(l.b)); }
+vec3 ave_snapLin(vec3 l) { return l * step(vec3(${F(2 ** -22)}), abs(l)); }
+vec3 ave_toDisplay(vec3 x) { vec3 l = ave_snapLin(AVE_AP1_TO_709 * ave_cct2lin(x)); return vec3(ave_g24_enc(l.r), ave_g24_enc(l.g), ave_g24_enc(l.b)); }
 /** display Rec.709 gamma 2.4 → working (ACEScct) */
 vec3 ave_fromDisplay(vec3 v) { return ave_lin2cct(AVE_709_TO_AP1 * vec3(ave_g24_dec(v.r), ave_g24_dec(v.g), ave_g24_dec(v.b))); }
 /** luminance (AP1 weights, computed in linear light) of a working value, back in ACEScct */
