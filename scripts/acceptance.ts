@@ -2525,6 +2525,38 @@ await step('templates: ave init --template for each (placeholder media made with
   return lines.join('\n');
 });
 
+await step('Chinese manual: its screenshots are taken from the editor in 简体中文 (every one the manual shows); changed ones are named (AVE_UPDATE_MANUAL=1 writes them into docs/zh/img)', async () => {
+  const { takeManualShots, SHOTS } = await import('./manual-shots.ts');
+  const dir = path.join(outDir, 'manual-shots');
+  const r = await takeManualShots(dir);
+  const names = r.made.map((f) => path.basename(f, '.jpg'));
+  const want = SHOTS.filter((s) => !r.skipped.some((x) => x.startsWith(s)));
+  assert(want.every((s) => names.includes(s)), `screenshots: ${names.join(', ')}`);
+  // how different from the manual's copy (mean absolute difference of a small gray version, %)
+  const gray = (f: string) => spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-vf', 'scale=160:100,format=gray', '-f', 'rawvideo', '-'], { windowsHide: true, maxBuffer: 1 << 24 }).stdout as Buffer;
+  const changed: string[] = [];
+  for (const n of names) {
+    const old = path.join('docs', 'zh', 'img', `${n}.jpg`);
+    if (!fs.existsSync(old)) {
+      changed.push(`${n} (new)`);
+      continue;
+    }
+    const a = gray(old);
+    const b = gray(path.join(dir, `${n}.jpg`));
+    let d = 0;
+    for (let i = 0; i < Math.min(a.length, b.length); i++) d += Math.abs(a[i] - b[i]);
+    const pct = (d / Math.max(1, Math.min(a.length, b.length)) / 255) * 100;
+    if (pct > 2) changed.push(`${n} (${pct.toFixed(1)} %)`);
+  }
+  if (process.env.AVE_UPDATE_MANUAL === '1') for (const n of names) fs.copyFileSync(path.join(dir, `${n}.jpg`), path.join('docs', 'zh', 'img', `${n}.jpg`));
+  return [
+    `${names.length} screenshots from the editor in 简体中文 (out/acceptance/manual-shots)${r.skipped.length ? `; skipped: ${r.skipped.join(', ')}` : ''}`,
+    changed.length
+      ? `differ from docs/zh/img: ${changed.join(', ')} — ${process.env.AVE_UPDATE_MANUAL === '1' ? 'updated' : 'update with AVE_UPDATE_MANUAL=1 or node scripts/manual-shots.ts docs/zh/img'}`
+      : 'the manual\'s screenshots match the interface',
+  ].join('\n');
+});
+
 await step('render with warm browsers (render daemon): same frames as fresh browsers, the browsers come back, a render without a daemon starts one for the next render', async () => {
   const dir = path.join(outDir, 'r8w');
   fs.mkdirSync(dir, { recursive: true });

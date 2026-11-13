@@ -15,6 +15,8 @@ Projects are written with **scenes** (groups whose children use relative times, 
 on a `sequence` track), **named styles and constants**, and **rich text runs**; see
 [docs/schema.md](docs/schema.md) and the worked example `examples/promo-grouped.json`.
 
+**中文手册**：[docs/zh/README.md](docs/zh/README.md)（快速上手、编辑器、常见任务、常见问题）。
+
 **For AI agents: start with `node ave.mjs guide`** ([docs/agent-guide.md](docs/agent-guide.md)) — the work
 loop with the exact commands, which building block to use, 13 recipes to copy, and a checklist before
 delivering, one topic at a time (`ave guide --list`).
