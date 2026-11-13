@@ -43,8 +43,8 @@ without installing).
 
 ### New for agents and scripts
 
-- **`ave guide`** — the guide for AI agents: the work loop, choosing building blocks, 17 recipes (including
-  three for landscape footage in vertical films), the project fields on one page, a checklist before
+- **`ave guide`** — the guide for AI agents: the work loop, choosing building blocks, 21 recipes (including
+  three for landscape footage in vertical films and four for secondary grading), the project fields on one page, a checklist before
   delivering (safe areas, sizes, effect levels, the first and last frame); `ave guide ref <doc> [heading]`
   prints the full reference. Every command and project in it is checked by the tests.
 - **`ave doctor`** — is this machine ready, and which features work here (Node, packages, ffmpeg and its
@@ -74,6 +74,9 @@ without installing).
   groups and adjustment layers, each limited by **qualifiers and windows** (keys); input color spaces
   (camera log curves) into an ACEScct working space; `ave scope`, `ave color sample` (`--suggest-qualifier`),
   `ave lut info | export`, `ave frame --matte`, `--grade off | split`; the editor's color page.
+  12 built-in **grade presets** (`ave color preset list | apply | save`, the color page's preset menu, the
+  library's Grade presets), `ave color copy` (a grade onto other clips), `ave color window --add` (a
+  default window from the clip's box); qualifier ranges with keyframes.
 - **GPU transitions and effects**: 41 WebGL transitions and 31 WebGL effects next to the canvas ones,
   adjustment layers, motion trail, your own `.glsl` files.
 - **HTML clips** (HTML/CSS/SVG as a layer) with replaceable animation drivers, variables editable in the
@@ -89,7 +92,7 @@ without installing).
 - Effects library with drag and drop (transitions, effects, text animations, title components, imported
   components), hover previews, transition markers on the timeline, per-clip effect lists.
 - Color page: wheels, curves, LUT layers, qualifiers (range bars, eyedropper), windows with handles on the
-  picture, the key view.
+  picture, the key view; copy / paste of grades, presets, the clip strip.
 - Lyric motion inspector (style picker, line markers); *New…* from a template; resizable panels; the
   interface in 简体中文 and English.
 

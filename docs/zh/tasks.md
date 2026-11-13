@@ -67,9 +67,9 @@ ave lut info look.cube
 从预设起步、让几个镜头一致：调色页的「预设」或效果库的「调色预设」给出起点；调好一个镜头后「复制调色」，在片段条里 Alt+单击其他镜头即可粘贴。命令行：
 
 ```
-node ave.mjs color preset list 工程.json
-node ave.mjs color preset apply 工程.json --preset film-print --clip shot1,shot2
-node ave.mjs color copy 工程.json --from shot1 --to shot2,shot3
+ave color preset list 工程.json
+ave color preset apply 工程.json --preset film-print --clip shot1,shot2
+ave color copy 工程.json --from shot1 --to shot2,shot3
 ```
 
 只调画面的一部分（天空、肤色、背景压暗）：在调色页加一层，用「限定器」的「吸管」框选要调的颜色，或在「窗口」页加一个形状；「键」切到「黑白」检查选区干不干净。命令行同样可以：先让取样给出限定器，粘贴进层里，再导出键看一眼：

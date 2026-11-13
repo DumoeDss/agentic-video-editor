@@ -25,7 +25,7 @@ ave render my/film.json -o out/film.mp4
 ```
 
 **For AI agents** — `ave guide` is the starting point: the work loop with the exact commands, which
-building block to use, 17 recipes to copy (lower third, beat cuts, vertical crops …) and a checklist
+building block to use, 21 recipes to copy (lower third, beat cuts, vertical crops, secondary grading …) and a checklist
 before delivering, one topic at a time ([docs/agent-guide.md](docs/agent-guide.md)). Every command takes
 `--json`; exit codes: `0` ok · `1` invalid project or media · `2` bad command line · `3` runtime failure.
 

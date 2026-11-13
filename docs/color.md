@@ -526,10 +526,10 @@ project's **`grades/`** folder (next to the project file) or in a shared library
 **`AVE_GRADE_DIR`**. The same id in the project overrides the library, which overrides a built-in.
 
 ```
-node ave.mjs color preset list film.json
-node ave.mjs color preset apply film.json --preset film-print --clip shot3,shot4 [--append]
-node ave.mjs color preset save film.json --clip shot3 --name our-look [--library] [--layers 1-2]
-node ave.mjs color copy film.json --from shot3 --to shot4,shot5 [--layers 0-1] [--append]
+ave color preset list film.json
+ave color preset apply film.json --preset film-print --clip shot3,shot4 [--append]
+ave color preset save film.json --clip shot3 --name our-look [--library] [--layers 1-2]
+ave color copy film.json --from shot3 --to shot4,shot5 [--layers 0-1] [--append]
 ```
 
 `apply` and `copy` replace the clip's grade (or `--append` after its layers); keyframes are copied as
@@ -605,3 +605,54 @@ of the graded result; a top-level adjustment layer stays on the GPU (no extra re
 - Undo restores values; a draft shown while dragging is never written, so a refused edit leaves the file
   and the picture as they were.
 - Per-channel wheel values act on AP1 channels, so `gain` R = 1.1 is "warmer", not "Rec.709 red × 1.1".
+
+## Extension points for later work
+
+Where the three larger pieces that are not built yet would plug in — files and functions as of 2.0.0.
+
+### Motion tracking (windows that follow something)
+
+- **Nothing in the render path changes.** A window's `center`, `size`, `angle` (and a path window's
+  points) are keyframable; `windowShape()` / `windowValue()` in `src/core/grade/key.ts` evaluate them per
+  frame and `keyUniforms()` passes them to the shaders. A tracker writes keyframes.
+- **Frames to measure on**: `ensureFrames()` / `framePath()` in `src/server/vframes.ts` give exact frame
+  *k* of a source — the same pictures the render uses. To track what is on screen (after the clip's
+  transform and crop) render through a page function instead (`mode: "call"` of `runFrameJob()` in
+  `src/cli/frame-job.ts`, next to the scope and sample functions of `src/web/color-api.ts`).
+- **Coordinates**: windows live in the graded object's box (fractions of the clip box, after the crop). The
+  mapping between canvas, box and source pixels is `sourcePoint()` in `src/render/grade/apply.ts`, which
+  uses `cropAt()` (`src/core/crop.ts`) like the drawing; a tracker working in source pixels converts
+  through it.
+- **Writing the result**: a subcommand next to `ave color window` in `src/cli/commands/color-edit.ts`
+  (`colorEditCmd()`), writing through `applyEdits()` (`src/core/edit-ops.ts`, as the editor's server does in
+  `src/server/editor.ts`) so the editor's undo and reload work; the color page shows the keyframed window with its existing tool
+  (`src/web/color/window-ui.ts`, `window-geom.ts`).
+
+### Input above 8 bits
+
+- **Extraction**: `extractRunWith()` in `src/server/vframes.ts` writes JPEG (`yuvj444p`, q 2) or 8-bit PNG
+  (`format=rgba`); `frameExt()` chooses. A 10/12-bit source would be extracted as 16-bit PNG
+  (`rgba64be`) or raw half floats; `assetFromProbe()` (`src/server/probe.ts`) already reads the pixel
+  format to decide. The frame cache grows 2–3× per frame (`src/server/cache.ts` limits it).
+- **Into the page**: `PageMedia.videoFrame()` (`src/web/page-media.ts`) hands out `ImageBitmap`s, which are
+  8-bit; a high-bit-depth frame needs its own kind there (a typed array) and an upload that keeps it:
+  `upload()` in `src/render/grade/apply.ts` → `GpuHost.uploadSource()` (`src/render/gpu/host.ts`) as an
+  RGBA16F / RGBA32F texture.
+- **The grade itself is ready**: `runGrade()` (`src/render/grade/engine.ts`) works in RGBA32F from the
+  input transform on (`src/core/grade/spaces.ts`); only the stage before it is 8-bit. Clips without a grade
+  are drawn by the 2D canvas path and stay 8-bit.
+
+### 10-bit output
+
+- **The frame must stay on the GPU to the end**: the 2D canvas is 8-bit. The GPU-resident path already
+  exists for projects that allow it (`takeGpuFinal()` in `src/render/renderer.ts`, the `gpuYuv` condition
+  of `renderFrames()` in `src/web/render-entry.ts`); 10-bit output would require it.
+- **Quantization**: the output transform quantizes to 8 bits with dither (`src/render/grade/engine.ts`,
+  the dithered quantize step); a 10-bit output keeps float to the packing.
+- **Packing and read-back**: `GpuHost.readI420()` (`src/render/gpu/host.ts`) packs BT.709 limited-range
+  I420 at 1.5 bytes/pixel and reads it back as `UNSIGNED_BYTE`; a P010 / `yuv420p10le` packing reads
+  16-bit samples (3 bytes/pixel). The CPU twin is `rgbaToI420()` in `src/render/yuv.ts`.
+- **Encoder**: `ave render` (`src/cli/commands/render.ts`) feeds ffmpeg `-f rawvideo -pix_fmt yuv420p` into
+  libx264; 10-bit is `-pix_fmt yuv420p10le` on both sides and `-profile:v high10` (or libx265 `main10`), with
+  the frame size of the server's sink doubled.
+- Frame hashes (`--hash`, the compatibility baselines) stay 8-bit RGBA of the picture, unchanged.

@@ -1,7 +1,7 @@
 # CLI reference
 
 Commands are written `ave <command> …`: `npm link` in the ave folder (once) puts `ave` on the PATH. Without
-installing, run `node ave.mjs <command> …` in the ave folder, or `node <ave folder>/ave.mjs …` from anywhere
+installing, run `ave <command> …` in the ave folder, or `node <ave folder>/ave.mjs …` from anywhere
 (`npx ave …` works inside the folder too). `ave doctor` checks the machine; `ave --version` prints the
 version, the commit and the project schema version.
 Paths on the command line are relative to the current directory; media paths inside a project are
@@ -553,11 +553,11 @@ only) or dark (median luma below 0.25: matte finesse added); `"suggestedNotes"` 
 ## color copy / preset / window — grades written into the project
 
 ```
-node ave.mjs color copy <project.json> --from <clip> --to <clip>[,<clip>…] [--layers a-b] [--append] [--json]
-node ave.mjs color preset list [<project.json>] [--json]
-node ave.mjs color preset apply <project.json> --preset <id> --clip <clip>[,<clip>…] [--append] [--json]
-node ave.mjs color preset save <project.json> --clip <clip> --name <id> [--layers a-b] [--title "…"] [--description "…"] [--library] [--force]
-node ave.mjs color window <project.json> --clip <clip> --layer <n> --add ellipse|rect|gradient [--size 0.6] [--feather px]
+ave color copy <project.json> --from <clip> --to <clip>[,<clip>…] [--layers a-b] [--append] [--json]
+ave color preset list [<project.json>] [--json]
+ave color preset apply <project.json> --preset <id> --clip <clip>[,<clip>…] [--append] [--json]
+ave color preset save <project.json> --clip <clip> --name <id> [--layers a-b] [--title "…"] [--description "…"] [--library] [--force]
+ave color window <project.json> --clip <clip> --layer <n> --add ellipse|rect|gradient [--size 0.6] [--feather px]
 ```
 `copy`: a clip's grade (all layers, or `--layers a-b`) becomes the grade of other clips, or is added after
 their layers (`--append`); keyframes are copied as written, a shared grade (`"grade": "$look"`) stays a
