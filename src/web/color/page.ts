@@ -1592,6 +1592,8 @@ export function createColorPage(h: ColorHost) {
     selectClip(id: string, layer = 0) {
       clipId = id;
       layerSel = layer;
+      // the editor's selection too, as a click on the picture or the strip does (it is followed after each frame)
+      h.editor.selectClips([id]);
       if (active) buildAll();
     },
     /** called by the preview after every exact frame (incl. drafts and edits) */

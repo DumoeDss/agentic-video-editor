@@ -44,6 +44,38 @@ export async function colorPresetSteps(step: Step, h: Helpers): Promise<void> {
     return lines.join('\n');
   });
 
+  await step('the guide\'s grading-by-numbers example (ave guide loop): every number it quotes is what ave scope says on the 3D plate at that step (needs promo/assets/plate2.mp4)', () => {
+    const plate = path.join(root, 'promo', 'assets', 'plate2.mp4');
+    if (!fs.existsSync(plate)) return 'skipped (promo/assets/plate2.mp4 not present: the example was measured on it)';
+    const loop = fs.readFileSync(path.join(root, 'docs', 'agent', 'loop.md'), 'utf8');
+    const block = /A worked example on a dark 3D shot[\s\S]*?```text\n([\s\S]*?)```/.exec(loop)?.[1] ?? '';
+    assert(block, 'the worked example block');
+    const balance = { type: 'primary', name: 'balance', temperature: -12 };
+    const balance2 = { ...balance, gamma: [0, 0, 0.03, 0] };
+    const cool = { type: 'primary', name: 'cool contrast', temperature: -10, contrast: 1.25, blacks: -0.04, saturation: 0.9 };
+    // the steps of the example: its grade, the line of the block, the numbers that line quotes
+    const steps: Array<{ grade: unknown[]; line: string; says: string[] }> = [
+      { grade: [], line: 'read', says: ['black 0.4%', 'median 21.6%', 'peak 94.5%', 'shadows yellow 1.8 %', 'midtones orange 4.7 %', 'highlights yellow 4.2 %'] },
+      { grade: [balance], line: 'temperature -12', says: ['shadows neutral', 'highlights neutral', 'midtones yellow 3.1 %'] },
+      { grade: [balance2], line: '+ gamma [0, 0, 0.03, 0]', says: ['midtones orange 1.9 %'] },
+      { grade: [balance2, cool], line: '→ median 19.2%', says: ['median 19.2%', 'peak 96.9%', 'B 0.57', 'crushed black 3.9%', 'highlights sky blue 2.7 %'] },
+      { grade: [balance2, { ...cool, highlights: -0.15 }], line: '+ highlights -0.15', says: ['peak 94.9%', 'B 0.27'] },
+      { grade: [balance2, { type: 'primary', name: 'warm soft', temperature: 14, contrast: 0.92, lift: [0, 0, 0, 0.015], saturation: 0.75, highlights: -0.2 }], line: '→ black 2%', says: ['black 2%', 'median 23.1%', 'peak 90.2%', 'midtones orange 2.9 %'] },
+    ];
+    const lines: string[] = [];
+    for (const s of steps) {
+      const f = write('guide-example.json', { schemaVersion: 1, canvas: { width: 1920, height: 1080, fps: 30 }, tracks: [{ id: 'v', type: 'visual', clips: [{ id: 'shot', type: 'video', src: path.relative(dir, plate).replace(/\\/g, '/'), start: 0, in: 6, duration: 2, muted: true, grade: s.grade }] }] });
+      const scope = ave('scope', f, '--time', '0.5').stdout;
+      const line = block.split('\n').find((l) => l.includes(s.line)) ?? '';
+      for (const x of s.says) {
+        assert(line.includes(x), `the example's line "${s.line}" does not quote "${x}"`);
+        assert(scope.includes(x), `ave scope at "${s.line}" does not say "${x}":\n${scope}`);
+      }
+      lines.push(`${s.line}: ${s.says.join(' · ')}`);
+    }
+    return lines.join('\n');
+  });
+
   await step('ave color copy / preset / window: grades written into the file with minimal edits (keyframes kept), presets listed / applied / saved into grades/, a default window from the clip\'s box; the suggestion says when an area is nearly neutral', () => {
     const lines: string[] = [];
     const f = write('d-cli.json', film({ clipGrade: [{ type: 'primary', name: 'balance', temperature: -4 }, { type: 'primary', name: 'push', gain: [{ t: 0, v: [1, 1, 1, 0.95] }, { t: 2, v: [1, 1, 1, 1.05] }] }] }));

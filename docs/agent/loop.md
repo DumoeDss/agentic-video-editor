@@ -175,10 +175,10 @@ A worked example on a dark 3D shot (warm practical light, numbers from `ave scop
 
 ```text
 read             luma black 0.4% · median 21.6% · peak 94.5% · cast shadows yellow 1.8 % · midtones orange 4.7 % · highlights yellow 4.2 %
-balance          temperature -12           → cast shadows neutral · highlights neutral · midtones yellow 2.7 %
+balance          temperature -12           → cast shadows neutral · highlights neutral · midtones yellow 3.1 %
                  + gamma [0, 0, 0.03, 0]   → midtones orange 1.9 % (the practical light's own warmth: kept)
 cool contrast    temperature -10, contrast 1.25, blacks -0.04, saturation 0.9
-                                           → median 19.2% · peak 96.9% · clip B 0.57% · crushed black 3.96% · highlights sky blue 2.7 %
+                                           → median 19.2% · peak 96.9% · clip B 0.57% · crushed black 3.9% · highlights sky blue 2.7 %
                  + highlights -0.15        → peak 94.9% · clip B 0.27%
 warm, low sat    temperature 14, contrast 0.92, lift [0, 0, 0, 0.015], saturation 0.75, highlights -0.2
                                            → black 2% · median 23.1% · peak 90.2% · no clipping · midtones orange 2.9 %
