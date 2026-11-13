@@ -6,9 +6,14 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
 ## The checklist
 
 1. **Valid, no ignored warnings.** `ave validate` has no errors; every warning is fixed or deliberate.
-2. **Safe margins.** Text and logos stay inside 5 % of each edge (1920×1080: x 96–1824, y 54–1026;
-   1080×1920: x 54–1026, y 96–1824). `ave layout --time …` gives the boxes in pixels.
-3. **Readable text.** Body text ≥ 36 px and names ≥ 56 px at 1080p (scale with the canvas height); white
+2. **Safe margins.** Text and logos stay inside 5 % of each edge (1920×1080: x 96–1824, y 54–1026).
+   **Vertical 1080×1920 for feeds** (Douyin/TikTok, Reels, Shorts, Kuaishou): the app covers the top
+   ~250 px (status bar, tabs), the bottom ~400 px (account, caption, music line) and the right ~150 px
+   (like / comment / share buttons) — text and logos inside **x 60–930, y 250–1520**; center a line on
+   x 495, not 540. `ave layout --time …` gives the boxes in pixels.
+3. **Readable text.** 1920×1080: body text ≥ 36 px, names ≥ 56 px. 1080×1920: body ≥ 48 px, names and
+   key lines ≥ 64 px, a hook or title 90–160 px; at most ~16 Chinese characters or ~28 Latin letters per
+   line at 64 px (`maxWidth` 870). Other sizes: scale with the shorter side (1080 here). White
    text on a bright or busy area needs help: a `shadow`, a `background` plate, a darker picture under it
    (`filters: [{ "type": "brightness", "value": 0.6 }]`) or a dark gradient band behind it (`scrim` in
    `ave guide fields`). Look at the frame where the picture is brightest, not at the first frame.
@@ -20,11 +25,14 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
    there is music (`bpm`, `"2b"`); titles stay long enough to be read twice (≈ 0.3 s per Chinese
    character or English word, at least 2 s).
 6. **Transitions with restraint.** Most cuts are plain cuts; a transition marks a change of scene or a
-   beat. 0.3–0.8 s; one or two kinds per film. `fadeIn` on the first shot and `fadeOut` on the last
-   instead of transitions from or to nothing.
+   beat. 0.3–0.8 s; one or two kinds per film. `fadeOut` on the last shot instead of a transition to
+   nothing; `fadeIn` on the first only for a film that opens on black on purpose — never in a short video
+   (item 13). On a beat, `"align": "end"` makes the new shot complete on the downbeat.
 7. **Sound.** `"audio": { "loudness": -14 }` on the project; `ave audio` shows −14 LUFS and true peak
    ≤ −1 dBTP; voice clearly above music (duck the music); music fades out at the end; no clip starts or
-   ends abruptly.
+   ends abruptly. Effects against the music (`ave audio`, "clips against the rest of the mix"): an
+   emphasis — the hit on a cut, a logo sting — about as loud as the music (0 LU, −1 … +2); an accent — a
+   whoosh under a transition, a click, a riser — 3–6 LU under it (−3 … −6 LU).
 8. **Effects with restraint.** Defaults are already moderate: do not stack glow + grain + shake + RGB
    split; a look at 0.3–0.5, grain 0.1–0.25, vignette ≤ 0.3. One adjustment layer for the whole film
    rather than the same filters on every clip.
@@ -37,6 +45,11 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
     whole film, the cuts and transitions (`--sheet auto --waveform`), the sound — and after the render, the
     same on the finished file itself (`ave frame out/film.mp4 --every 1 --width 240 -o out/check.png`,
     `ave audio out/film.mp4`), plus the warnings the render prints (held frames, audio level).
+13. **The first and the last frame.** Look at both (`--sheet auto` puts them first and last): a feed or
+    player shows frame 0 as the cover before anything plays. A `fadeIn` on the first shot or a title that
+    animates in makes that cover black or empty — in a short video start on a picture with the hook
+    already readable at frame 0 (no `fadeIn`, no `animIn` on it). The last frame is the end card or the
+    final picture, not the middle of a transition.
 
 ## Mistakes we made before
 
@@ -48,6 +61,10 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
 - **Elements on top of each other.** A caption under a lower third, a logo over a title. `ave layout`
   would have said so — run it at every moment two texts can be on screen together.
 - **A quiet film.** −24 LUFS is half as loud as other videos; people turn it off. Set the loudness target.
+- **A black cover.** A 0.5 s `fadeIn` on the first shot of a short video: the feed showed a black frame
+  as its cover. Frame 0 is a picture with the hook on it.
+- **Text under the app's buttons.** A vertical film centered its captions at x 540 and put them at
+  y 1700: the like/share column and the caption area covered them. Use x 60–930, y 250–1520.
 - **Heavy default looks.** Every effect added "because it was there". Each effect needs a reason you can
   say in one sentence.
 - **Numbers that show their final value first.** In HTML clips, GSAP `onUpdate` / `onComplete` callbacks

@@ -1,7 +1,8 @@
 {
   // 竖屏短视频 · Vertical short (ave init --template vertical)
   // 1080×1920: a hook line at the top, four shots cut on the beat (128 BPM), big captions over a dark band,
-  // a call to action at the end. Keep text inside the middle of the frame: apps cover the top and the bottom.
+  // a call to action at the end. Keep text inside x 60–930, y 250–1520: apps cover the top, the bottom and
+  // the right-hand button column.
   //   - cuts: the "shots" sequence track; lengths in beats ("4b" ≈ 1.9 s)
   //   - captions: the "captions" track; each one is tied to its shot ("@s2.start")
   "schemaVersion": 1,
@@ -12,7 +13,7 @@
   "constants": { "accent": "#facc15" },
   "styles": {
     "shot": { "type": "video", "muted": true, "scale": [{ "t": 0, "v": 1.05 }, { "t": "end", "v": 1.12 }] },
-    "big": { "type": "text", "fontSize": 84, "fontWeight": 900, "maxWidth": 900, "lineHeight": 1.15, "position": [540, 1280],
+    "big": { "type": "text", "fontSize": 84, "fontWeight": 900, "maxWidth": 860, "lineHeight": 1.15, "position": [495, 1280],
       "stroke": { "color": "#000000", "width": 6 }, "animIn": { "type": "pop", "duration": 0.35 } },
     "band": { "type": "gradient", "size": [1080, 760], "anchor": [0.5, 1], "position": [540, 1920],
       "gradient": { "type": "linear", "angle": 180, "stops": [{ "offset": 0, "color": "#00000000" }, { "offset": 1, "color": "#000000cc" }] } }
@@ -25,17 +26,17 @@
       { "id": "s4", "style": "shot", "src": "media/v4.mp4", "in": 0.2, "duration": "6b", "transitionIn": { "type": "whipPan", "duration": 0.35 } },
       { "id": "cta", "type": "group", "duration": "6b", "transitionIn": { "type": "crossfade", "duration": 0.4 }, "fadeOut": 0.5, "clips": [
         { "type": "color", "color": "#0b0b0f" },
-        { "id": "cta-text", "type": "text", "text": "关注我们\nFOLLOW", "fontSize": 110, "fontWeight": 900, "lineHeight": 1.1, "position": [540, 860],
+        { "id": "cta-text", "type": "text", "text": "关注我们\nFOLLOW", "fontSize": 110, "fontWeight": 900, "lineHeight": 1.1, "position": [495, 860],
           "animIn": { "type": "pop", "duration": 0.4 } },
-        { "id": "cta-handle", "type": "text", "text": "@账号名", "fontSize": 52, "fontWeight": 700, "color": "$accent", "position": [540, 1080], "start": 0.3,
+        { "id": "cta-handle", "type": "text", "text": "@账号名", "fontSize": 52, "fontWeight": 700, "color": "$accent", "position": [495, 1080], "start": 0.3,
           "animIn": { "type": "fade", "duration": 0.4 } }
       ] }
     ] },
     { "id": "captions", "type": "visual", "clips": [
       { "id": "band", "style": "band", "start": 0, "end": "@s4.end" },
-      { "id": "hook", "type": "text", "text": "三秒钟抓住注意力", "start": 0.2, "end": "@s1.end", "fontSize": 72, "fontWeight": 900, "maxWidth": 920,
-        "position": [540, 420], "color": "#000000", "background": { "color": "$accent", "padding": [14, 28], "radius": 10 },
-        "animIn": { "type": "slide", "direction": "down", "distance": 40, "duration": 0.4 } },
+      // on frame 0 and not animated in: frame 0 is the cover a feed shows
+      { "id": "hook", "type": "text", "text": "三秒钟抓住注意力", "start": 0, "end": "@s1.end", "fontSize": 72, "fontWeight": 900, "maxWidth": 820,
+        "position": [495, 420], "color": "#000000", "background": { "color": "$accent", "padding": [14, 28], "radius": 10 } },
       { "id": "cap2", "style": "big", "text": "第一句大字幕", "start": "@s2.start+0.2", "end": "@s2.end" },
       { "id": "cap3", "style": "big", "text": "第二句\n可以换行", "start": "@s3.start+0.1", "end": "@s3.end" },
       { "id": "cap4", "style": "big", "text": "最后一句 LAST", "start": "@s4.start+0.2", "end": "@s4.end" }

@@ -66,6 +66,12 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
   with `"crossfade": 0.3`, cut a song shorter: the crossfade is centered on the cut (each clip plays
   0.15 s beyond it; `ave info` shows it). `volume` is a linear factor (`0.5` ≈ −6 dB, `2` ≈ +6 dB); `fadeIn` / `fadeOut` in
   seconds. Recipe: `ave guide recipes music-edit`.
+- **Speed and length** — a `video` (or `audio`) with neither `duration` nor `end` plays its media to the
+  end: `(media length − in) / speed` seconds — also inside a group, and a group without its own length
+  is then as long. A clip that fills a group (`"end": "end"`) or has a `duration` needs
+  `in + duration × speed` seconds of media — work it out from `ave probe`: a 10 s file from `in` 1 at speed
+  0.5 lasts (10 − 1) / 0.5 = **18 s**; in a 6 s group it needs 1 + 6 × 0.5 = 4 s of the file.
+  `ave info` shows the result, `validate` warns when the media is too short (its last frame is held).
 - **Placement** — `position` puts the `anchor` point (fractions of the box, default `[0.5, 0.5]`) at canvas
   pixels; `"anchor": [0, 0.5]` + `"align": "left"` for left-aligned text.
 - **Styles and constants** — `"style": "caption"` merges the named style (the clip's own fields win);
@@ -94,3 +100,12 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
 
 `scrim`: a band that darkens the bottom of the picture so white captions read over anything; put it on the
 captions' track (or in their group) just before the text.
+
+A slowed-down shot in a scene: no `duration` — the clip and the group take the 18 s the shot lasts
+(a 10 s file, `in` 1, speed 0.5); the title fills the group with `"end": "end"`.
+
+```jsonc clip
+{ "id": "slow-scene", "type": "group", "start": 0, "clips": [
+  { "id": "slow", "type": "video", "src": "media/clip.mp4", "in": 1, "speed": 0.5, "muted": true },
+  { "id": "slow-title", "type": "text", "text": "慢镜头 Slow", "fontSize": 72, "end": "end" } ] }
+```

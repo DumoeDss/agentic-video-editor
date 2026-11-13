@@ -5,7 +5,8 @@ relative to the project file (`media/clip.mp4` …). Every recipe is checked by 
 the acceptance. One recipe: `ave guide recipes <id>`.
 
 Ids: `opening-title` · `lower-third` · `subtitles` · `beat-cut` · `picture-in-picture` · `split-screen` ·
-`ken-burns` · `duck-music` · `music-edit` · `film-grade` · `film-look` · `data-chart` · `lyric-video` · `end-card`
+`ken-burns` · `vertical-crop` · `vertical-blur` · `vertical-stack` · `duck-music` · `music-edit` · `film-grade`
+· `film-look` · `data-chart` · `lyric-video` · `end-card`
 
 ## opening-title — opening title over footage
 
@@ -107,7 +108,10 @@ One style, one clip per caption on a sequence track: each caption starts where t
 
 `bpm` + `beatOffset` (the time of the first downbeat in the song: `ave beats media/music.mp3` prints both,
 and markers for the sections and the strongest hit) make a grid; `"2b"` is two beats long,
-`"8b"` as an end is beat 8. A marker names the drop; the white flash sits on it.
+`"8b"` as an end is beat 8. A marker names the drop; the white flash sits on it. The zoom into c4 has
+`"align": "end"`: the whole transition runs **before** the cut, so c4 is complete and sharp exactly on its
+beat (with the default `"center"` the beat falls in the middle of the zoom; `"start"` begins it on the
+beat). `"end"` starts the new shot early: it needs `in` ≥ the transition's duration.
 
 ```jsonc project
 {
@@ -122,7 +126,7 @@ and markers for the sections and the strongest hit) make a grid; `"2b"` is two b
       { "id": "c2", "type": "video", "src": "media/clip2.mp4", "duration": "2b", "in": 1, "muted": true },
       { "id": "c3", "type": "video", "src": "media/clip.mp4", "duration": "2b", "in": 2, "muted": true },
       { "id": "c4", "type": "video", "src": "media/clip2.mp4", "duration": "4b", "in": 3, "muted": true,
-        "transitionIn": { "type": "zoom", "duration": 0.3 } }
+        "transitionIn": { "type": "zoom", "duration": 0.3, "align": "end" } }
     ] },
     { "id": "flash", "type": "visual", "clips": [
       { "id": "drop-flash", "type": "color", "color": "#ffffff", "start": "@drop", "duration": "1b", "opacity": 0.8, "fadeOut": 0.45 }
@@ -209,6 +213,95 @@ Start scaled above 1 so moving `position` never shows an edge; ease both ends; a
 }
 ```
 
+## vertical-crop — landscape footage full-frame in a vertical film, panning
+
+A 16:9 shot in a 1080×1920 frame. `fit: "cover"` alone already shows its middle: the window that fills
+the box has the box's aspect, so it is **9/16 ÷ 16/9 = 31.6 %** of the source width (a 1920×1080 source:
+608×1080 px). `"crop": { "aspect": "box", "center": [x, y] }` takes that same window and puts its center
+where you say (fractions of the source; x from 0.158 to 0.842 keeps it inside) — keyframe `center` for a
+pan, `zoom` above 1 for a push-in. No fractions to compute and no second crop.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1080, "height": 1920, "fps": 30 },
+  "audio": { "loudness": -14 },
+  "tracks": [
+    { "id": "shots", "type": "visual", "sequence": true, "clips": [
+      { "id": "v1", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 3, "muted": true,
+        "crop": { "aspect": "box", "center": [{ "t": 0, "v": [0.35, 0.5] }, { "t": "end", "v": [0.6, 0.5], "ease": "easeInOutSine" }] } },
+      { "id": "v2", "type": "video", "src": "media/clip2.mp4", "duration": 3, "in": 0.5, "muted": true,
+        "crop": { "aspect": "box", "center": [0.5, 0.45], "zoom": [{ "t": 0, "v": 1 }, { "t": "end", "v": 1.15 }] } }
+    ] },
+    { "id": "titles", "type": "visual", "clips": [
+      { "id": "hook", "type": "text", "text": "横拍的素材\n竖屏也满屏", "start": 0, "duration": 3, "fontSize": 104, "fontWeight": 900,
+        "lineHeight": 1.15, "maxWidth": 860, "position": [495, 560], "stroke": { "color": "#000000", "width": 6 } }
+    ] }
+  ]
+}
+```
+
+The pan crosses 25 % of the source width (0.35 → 0.6: 480 px of 1920) in 3 s — slow enough to read. The
+same window by hand: width `w = (src height × box width / box height) / src width` = 1080 × 1080 / 1920 /
+1920 = 0.316; then `"left": cx − w/2`, `"right": 1 − cx − w/2`, or in source pixels
+`"rect": [cx × 1920 − 304, 0, 608, 1080]` (`ave frame media/clip.mp4 --time 1 --grid -o out/grid.png` shows
+the pixels). `ave validate` warns when a window's aspect is not the box's (`fit` would crop it again).
+The hook is on the screen from frame 0, with no animation: frame 0 is the cover a feed shows.
+
+## vertical-blur — the whole landscape picture, on a blurred copy of itself
+
+Nothing of the shot is cut: it sits full-width in the middle (1080 × 9/16 = 608 px high), the same video
+fills the frame behind it, blurred and darkened. The text goes in the free space under it.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1080, "height": 1920, "fps": 30 },
+  "audio": { "loudness": -14 },
+  "tracks": [
+    { "id": "back", "type": "visual", "clips": [
+      { "id": "bg", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 5, "muted": true, "scale": 1.1,
+        "filters": [{ "type": "softBlur", "radius": 60 }, { "type": "brightness", "value": 0.55 }] }
+    ] },
+    { "id": "front", "type": "visual", "clips": [
+      { "id": "tile", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 5, "size": [1080, 608], "position": [540, 860] },
+      { "id": "under", "type": "text", "text": "画面完整，背景不空", "start": 0, "duration": 5, "fontSize": 64, "fontWeight": 800,
+        "maxWidth": 860, "position": [495, 1320], "shadow": { "color": "#000000cc", "blur": 16, "offsetY": 4 } }
+    ] }
+  ]
+}
+```
+
+`scale: 1.1` on the blurred copy pushes its soft edges out of the frame. One source, two clips: only the
+tile keeps its sound. A rounded tile with a margin: `"size": [1000, 563]`, `"radius": 28`.
+
+## vertical-stack — picture on top, text below
+
+The shot in a 4:3 box at the top (`"aspect": "box"` crops the 16:9 source to it, centered where you
+say), a title and two lines of text under it, left-aligned inside the safe area.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1080, "height": 1920, "fps": 30, "background": "#101418" },
+  "audio": { "loudness": -14 },
+  "tracks": [
+    { "id": "pic", "type": "visual", "clips": [
+      { "id": "shot", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 5, "muted": true,
+        "size": [1080, 810], "anchor": [0.5, 0], "position": [540, 250], "crop": { "aspect": "box", "center": [0.45, 0.5] } }
+    ] },
+    { "id": "copy", "type": "visual", "clips": [
+      { "id": "head", "type": "text", "text": "上图下文", "start": 0, "duration": 5, "fontSize": 96, "fontWeight": 900,
+        "anchor": [0, 0], "align": "left", "position": [60, 1110] },
+      { "id": "body", "type": "text", "text": "画面在上方，文字在下方左对齐，宽度不超过 870 像素。", "start": 0, "duration": 5,
+        "fontSize": 52, "lineHeight": 1.4, "maxWidth": 870, "anchor": [0, 0], "align": "left", "position": [60, 1250], "color": "#cbd5e1" }
+    ] }
+  ]
+}
+```
+
+The picture may go to the edges; text and logos stay inside x 60–930, y 250–1520 (`ave guide checklist`).
+
 ## duck-music — music under a voice-over
 
 The music track goes down 12 dB while the voice track has sound; the master brings the mix to −14 LUFS.
@@ -241,7 +334,8 @@ Two clips of the same song on one track: the opening, then a jump to the song's 
 crossfade. The song's last hit is at 13.5 s in the file; clip B starts at 5 s with `in` 9, so file time
 13.5 plays at 5 + (13.5 − 9) = **9.5 s** — the marker `end` puts the end card there. Make the jump
 where both places are at the same point of a bar (the difference of the two file times is a whole number
-of bars), so the cut is not heard. Find the hits on `ave frame … --waveform` or in `ave audio`'s levels.
+of bars), so the cut is not heard. `ave beats media/music.mp3` prints the song's `last strong hit` and its
+tail (where it starts to fall, 20 dB down, silent); `ave frame … --waveform` shows the hits.
 
 ```jsonc project
 {

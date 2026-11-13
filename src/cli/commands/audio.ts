@@ -13,6 +13,9 @@ export const usage = 'ave audio <project.json | media file> [--from t] [--to t] 
 
 const BARS = '▁▂▃▄▅▆▇█';
 
+/** Where effects sit against the music (the guide gives the same numbers: test/guide.test.ts). */
+export const SFX_LEVELS = 'emphasis ≈ 0 LU, accent -3 … -6 LU';
+
 /** One character per window: ▁ = -50 LUFS or less … █ = -5 LUFS or more, space = silence. */
 export function spark(values: Array<number | null>): string {
   return values
@@ -71,7 +74,7 @@ function printReport(r: AudioReport, file: string): void {
     out(`  ${c.id.padEnd(iw)} ${c.track.padEnd(10)} ${`${fmtSec(c.start)}–${fmtSec(c.end)}s`.padEnd(16)} ${f1(c.integrated, 'LUFS').padEnd(12)} peak ${f1(c.samplePeakDb, 'dBFS')}`);
   const vs = r.clips.filter((c) => c.against);
   if (vs.length) {
-    out('clips against the rest of the mix (the clip\'s loudest 0.4 s vs all other tracks at that moment; emphasis ≈ 0 LU, accent -3 … -6 LU)');
+    out(`clips against the rest of the mix (the clip's loudest 0.4 s vs all other tracks at that moment; ${SFX_LEVELS})`);
     for (const c of vs) {
       const a = c.against!;
       const rel = a.relative === null ? (a.rest === null ? 'alone (nothing else sounds there)' : 'silent') : `${a.relative > 0 ? '+' : ''}${a.relative.toFixed(1)} LU`;

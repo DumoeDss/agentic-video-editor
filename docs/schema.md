@@ -211,6 +211,11 @@ Children's times:
 - `start` is relative to the group start, default `0`; `"start": "end-0.45"` = 0.45 s before the group ends (useful for a whoosh that leads into the next scene).
 - `end` may be seconds (relative to the group start), `"end"` or `"end-0.2"` (relative to the group end). A clip with neither `duration` nor `end` lasts until the group ends. So a scene whose children use `"end": "end-0.2"` can be lengthened by changing only the group's `duration`.
 - A group without `duration`/`end` is as long as its latest explicit child end.
+- A `video` / `audio` child without `duration` or `end` plays its media to the end: `(media length − in) / speed`
+  seconds (a 10 s file from `in` 1 at `speed` 0.5: 18 s) — and a group without its own length is then that long.
+  A child that fills the group (`"end": "end"`) or has a `duration` needs `in + length × speed` seconds of media
+  instead; there is no automatic fit, so work it out from `ave probe` (`ave info` shows the result; `validate` warns
+  when the media is short and its last frame would be held).
 - Keyframe times inside children are clip-local as always.
 - Children are evaluated at the group's time: while a group takes part in a transition (before its start / after its end) its content holds its first / last frame.
 - Audio clips inside a group play at their place in the group (they are not cut at the group end and are not affected by the group's opacity). A hidden track also silences them.

@@ -125,8 +125,11 @@ ends → `fadeIn` / `fadeOut` on the audio clip.
 `ave audio` measures the project **up to its duration** (the end of the last picture, or `duration`): to
 hear a whole song in a test project, make the project as long as the song. `volume` is a linear factor:
 `0.5` ≈ −6 dB, `2` ≈ +6 dB (it may be above 1). Sound effects at `volume` 1 are often too quiet under
-music: compare their line in `clips` with the music's — a whoosh or a hit should be about as loud as the
-music at that moment (within ±3 LU) — and raise `volume` until it is.
+music. `clips against the rest of the mix` gives each short clip's loudest 0.4 s against all other
+tracks at that moment, in LU: an **emphasis** (the hit on a cut, a logo sting) wants about the music's
+level — 0 LU (−1 … +2); an **accent** (a whoosh under a transition, a click, a riser) 3–6 LU under it —
+−3 … −6 LU. Change `volume` by the difference (+3 LU ≈ × 1.4, −6 LU ≈ × 0.5). For one moment of the
+film: `ave audio film.json --from 11.5 --to 14.5` (each track's loudest 3 s and 0.4 s there).
 
 ## scope — grading by numbers (scope, color sample)
 

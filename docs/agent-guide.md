@@ -11,7 +11,7 @@ Run commands as `node ave.mjs …` in the ave folder, or `node <ave folder>/ave.
 |---|---|
 | `loop` | every step of the work loop: the command, what to read in its output, the usual fixes |
 | `choose` | which building block for which job, and what each costs |
-| `recipes` | 14 projects to copy (`ave guide recipes lower-third` prints one) |
+| `recipes` | 17 projects to copy (`ave guide recipes lower-third` prints one) |
 | `checklist` | what to check before you deliver, and the mistakes we made before |
 | `fields` | the fields of the project file on one page |
 
@@ -90,12 +90,14 @@ ugly or unreadable film. Details per step: `ave guide loop`.
 - An `adjustment` layer (grade, grain, vignette) acts on everything **below** it: put it on a track above
   the footage and below titles and captions.
 - Start every film with `"audio": { "loudness": -14 }` and keep text inside the 5 % margin
-  (1920×1080: x 96–1824, y 54–1026). Before delivering: `ave guide checklist`.
+  (1920×1080: x 96–1824, y 54–1026; vertical 1080×1920 for feeds: x 60–930, y 250–1520). Look at frame 0
+  (the cover) and the last frame. Before delivering: `ave guide checklist`.
 
 ## Recipes
 
 `opening-title` · `lower-third` · `subtitles` · `beat-cut` · `picture-in-picture` · `split-screen` ·
-`ken-burns` · `duck-music` · `music-edit` · `film-grade` · `film-look` · `data-chart` · `lyric-video` · `end-card`
+`ken-burns` · `vertical-crop` · `vertical-blur` · `vertical-stack` · `duck-music` · `music-edit` · `film-grade`
+· `film-look` · `data-chart` · `lyric-video` · `end-card`
 
 ```sh
 ave guide recipes lower-third
