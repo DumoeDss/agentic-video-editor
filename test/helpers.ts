@@ -12,7 +12,7 @@ export const fakeHtml = new Map<string, string>();
 /** Sources of fake custom shader files (".glsl" srcs), by src. */
 export const fakeShaders = new Map<string, string>();
 
-/** Fake media: any src containing "video" is a 10 s 1280x720 30 fps video with audio, "png" an image, "wav" audio. */
+/** Fake media: a 10 s 1280x720 30 fps video with audio, unless the name says otherwise: png/jpg/webp an image, wav a 4 s and mp3/m4a a 120 s audio file. */
 export function fakeAsset(src: string): AssetInfo {
   const id = src.replace(/[^a-z0-9]/gi, '').slice(0, 12).toLowerCase() || 'x';
   if (src.includes('missing')) throw new Error('missing');
@@ -26,6 +26,8 @@ export function fakeAsset(src: string): AssetInfo {
     if (text === undefined) throw new Error('missing');
     return { id, path: '/abs/' + src, url: `/html/${id}/index.html?v=1`, kind: 'html', version: '1', html: scanHtmlDoc(text), deps: ['/abs/' + src] };
   }
+  if (/\.(jpe?g|webp)$/.test(src)) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'image', version: '1', width: 1600, height: 1000 };
+  if (/\.(mp3|m4a)$/.test(src)) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'audio', version: '1', duration: 120, hasAudio: true };
   if (src.endsWith('.png')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'image', version: '1', width: 800, height: 400 };
   if (src.endsWith('.wav')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'audio', version: '1', duration: 4, hasAudio: true };
   if (src.endsWith('.ttf')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'font', version: '1' };

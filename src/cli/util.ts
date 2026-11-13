@@ -8,15 +8,30 @@ export const EXIT = { OK: 0, INVALID: 1, USAGE: 2, RUNTIME: 3 } as const;
 
 export class UsageError extends Error {}
 
+/** Tests (test/guide.test.ts): with `on`, every command stops right after its arguments parsed. */
+export const parseOnly = { on: false };
+export class ParsedOnly extends Error {
+  values: Record<string, unknown>;
+  positionals: string[];
+  constructor(values: Record<string, unknown>, positionals: string[]) {
+    super('arguments parsed');
+    this.values = values;
+    this.positionals = positionals;
+  }
+}
+
 export function parse<O extends NonNullable<ParseArgsConfig['options']>>(argv: string[], options: O, usage: string) {
+  let r;
   try {
-    return parseArgs({ args: argv, options, allowPositionals: true as const, strict: true as const });
+    r = parseArgs({ args: argv, options, allowPositionals: true as const, strict: true as const });
   } catch (e) {
     const known = Object.keys(options)
       .map((k) => `--${k}`)
       .join(', ');
     throw new UsageError(`${(e as Error).message.split('\n')[0]}\nusage: ${usage}\noptions: ${known}`);
   }
+  if (parseOnly.on) throw new ParsedOnly(r.values as Record<string, unknown>, r.positionals);
+  return r;
 }
 
 export function out(s: string): void {
