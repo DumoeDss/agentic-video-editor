@@ -1,0 +1,82 @@
+// `ave color …`: color grading helpers for agents (docs/color.md).
+//   sample  the color at a point / area traced through a clip's grade, layer by layer
+import { loadProject } from '../../server/project-loader.ts';
+import { formatTime } from '../../core/time.ts';
+import { allClips } from '../../core/resolve.ts';
+import { chroma } from '../../core/grade/hue.ts';
+import { resolveInputSpace } from '../../core/grade/spaces.ts';
+import { runJob } from '../frame-job.ts';
+import { EXIT, UsageError, err, ms, out, parse, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
+
+export const usage = 'ave color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--json] [--no-daemon]';
+
+const pct = (v: number) => (v * 100).toFixed(1).padStart(5);
+const rgbStr = (v: number[]) => `R ${pct(v[0])}  G ${pct(v[1])}  B ${pct(v[2])} %`;
+function look(v: number[]): string {
+  const c = chroma(Math.max(0, Math.min(1, v[0])), Math.max(0, Math.min(1, v[1])), Math.max(0, Math.min(1, v[2])));
+  return `Y′ ${pct(c.y)}  hue ${c.sat < 0.02 ? '  –' : `${Math.round(c.hue)}°`.padStart(4)}  sat ${c.sat.toFixed(2)}`;
+}
+
+export async function colorCmd(argv: string[]): Promise<number> {
+  const [sub, ...rest] = argv;
+  if (sub !== 'sample') throw new UsageError(`unknown "ave color" command "${sub ?? ''}"\nusage: ${usage}`);
+  const { values, positionals } = parse(
+    rest,
+    { clip: { type: 'string' }, time: { type: 'string', short: 't' }, at: { type: 'string' }, json: { type: 'boolean' }, 'no-daemon': { type: 'boolean' } },
+    usage,
+  );
+  if (positionals.length !== 1) throw new UsageError(`expected one project file\nusage: ${usage}`);
+  if (!values.clip || !values.time || !values.at) throw new UsageError(`--clip, --time and --at are required\nusage: ${usage}`);
+  const at = values.at.split(',').map(Number);
+  if (!(at.length === 2 || at.length === 4) || at.some((n) => !Number.isFinite(n))) throw new UsageError('--at must be x,y or x,y,w,h in canvas pixels');
+  const [x, y, w = 1, h = 1] = at;
+  const t0 = Date.now();
+  const load = await loadProject(positionals[0]);
+  if (!load.ok || !load.project) {
+    if (values.json) printJson({ ok: false, file: load.file, ...splitIssues(load.issues) });
+    else {
+      printIssues(load.issues);
+      err('project is invalid');
+    }
+    return EXIT.INVALID;
+  }
+  const p = load.project;
+  const clip = [...allClips(p)].map((c) => c.clip).find((c) => c.id === values.clip);
+  if (!clip) throw new UsageError(`no clip "${values.clip}"`);
+  const [frame] = parseFrames([values.time], p);
+  if (frame < clip.startFrame || frame >= clip.endFrame) throw new UsageError(`clip "${clip.id}" is not on screen at frame ${frame} (it runs ${clip.startFrame}–${clip.endFrame - 1})`);
+  const r = await runJob(load, { mode: 'call', frames: [frame], scale: 1, format: 'png', hash: false, call: { fn: 'colorSample', arg: { frame, clip: clip.id, x, y, w, h } } }, { noDaemon: values['no-daemon'] });
+  if (r.invalid) {
+    printIssues(r.invalid);
+    return EXIT.INVALID;
+  }
+  const v = r.result!.value as { trace: any; shown: number[]; shownWithoutGrades: number[] };
+  const grade = (clip.props.grade ?? []) as any[];
+  const skipped = grade.map((l, i) => ({ i, l })).filter(({ i }) => !v.trace?.stages.some((s: any) => s.layer === i));
+  if (values.json) {
+    printJson({ ok: true, clip: clip.id, frame, time: frame / p.fps, at: [x, y, w, h], colorSpace: resolveInputSpace(clip.props.colorSpace), ...v, skippedLayers: skipped.map(({ i, l }) => ({ layer: i, type: l.type, why: l.enabled === false ? 'disabled' : 'neutral / opacity 0 at this time' })), elapsedMs: Date.now() - t0 });
+    return EXIT.OK;
+  }
+  out(`clip "${clip.id}" (${clip.type}) frame ${frame} @ ${formatTime(frame / p.fps)}, canvas area ${x},${y} ${w}×${h} px`);
+  const tr = v.trace;
+  if (!tr) out('  the clip has no active grade at this time (no layers, or all neutral / disabled) — values below are the frame');
+  else {
+    out(`  graded ${tr.domain === 'source' ? 'in the source' : 'on its layer'}: raster ${tr.raster.width}×${tr.raster.height}, area ${tr.raster.x},${tr.raster.y} ${tr.raster.w}×${tr.raster.h} px; input space ${resolveInputSpace(clip.props.colorSpace).id}`);
+    out(`  input                ${rgbStr(tr.input)}   ${look(tr.input)}   (ACEScct ${tr.working0.map((n: number) => n.toFixed(4)).join(' ')})`);
+    for (const s of tr.stages) {
+      const label = `after layer ${s.layer} ${s.type}`;
+      out(`  ${label.padEnd(21)}${rgbStr(s.display)}   ${look(s.display)}${s.name ? `   "${s.name}"` : ''}`);
+    }
+    out('  (display values are not clipped here: above 100 % / below 0 % is clipped by the output)');
+    if (tr.cpu) {
+      let maxErr = 0;
+      tr.cpu.stages.forEach((s: any, i: number) => s.working.forEach((c: number, k: number) => (maxErr = Math.max(maxErr, Math.abs(c - tr.stages[i].working[k])))));
+      out(`  (CPU reference of the same stack: max |GPU − CPU| ${maxErr.toExponential(1)} in ACEScct)`);
+    }
+  }
+  for (const { i, l } of skipped) out(`  layer ${i} ${l.type}: ${l.enabled === false ? 'disabled' : 'neutral at this time (skipped)'}`);
+  out(`  shown in the frame   ${rgbStr(v.shown)}   ${look(v.shown)}`);
+  out(`  without any grade    ${rgbStr(v.shownWithoutGrades)}   ${look(v.shownWithoutGrades)}`);
+  err(`done in ${ms(Date.now() - t0)}`);
+  return EXIT.OK;
+}

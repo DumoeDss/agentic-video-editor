@@ -17,6 +17,7 @@ import { effectRun, fxSeed, isGpuEffect, isGpuTransition, transitionRun, withGpu
 import { CSS_COLOR_FX, cssColorOps } from './gpu/css-color.ts';
 import type { EffectRun, GpuTex } from './gpu/host.ts';
 import { parseColor } from '../core/color.ts';
+import { gradeAdjustmentTex, gradeLayerCanvas, gradeSourceEnv, layerGrade, type ActiveGrade } from './grade/apply.ts';
 
 export function newCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -242,12 +243,13 @@ function renderFrameGpu(r: FrameRenderer, ctx: Ctx2D, frame: number, keepGpu: bo
 }
 
 /** Effects of an adjustment layer that can all run on the GPU, with what it needs; null otherwise. */
-function gpuAdjustment(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv): { opacity: number; chain: EffectRun[] } | null {
+function gpuAdjustment(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv): { opacity: number; chain: EffectRun[]; grade: ActiveGrade | null } | null {
   const p = clip.props;
   if (p.mask || (p.blend ?? 'normal') !== 'normal') return null;
   // (switched-off effects are left out; their index still seeds the rest)
   const fx = ((p.filters ?? []) as any[]).map((f, i) => ({ f, i })).filter((x) => x.f.enabled !== false);
-  if (!fx.length || !fx.every((x) => isGpuEffect(reg().effects.get(x.f.type)))) return null;
+  const grade = layerGrade(clip, local);
+  if ((!fx.length && !grade) || !fx.every((x) => isGpuEffect(reg().effects.get(x.f.type)))) return null;
   const geo = clipGeometry(r, clip, local, env);
   const opacity = geo ? geo.opacity : 0;
   const W = Math.round(r.project.width * r.scale);
@@ -262,7 +264,7 @@ function gpuAdjustment(r: FrameRenderer, clip: RClip, local: number, env: DrawEn
       contentRect: [0, 0, 1, 1],
     }),
   );
-  return { opacity, chain };
+  return { opacity, chain, grade };
 }
 
 /**
@@ -276,6 +278,18 @@ function gpuStep(r: FrameRenderer, ctx: Ctx2D, it: DrawItem, env: DrawEnv, res: 
     const a = gpuAdjustment(r, it.clip, it.local, env);
     if (!a) return undefined;
     if (a.opacity <= 0) return res;
+    if (a.grade) {
+      // color grade (+ the layer's GPU filters) and the opacity mix in one go, from the 8-bit frame
+      const grade = a.grade;
+      return withGpu(env.frame, (g) => {
+        const input = res ?? g.uploadRect(ctx.canvas, { x: 0, y: 0, w: W, h: H });
+        try {
+          return gradeAdjustmentTex(g, r, input, !!res, it.clip, it.local, env.frame, grade, a.chain, Math.min(1, a.opacity));
+        } finally {
+          if (!res) g.freeTex(input);
+        }
+      });
+    }
     return withGpu(env.frame, (g) => {
       const input = res ? g.premul(res) : g.uploadRect(ctx.canvas, { x: 0, y: 0, w: W, h: H });
       try {
@@ -722,6 +736,9 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
   const { box, matrix: m, opacity, block } = g;
   const p = clip.props;
   const effEnv: EffectEnv = { scale: r.scale, local, frame: env.frame };
+  // color grade (src/render/grade/apply.ts): media clips get graded source pictures, others a graded layer
+  const denv = gradeSourceEnv(r, clip, local, env, { matrix: m, box }) ?? env;
+  const lg = denv === env ? layerGrade(clip, local) : null;
 
   // ---- filters / effects
   const filterParts: string[] = [];
@@ -763,7 +780,7 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
   // shadows always need isolation: a shadow drawn inside the clip's own clip path would be cut off;
   // masks and layer effects work on the clip's own layer
   const tilt = tiltFor(r, clip, local, m, box);
-  const isolate = tilt !== null || shadow !== null || !!p.mask || layerFx.length > 0 || ((!def.singleDraw || post.length > 0) && (opacity < 1 || filter !== '' || blend !== 'source-over'));
+  const isolate = tilt !== null || shadow !== null || !!p.mask || layerFx.length > 0 || lg !== null || ((!def.singleDraw || post.length > 0) && (opacity < 1 || filter !== '' || blend !== 'source-over'));
 
   const drawContent = (ctx: Ctx2D) => {
     ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -771,7 +788,7 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
       roundRectPath(ctx, { x: 0, y: 0, w: box.w, h: box.h }, p.radius === undefined ? 0 : (evalAnim(p.radius, local) as number));
       ctx.clip();
     }
-    def.draw(ctx, clip, local, box, env);
+    def.draw(ctx, clip, local, box, denv);
     for (const e of post) {
       ctx.save();
       ctx.beginPath();
@@ -808,6 +825,7 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
     L.ctx.save();
     drawContent(L.ctx);
     L.ctx.restore();
+    if (lg) gradeLayerCanvas(r, L.ctx, rect, clip, local, env.frame, lg);
     if (layerFx.length) {
       const lenv = layerEnv(r, local, env, m, box);
       const cb = transformRect(m, 0, 0, box.w, box.h);
@@ -830,7 +848,7 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
     target.restore();
   } finally {
     // masks/layer effects may have touched the whole layer
-    r.pool.release(L, p.mask || layerFx.length || tilt ? undefined : rect);
+    r.pool.release(L, p.mask || layerFx.length || tilt || lg ? undefined : rect);
   }
 }
 
@@ -893,7 +911,8 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
     if (p.clip) ctx.restore();
   };
   const tilt = tiltFor(r, g, local, m, geo.box);
-  if (geo.opacity >= 1 && !filter && !shadow && !post.length && !layerFx.length && !p.mask && !tilt && blend === 'source-over' && !hasAdjustment) {
+  const lg = layerGrade(g, local);
+  if (geo.opacity >= 1 && !filter && !shadow && !post.length && !layerFx.length && !p.mask && !tilt && blend === 'source-over' && !hasAdjustment && !lg) {
     drawChildren(target);
     return;
   }
@@ -909,6 +928,7 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
       e.fn.postDraw!(L.ctx, e.params, geo.box, effEnv);
       L.ctx.restore();
     }
+    if (lg) gradeLayerCanvas(r, L.ctx, { x: 0, y: 0, w: L.canvas.width, h: L.canvas.height }, g, local, env.frame, lg);
     if (layerFx.length) {
       const lenv = layerEnv(r, local, env, m, geo.box);
       const full = { x: 0, y: 0, w: L.canvas.width, h: L.canvas.height };
@@ -972,13 +992,29 @@ function drawAdjustment(r: FrameRenderer, target: Ctx2D, clip: RClip, local: num
   }
   // a GPU effect chain at the end of the list takes the CSS color filters as its last pass (no CPU filter)
   fuseColorFilters(layerFx, filterParts);
-  if (!layerFx.length && !filterParts.length && !post.length) return;
+  const lg = layerGrade(clip, local);
+  if (!layerFx.length && !filterParts.length && !post.length && !lg) return;
   const W = target.canvas.width;
   const H = target.canvas.height;
   const full = { x: 0, y: 0, w: W, h: H };
   // only GPU effects at full strength: process the picture in place (one upload, one read-back,
   // no copy and no compositing on the CPU)
   if (geo.opacity >= 1 && !p.mask && (p.blend ?? 'normal') === 'normal' && !filterParts.length && !post.length && layerFx.every((e) => isGpuEffect(e.fn))) {
+    if (lg) {
+      // the color grade and then the GPU filters in one go
+      const runs = layerFx.map((fx) =>
+        effectRun(fx.fn, fx.params, r.project, `adjustment layer "${clip.id}"`, { width: W, height: H, scale: r.scale }, {
+          time: local,
+          frame: env.frame,
+          progress: clamp01(local / Math.max(1e-9, clip.duration)),
+          pxScale: r.scale,
+          seed: fxSeed(clipKey(clip), fx.i),
+          contentRect: [0, 0, 1, 1],
+        }),
+      );
+      gradeLayerCanvas(r, target, full, clip, local, env.frame, lg, runs);
+      return;
+    }
     applyLayerFx(r, target, full, layerFx, layerEnv(r, local, env, geo.matrix, geo.box), { clip, local, frame: env.frame, content: { x0: 0, y0: 0, x1: W, y1: H } });
     return;
   }
@@ -989,6 +1025,7 @@ function drawAdjustment(r: FrameRenderer, target: Ctx2D, clip: RClip, local: num
     L.ctx.globalCompositeOperation = 'copy';
     L.ctx.drawImage(target.canvas, 0, 0);
     L.ctx.restore();
+    if (lg) gradeLayerCanvas(r, L.ctx, full, clip, local, env.frame, lg);
     if (layerFx.length) {
       const m = geo.matrix;
       applyLayerFx(r, L.ctx, full, layerFx, layerEnv(r, local, env, m, geo.box), { clip, local, frame: env.frame, content: { x0: 0, y0: 0, x1: W, y1: H } });

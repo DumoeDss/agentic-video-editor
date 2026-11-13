@@ -11,6 +11,7 @@ import type { RProject } from '../core/types.ts';
 import { gpu, gpuStats } from '../render/gpu/host.ts';
 import { frameNeeds } from '../core/timeline.ts';
 import { clipWarnings } from './modules.ts';
+import { installColorApi } from './color-api.ts';
 
 let project: RProject | null = null;
 let media: PageMedia | null = null;
@@ -366,6 +367,9 @@ const api = {
 
 /** HTML clip timings (AVE_PROFILE / benchmarks): per clip, ms spent seeking, cloning, decoding, drawing. */
 (api as any).htmlStats = () => media?.modules.htmlStats() ?? {};
+
+/** Color grading: scopes, color samples, before/after frames, engine checks (src/web/color-api.ts). */
+installColorApi(api as any, { project: () => project!, media: () => media!, rendererFor });
 
 (window as any).__ave = api;
 (window as any).__aveReady = true;

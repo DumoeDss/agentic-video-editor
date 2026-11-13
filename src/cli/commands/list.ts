@@ -2,8 +2,9 @@ import { reg } from '../../core/hub.ts';
 import { EXIT, UsageError, out, parse, printJson } from '../util.ts';
 import { describeParam, paramMeta } from '../../core/param-meta.ts';
 import { listPresets } from '../../hyperframes/preset.ts';
+import { gradeListing } from '../grade-list.ts';
 
-export const usage = 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers|components] [--project p.json] [--json]';
+export const usage = 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers|components|grade] [--project p.json] [--json]';
 
 /** Short human description of a zod schema (params of plugins). */
 export function describeSchema(s: any): string {
@@ -95,13 +96,14 @@ export async function listCmd(argv: string[]): Promise<number> {
       vars: c.meta.vars.map((v) => v.name),
       license: c.meta.license,
     })),
+    grade: gradeListing().layers,
   };
   const kinds = Object.keys(all) as Array<keyof typeof all>;
   const pick = positionals[0] as keyof typeof all | undefined;
   if (pick && !kinds.includes(pick)) throw new UsageError(`unknown list "${pick}"; choose one of: ${kinds.join(', ')}`);
   const sel = pick ? { [pick]: all[pick] } : all;
   if (values.json) {
-    printJson(sel);
+    printJson('grade' in sel ? { ...sel, colorSpaces: gradeListing().colorSpaces, hueAngles: gradeListing().hueAngles } : sel);
     return EXIT.OK;
   }
   for (const [kind, items] of Object.entries(sel)) {
@@ -116,6 +118,7 @@ export async function listCmd(argv: string[]): Promise<number> {
       if (it.params) for (const [k, v] of Object.entries(it.params)) out(`      ${k}: ${v}`);
     }
     if (kind === 'components' && !(items as any[]).length) out('  (none yet: ave import hyperframes <name> — docs/hyperframes.md)');
+    if (kind === 'grade') for (const l of gradeListing().notes) out(`  ${l}`);
     out('');
   }
   if (!pick) out('easings also accept "cubic-bezier(x1,y1,x2,y2)".');

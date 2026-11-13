@@ -9,7 +9,7 @@ import type { LayoutItem } from '../core/layout-check.ts';
 import type { WaveImageOpts, WaveLane } from '../render/wave-draw.ts';
 
 export interface FrameJob {
-  mode: 'frames' | 'sheet' | 'layout' | 'waveform';
+  mode: 'frames' | 'sheet' | 'layout' | 'waveform' | 'call';
   frames: number[];
   /** output file per frame (frames mode) */
   files?: string[];
@@ -27,6 +27,12 @@ export interface FrameJob {
     wave?: { from: number; to: number; lane: WaveLane };
   };
   waveform?: { file: string; image: WaveImageOpts };
+  /**
+   * mode "call": run window.__ave[fn](arg) (e.g. the color grading API: scope, colorSample,
+   * compareFrames). The page may POST files to `arg.sink + "/" + key`; `files` maps keys ("" for
+   * the sink itself) to output paths.
+   */
+  call?: { fn: string; arg: Record<string, unknown>; files?: Record<string, string> };
 }
 
 export interface Written {
@@ -40,6 +46,8 @@ export interface JobResult {
   written: Written[];
   /** layout mode: visible items per frame */
   layout?: Record<string, LayoutItem[]>;
+  /** call mode: what the page function returned */
+  value?: unknown;
 }
 
 let jobCounter = 0;
@@ -47,6 +55,19 @@ let jobCounter = 0;
 export async function runFrameJob(server: AveServer, page: Page, p: RProject, job: FrameJob): Promise<JobResult> {
   const id = `job${process.pid}x${++jobCounter}`;
   try {
+    if (job.mode === 'call') {
+      const c = job.call!;
+      const files = c.files ?? {};
+      if (job.frames.length) await (await import('./session.ts')).prefetchVideoFrames(p, job.frames);
+      server.addSink(id, async (key, body) => {
+        const file = files[key ?? ''] ?? files[''];
+        if (!file) throw new Error(`unexpected output key ${key}`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, body);
+      });
+      const value = await page.evaluate((o) => (window as any).__ave[o.fn](o.arg), { fn: c.fn, arg: { ...c.arg, sink: `/api/sink/${id}` } });
+      return { written: Object.values(files).map((file, i) => ({ file, frame: job.frames[i] ?? job.frames[0] ?? 0, time: (job.frames[i] ?? job.frames[0] ?? 0) / p.fps })), value };
+    }
     if (job.mode === 'layout') {
       const layout: Record<string, LayoutItem[]> = await page.evaluate((o) => (window as any).__ave.layout(o), { frames: job.frames });
       return { written: [], layout };

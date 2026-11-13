@@ -231,17 +231,23 @@ export const isPassThrough = (s: InputSpace) => s.id === 'rec709' && !s.legal &&
 /** full-range value → code value of a 10-bit legal-range signal (0..1) */
 export const fullToLegal = (v: number) => (64 + 876 * v) / 1023;
 
-/** The "soft" roll-off of scene-linear light: Rec.709 camera OETF, a C1 knee above 0.8, BT.1886 decoding. */
+/**
+ * The "soft" roll-off of scene-linear light: Rec.709 camera OETF, a C1 knee above 0.8, BT.1886
+ * decoding. Negative values (colors outside the working gamut) get the mirror image, so they stay
+ * bounded too.
+ */
 export function softTone(s: number): number {
-  let V = s < 0.018 ? 4.5 * s : 1.099 * Math.pow(s, 0.45) - 0.099;
+  const a = Math.abs(s);
+  let V = a < 0.018 ? 4.5 * a : 1.099 * Math.pow(a, 0.45) - 0.099;
   if (V > 0.8) V = 0.8 + 0.2 * (1 - Math.exp(-(V - 0.8) / 0.2));
-  return sgnPow(V, 2.4);
+  return Math.sign(s) * Math.pow(V, 2.4);
 }
 const SOFT_GLSL = `
 float ave_softTone(float s) {
-  float V = s < 0.018 ? 4.5 * s : 1.099 * pow(s, 0.45) - 0.099;
+  float a = abs(s);
+  float V = a < 0.018 ? 4.5 * a : 1.099 * pow(a, 0.45) - 0.099;
   if (V > 0.8) V = 0.8 + 0.2 * (1.0 - exp(-(V - 0.8) / 0.2));
-  return sign(V) * pow(abs(V), 2.4);
+  return sign(s) * pow(V, 2.4);
 }`;
 
 // ------------------------------------------------------------------ CPU reference of the conversions

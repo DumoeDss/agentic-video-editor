@@ -1,0 +1,206 @@
+// Render-page API of color grading (window.__ave.*), driven by the CLI: `ave scope`, `ave color
+// sample`, `ave frame --grade off|split`, and the numeric checks of the grading engine (acceptance).
+import { reg } from '../core/hub.ts';
+import type { RProject } from '../core/types.ts';
+import { computeScopes, SCOPE_KINDS, type ScopeKind } from '../core/scopes.ts';
+import { drawScopeSheet } from '../render/scope-draw.ts';
+import { ctx2d, newCanvas, outputSize, renderFrame, type FrameRenderer } from '../render/renderer.ts';
+import { gradeView } from '../render/grade/apply.ts';
+import { runGrade, type ActiveLayer } from '../render/grade/engine.ts';
+import { odtCpu, resolveInputSpace } from '../core/grade/spaces.ts';
+import { gpu } from '../render/gpu/host.ts';
+import type { PageMedia } from './page-media.ts';
+
+interface Host {
+  project(): RProject;
+  media(): PageMedia;
+  rendererFor(scale: number): FrameRenderer;
+}
+
+function toBlob(c: HTMLCanvasElement, type = 'image/png', quality?: number): Promise<Blob> {
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob failed'))), type, quality));
+}
+async function post(url: string, body: BodyInit): Promise<void> {
+  const r = await fetch(url, { method: 'POST', body });
+  if (!r.ok) throw new Error(`sink ${url} -> ${r.status} ${await r.text()}`);
+  await r.arrayBuffer().catch(() => {});
+}
+
+/** Run with the project's grades switched off (monitor-only, like the editor's compare). */
+async function withBypass<T>(off: boolean, fn: () => Promise<T> | T): Promise<T> {
+  const prev = gradeView.bypass;
+  if (off) gradeView.bypass = 'all';
+  try {
+    return await fn();
+  } finally {
+    gradeView.bypass = prev;
+  }
+}
+
+/** Validated layers (defaults filled in) → active layers of the engine. */
+function activeLayers(grade: unknown[]): ActiveLayer[] {
+  const out: ActiveLayer[] = [];
+  grade.forEach((raw: any, index) => {
+    const def = reg().gradeLayers.require(raw.type);
+    const p = def.schema().parse(raw) as Record<string, any>;
+    if (p.enabled === false) return;
+    out.push({ index, def, p, opacity: p.opacity ?? 1 });
+  });
+  return out;
+}
+
+export function installColorApi(api: Record<string, any>, h: Host): void {
+  async function frameCanvas(frame: number, gradeOff: boolean): Promise<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }> {
+    const p = h.project();
+    const { width, height } = outputSize(p, 1);
+    const canvas = newCanvas(width, height);
+    const ctx = ctx2d(canvas);
+    const m = h.media();
+    m.renderScale = 1;
+    await m.prepare(frame);
+    await withBypass(gradeOff, () => renderFrame(h.rendererFor(1), ctx, frame));
+    return { canvas, ctx };
+  }
+
+  /** `ave scope`: scopes of a frame (numbers; and a PNG of the chosen scopes when `sink` is given). */
+  api.scope = async (o: { frame: number; kinds?: ScopeKind[]; region?: [number, number, number, number]; gradeOff?: boolean; sink?: string; noImage?: boolean; title?: string }) => {
+    const { canvas, ctx } = await frameCanvas(o.frame, !!o.gradeOff);
+    const d = computeScopes(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { region: o.region });
+    if (o.sink && !o.noImage) await post(o.sink, await toBlob(drawScopeSheet(d, o.kinds?.length ? o.kinds : [...SCOPE_KINDS], o.title ?? `frame ${o.frame}`)));
+    return { region: d.region, summary: d.summary };
+  };
+
+  /**
+   * `ave color sample`: the color at a point/area of the frame, traced through the grade of one
+   * clip (input → after each layer), plus what the finished frame shows there.
+   */
+  api.colorSample = async (o: { frame: number; clip: string; x: number; y: number; w: number; h: number }) => {
+    gradeView.trace = { clip: o.clip, x: o.x, y: o.y, w: o.w, h: o.h };
+    try {
+      const { ctx } = await frameCanvas(o.frame, false);
+      const x = Math.max(0, Math.round(o.x));
+      const y = Math.max(0, Math.round(o.y));
+      const px = ctx.getImageData(x, y, Math.max(1, Math.round(o.w)), Math.max(1, Math.round(o.h))).data;
+      const avg = [0, 0, 0];
+      for (let i = 0; i < px.length; i += 4) for (let c = 0; c < 3; c++) avg[c] += px[i + c];
+      const n = px.length / 4;
+      const shown = avg.map((v) => v / n / 255);
+      const before = await frameCanvas(o.frame, true);
+      const bx = before.ctx.getImageData(x, y, Math.max(1, Math.round(o.w)), Math.max(1, Math.round(o.h))).data;
+      const b = [0, 0, 0];
+      for (let i = 0; i < bx.length; i += 4) for (let c = 0; c < 3; c++) b[c] += bx[i + c];
+      return { trace: gradeView.trace?.result ?? null, shown, shownWithoutGrades: b.map((v) => v / n / 255) };
+    } finally {
+      gradeView.trace = null;
+    }
+  };
+
+  /** `ave frame --grade off|split`: frames without the grades, or original | graded side by side. */
+  api.compareFrames = async (o: { frames: number[]; names: string[]; scale: number; sink: string; format: 'png' | 'jpeg'; mode: 'off' | 'split' }) => {
+    const p = h.project();
+    const { width, height } = outputSize(p, o.scale);
+    const a = newCanvas(width, height);
+    const actx = ctx2d(a);
+    const b = newCanvas(width, height);
+    const bctx = ctx2d(b);
+    const m = h.media();
+    m.renderScale = o.scale;
+    for (let i = 0; i < o.frames.length; i++) {
+      const f = o.frames[i];
+      await m.prepare(f);
+      await withBypass(true, () => renderFrame(h.rendererFor(o.scale), actx, f));
+      if (o.mode === 'split') {
+        renderFrame(h.rendererFor(o.scale), bctx, f);
+        // left half: without grades, right half: graded; a thin divider
+        actx.drawImage(b, width / 2, 0, width - width / 2, height, width / 2, 0, width - width / 2, height);
+        actx.fillStyle = 'rgba(255,255,255,0.85)';
+        actx.fillRect(Math.floor(width / 2) - 1, 0, 2, height);
+      }
+      await post(`${o.sink}/${encodeURIComponent(o.names[i])}`, await toBlob(a, `image/${o.format}`, 0.92));
+    }
+    return {};
+  };
+
+  /**
+   * Numeric checks of the engine (acceptance): run a grade stack on given float colors (one pixel
+   * each, straight 0..1 in `space`) and return the working space after every layer and the final
+   * 8-bit output, without involving the renderer.
+   */
+  api.gradeProbe = (o: { grade: unknown[]; space?: unknown; colors: number[][]; frame?: number }) => {
+    const layers = activeLayers(o.grade);
+    const g = gpu();
+    const n = o.colors.length;
+    const data = new Float32Array(n * 4);
+    o.colors.forEach((c, i) => data.set([c[0], c[1], c[2], 1], i * 4));
+    const input = g.uploadFloat(data, n, 1);
+    const base = { layers, space: resolveInputSpace(o.space), input, inputStraight: true, mix: 1, frame: o.frame ?? 0, local: 0, seed: 7, offset: [0, 0] as [number, number], project: h.project(), where: 'probe', pxScale: 1 };
+    try {
+      const stages: number[][][] = [];
+      for (let k = 0; k <= layers.length; k++) {
+        const t = runGrade(g, { ...base, stopAfter: k });
+        const v = g.readFloat(t, 0, 0, n, 1);
+        g.freeTex(t);
+        stages.push(o.colors.map((_, i) => [v[i * 4], v[i * 4 + 1], v[i * 4 + 2]]));
+      }
+      const t = runGrade(g, base);
+      const out = g.readFloat(t, 0, 0, n, 1);
+      g.freeTex(t);
+      return { stages, out: o.colors.map((_, i) => [Math.round(out[i * 4] * 255), Math.round(out[i * 4 + 1] * 255), Math.round(out[i * 4 + 2] * 255)]) };
+    } finally {
+      g.freeTex(input);
+    }
+  };
+
+  /**
+   * The banding proof (acceptance): a smooth ramp (float input, `width` px, `rows` rows of the same
+   * ramp so the dither can be averaged) through the whole stack in one float chain, and through the
+   * same layers one by one with 8-bit results in between ("8-bit chain"). Returns 8-bit codes.
+   */
+  api.gradeRamp = (o: { grade: unknown[]; width: number; rows: number; lo?: number; hi?: number; frame?: number }) => {
+    const layers = activeLayers(o.grade);
+    const g = gpu();
+    const W = o.width;
+    const H = o.rows;
+    const lo = o.lo ?? 0;
+    const hi = o.hi ?? 1;
+    const data = new Float32Array(W * H * 4);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const v = lo + ((hi - lo) * x) / (W - 1);
+        data.set([v, v, v, 1], (y * W + x) * 4);
+      }
+    const input = g.uploadFloat(data, W, H);
+    const base = { space: resolveInputSpace('rec709'), inputStraight: true, mix: 1, frame: o.frame ?? 0, local: 0, seed: 11, offset: [0, 0] as [number, number], project: h.project(), where: 'ramp', pxScale: 1 };
+    const codes = (t: ReturnType<typeof runGrade>) => {
+      const v = g.readFloat(t, 0, 0, W, H);
+      const out = new Array<number>(W * H);
+      for (let i = 0; i < W * H; i++) out[i] = Math.round(v[i * 4] * 255);
+      return out;
+    };
+    try {
+      const t = runGrade(g, { ...base, layers, input });
+      const float = codes(t);
+      g.freeTex(t);
+      // the same layers with an 8-bit picture between them (no dither: what an 8-bit pipeline does)
+      let cur = input;
+      for (const l of layers) {
+        // the layer in float, then its display picture rounded to 8 bits (no dither)
+        const tw = runGrade(g, { ...base, layers: [l], input: cur, stopAfter: 1 });
+        const v = g.readFloat(tw, 0, 0, W, H);
+        g.freeTex(tw);
+        const q = new Float32Array(W * H * 4);
+        for (let i = 0; i < W * H; i++) {
+          const d = odtCpu([v[i * 4], v[i * 4 + 1], v[i * 4 + 2]]).map((c) => Math.round(Math.max(0, Math.min(1, c)) * 255) / 255);
+          q.set([d[0], d[1], d[2], 1], i * 4);
+        }
+        if (cur !== input) g.freeTex(cur);
+        cur = g.uploadFloat(q, W, H);
+      }
+      const chain8 = codes(cur);
+      if (cur !== input) g.freeTex(cur);
+      return { float, chain8 };
+    } finally {
+      g.freeTex(input);
+    }
+  };
+}

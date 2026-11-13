@@ -77,7 +77,13 @@ test('primary: neutral is the identity; offset is exposure in stops; gain keeps 
   close3(primaryCpu(P({ gain: [1, 1, 1, 1.2] }), black), black, 1e-12, 'gain at black');
   const white = idtCpu(resolveInputSpace('rec709'), [1, 1, 1]);
   close3(primaryCpu(P({ lift: [0, 0, 0, 0.1] }), white), white, 1e-12, 'lift at white');
-  assert.ok(odtCpu(primaryCpu(P({ lift: [0, 0, 0, 0.05] }), black))[0] > 0.03, 'lift raises black');
+  // calibrated on the Rec.709 output: gain g puts display white at g, lift l puts display black at l
+  close(odtCpu(primaryCpu(P({ gain: [1, 1, 1, 1.05] }), white))[0], 1.05, 1e-9, 'gain 1.05 → white 1.05');
+  // per channel: the channels are the working space's (AP1), so red is warmer, not exactly ×1.1 of Rec.709 red
+  const warmW = odtCpu(primaryCpu(P({ gain: [1.1, 1, 1, 0.9] }), white));
+  assert.ok(warmW[0] > warmW[1] && warmW[1] > warmW[2] - 0.02 && warmW[1] < 0.95, `per channel × master ${warmW}`);
+  close(odtCpu(primaryCpu(P({ lift: [0, 0, 0, 0.05] }), black))[1], 0.05, 1e-9, 'lift 0.05 → black 0.05');
+  assert.ok(odtCpu(primaryCpu(P({ lift: [0, 0, 0, -0.05] }), idtCpu(resolveInputSpace('rec709'), [0.05, 0.05, 0.05])))[0] < 0.03, 'negative lift crushes');
   // gamma: + brightens the midtones, keeps black and white
   assert.ok(odtCpu(primaryCpu(P({ gamma: [0, 0, 0, 0.1] }), grey))[0] > 0.5);
   close3(primaryCpu(P({ gamma: [0, 0, 0, 0.1] }), white), white, 1e-12, 'gamma at white');

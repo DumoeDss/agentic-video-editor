@@ -6,7 +6,11 @@
 //   offset            ACEScct: + stops / 17.52 (= exposure in stops, per channel)
 //   contrast, pivot   ACEScct around `pivot` (default 0.4136 = 18 % grey)
 //   lift/gain/gamma   ACEScct, normalized so 0 = black and 1 = display white:
-//                     u' = u·gain + lift·(1 − u), then u'^(2^(−2·gamma)) (per channel; master adds/multiplies)
+//                     u' = u·G + L·(1 − u), then u'^(2^(−2·gamma)) (per channel; master adds/multiplies).
+//                     The control values are calibrated on the Rec.709 output so that small pushes
+//                     feel like a display-referred grade: gain g puts display white at g (G = 1 +
+//                     0.2843·log2 g, the log-space slope of that), lift l puts display black at l
+//                     (L = the ACEScct position of l, negative = the mirror image: crushes).
 //   saturation        ACEScct around the AP1 luminance
 //   shadows … blacks  luminance-driven, hue-preserving: + stops at the center of each tonal band
 //   midtoneDetail     local contrast of the luminance (needs a blurred copy: a separate pass)
@@ -60,12 +64,17 @@ export interface PrimaryParams {
   midtoneDetail: number;
 }
 
+/** log-space slope that puts display white (Rec.709, gamma 2.4) at `g` */
+export const gainSlope = (g: number) => Math.max(0.01, 1 + ((2.4 / 17.52) * Math.log2(Math.max(1e-4, g))) / R);
+/** normalized ACEScct position of a display black level `l` (negative: mirrored) */
+export const liftPos = (l: number) => (l === 0 ? 0 : Math.sign(l) * ((acescct.enc(Math.pow(Math.abs(l), 2.4)) - CCT_BLACK) / R));
+
 /** Values the stage works with (shared by the GLSL uniforms and the CPU reference). */
 export function primaryState(p: PrimaryParams) {
   const wbOn = p.temperature !== 0 || p.tint !== 0;
   const off: V3 = [0, 1, 2].map((i) => (p.offset[i] + p.offset[3]) / 17.52) as V3;
-  const lift: V3 = [0, 1, 2].map((i) => p.lift[i] + p.lift[3]) as V3;
-  const gain: V3 = [0, 1, 2].map((i) => p.gain[i] * p.gain[3]) as V3;
+  const lift: V3 = [0, 1, 2].map((i) => liftPos(p.lift[i] + p.lift[3])) as V3;
+  const gain: V3 = [0, 1, 2].map((i) => gainSlope(p.gain[i] * p.gain[3])) as V3;
   const gexp: V3 = [0, 1, 2].map((i) => Math.pow(2, -2 * (p.gamma[i] + p.gamma[3]))) as V3;
   const lggOn = lift.some((v) => v !== 0) || gain.some((v) => v !== 1) || gexp.some((v) => v !== 1);
   const tone = [p.shadows, p.highlights, p.whites, p.blacks].map((v) => v / 17.52) as [number, number, number, number];

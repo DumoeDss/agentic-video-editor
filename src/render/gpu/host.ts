@@ -210,8 +210,12 @@ export class GpuHost {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    if (f32) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
-    else if (half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    if (f32) {
+      // 32-bit float is not filterable without OES_texture_float_linear: sampled with texelFetch only
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+    } else if (half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     const fbo = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -594,6 +598,15 @@ void main() {
     const prog = this.program('effect', glsl, [], label);
     const e: RunEnv = { time: 0, frame: 0, progress: 0, pxScale: 1, seed: 0, ...env };
     this.draw(prog, target, textures, { ...this.builtins(target.w, target.h, e, false), imageSize: [target.w, target.h], prevSize: [target.w, target.h], ...uniforms });
+  }
+
+  /** A 32-bit float RGBA texture with these pixels (row 0 = top), e.g. test ramps of the grading engine. */
+  uploadFloat(data: Float32Array, w: number, h: number): GpuTex {
+    const gl = this.gl;
+    const t = this.texture(w, h, false, true);
+    gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, data);
+    return t;
   }
 
   /** Read a rectangle of a texture as floats (RGBA; row 0 = top of the picture). */

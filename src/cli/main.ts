@@ -28,7 +28,7 @@ const USAGE = {
   audio: 'ave audio <project.json> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]',
   render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json]',
   preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',
-  list: 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers|components] [--project p.json] [--json]',
+  list: 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers|components|grade] [--project p.json] [--json]',
   import:
     'ave import hyperframes <name | file.html | folder> [--from <folder>] [--project <project.json> | --library] [--id <id>]\n' +
     '                         [--font "Family=file.ttf"]... [--allow-asset-hosts] [--force] [--no-verify] [--json]\n' +
@@ -38,6 +38,8 @@ const USAGE = {
   cache: 'ave cache [status | clear [vframes|vindex|probe|audio|bundle|tmp|all] | prune | limit [size]] [--json]',
   gpu: 'ave gpu [--json]',
   check: 'ave check <project.json> [--frames N] [--scale s] [--json]',
+  scope: 'ave scope <project.json> --time <t> [-o scopes.png] [--kind waveform,parade,vector,histogram] [--region x,y,w,h | --clip id] [--grade off] [--json]',
+  color: 'ave color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--json]',
 };
 
 const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage: string; about: string }> = {
@@ -56,6 +58,8 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   cache: { run: lazy('cache', 'cacheCmd'), usage: USAGE.cache, about: 'cache size per kind, clear it, or set the size limit of extracted video frames (LRU eviction)' },
   check: { run: lazy('check', 'checkCmd'), usage: USAGE.check, about: 'determinism self-check: sample frames in two separate browsers (in order / shuffled); names the module/HTML clip that differs' },
   gpu: { run: lazy('gpu', 'gpuCmd'), usage: USAGE.gpu, about: 'which WebGL implementation (GPU or software) headless Chrome uses for module clips; AVE_GPU switches it' },
+  scope: { run: lazy('scope', 'scopeCmd'), usage: USAGE.scope, about: 'video scopes of frames (waveform, RGB parade, vectorscope, histogram) as an image and as numbers (levels, clipping, casts, skin tones)' },
+  color: { run: lazy('color', 'colorCmd'), usage: USAGE.color, about: 'color grading helpers: trace the color at a point through a clip\'s grade, layer by layer' },
 };
 
 function help(): void {
