@@ -6,6 +6,7 @@ const crossfade: TransitionDef = {
   description: 'cross-dissolve between the two clips',
   params: {},
   defaultEase: 'linear',
+  category: 'dissolve',
   render({ ctx, from, to, progress }) {
     ctx.globalAlpha = 1 - progress;
     ctx.drawImage(from, 0, 0);

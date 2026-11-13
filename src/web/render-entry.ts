@@ -8,6 +8,7 @@ import { collectLayout, drawLayoutOverlay } from '../render/layout.ts';
 import { checkLayout, type LayoutItem } from '../core/layout-check.ts';
 import { drawSheetStrip, drawWaveImage, type WaveImageOpts, type WaveLane } from '../render/wave-draw.ts';
 import type { RProject } from '../core/types.ts';
+import { gpuStats } from '../render/gpu/host.ts';
 
 let project: RProject | null = null;
 let media: PageMedia | null = null;
@@ -292,6 +293,9 @@ const api = {
     releaseUploads(true);
   },
 };
+
+/** GPU transitions/effects: time spent uploading, in shader passes and reading back (AVE_PROFILE) */
+(api as any).gpuStats = () => gpuStats();
 
 (window as any).__ave = api;
 (window as any).__aveReady = true;

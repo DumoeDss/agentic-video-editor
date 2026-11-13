@@ -65,9 +65,9 @@ export async function launchBrowser(opts: { gpu?: boolean } = {}): Promise<Brows
   );
 }
 
-/** True when the project (or a composition it uses) has module clips, which may need WebGL. */
-export function needsGpu(p: { assets: Record<string, { kind: string }> } | undefined): boolean {
-  return !!p && Object.values(p.assets).some((a) => a.kind === 'module');
+/** True when the project (or a composition it uses) has module clips or GPU transitions/effects (WebGL). */
+export function needsGpu(p: { assets: Record<string, { kind: string }>; gpu?: boolean } | undefined): boolean {
+  return !!p && (!!p.gpu || Object.values(p.assets).some((a) => a.kind === 'module'));
 }
 
 /** The WebGL renderer string of a page ("ANGLE (NVIDIA, … Direct3D11 …)" or "… SwiftShader …"). */

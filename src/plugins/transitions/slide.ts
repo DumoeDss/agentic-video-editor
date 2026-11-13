@@ -13,6 +13,7 @@ const slide: TransitionDef = {
     mode: z.enum(['push', 'cover', 'reveal']).default('push'),
   },
   defaultEase: 'easeInOut',
+  category: 'push',
   render({ ctx, from, to, progress, params, width, height }) {
     const [dx, dy] = DIRS[params.direction as keyof typeof DIRS];
     const W = dx * width;

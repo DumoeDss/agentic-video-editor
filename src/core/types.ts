@@ -20,8 +20,10 @@ export interface AssetInfo {
   path: string;
   /** URL the page loads it from */
   url: string;
-  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp';
+  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp' | 'shader';
   version: string;
+  /** custom shader file: its parsed contents (sent to the page with the project) */
+  shader?: import('./shader-source.ts').ShaderFileInfo;
   /** module: export names of the bundled module; deps: its source files (watched by the preview) */
   exports?: string[];
   deps?: string[];
@@ -170,6 +172,8 @@ export interface RProject {
   motionBlur?: { samples: number; shutter: number } | null;
   /** beat grid and markers (seconds) when the project declares them */
   timing?: { bpm?: number; beatOffset: number; beatsPerBar: number; markers: Record<string, number> };
+  /** uses GPU transitions/effects (here or in a nested composition): rendered with WebGL */
+  gpu?: boolean;
 }
 
 export type MediaNeed =

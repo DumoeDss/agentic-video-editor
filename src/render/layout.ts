@@ -61,7 +61,7 @@ export function collectLayout(r: FrameRenderer, frame: number): LayoutItem[] {
     transition?: LayoutItem['transition'],
   ) => {
     const def = reg().clipTypes.get(clip.type);
-    if (!def || def.track !== 'visual') return;
+    if (!def || def.track !== 'visual' || clip.type === 'adjustment') return; // adjustment layers have no picture of their own
     const g = clipGeometry(r, clip, local, env, parent);
     if (!g) return;
     const opacity = op * g.opacity;

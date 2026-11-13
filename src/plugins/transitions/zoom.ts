@@ -10,6 +10,7 @@ const zoom: TransitionDef = {
     amount: z.number().min(0).max(4).default(0.3),
   },
   defaultEase: 'easeInOut',
+  category: 'zoom',
   render({ ctx, from, to, progress, params, width, height }) {
     const k = params.amount as number;
     const dirIn = params.mode === 'in';

@@ -341,7 +341,11 @@ How edits are written:
 node ave.mjs list [transitions|effects|text-animations|easings|clip-types] [--json]
 ```
 All registered plugins with descriptions and parameters (type, range, default) — generated from the
-code, so it always matches what `validate` accepts.
+code, so it always matches what `validate` accepts. Transitions and effects show their library
+category and engine (`[wipe, gpu]`: a WebGL shader, see [shaders.md](shaders.md); `2d`: canvas on the
+CPU); `--json` adds `category` and `engine` fields. The same table as a document: [fx-library.md](fx-library.md)
+(`node scripts/gen-fx-docs.ts`). `node scripts/fx-overview.ts` renders every transition and effect into
+contact sheets (`out/r7/overview/`), `node scripts/bench-gpu.ts` measures the GPU path at 1080p.
 
 ## daemon
 
@@ -369,7 +373,7 @@ Old page bundles are pruned automatically (newest 6 kept). Evicted frames are re
 ```
 node ave.mjs gpu [--json]
 ```
-Which WebGL implementation headless Chrome uses for [module clips](modules.md), measured by starting
+Which WebGL implementation headless Chrome uses for [module clips](modules.md) and [GPU transitions/effects](shaders.md), measured by starting
 it with each setup. Example (RTX 3080, Windows):
 
 ```
@@ -395,8 +399,8 @@ Writes a small valid starter project (gradient background + animated title).
 | `AVE_TMP_DIR` | `<cache>/tmp` | temp dir for the tool and its child processes (headless Chrome profiles, Playwright artifacts); `TEMP`/`TMP` are pointed here |
 | `AVE_BROWSER` | auto (Chrome, then Edge) | path to chrome.exe / msedge.exe |
 | `AVE_FFMPEG`, `AVE_FFPROBE` | `ffmpeg`, `ffprobe` on PATH | executables |
-| `AVE_PROFILE` | – | print render timing breakdown |
+| `AVE_PROFILE` | – | print render timing breakdown (incl. GPU uploads / shader passes / read-backs) |
 | `AVE_DEBUG` | – | print stack traces for runtime errors and daemon diagnostics |
 | `AVE_NO_DAEMON` | – | `frame` renders in-process (same as `--no-daemon`) |
 | `AVE_CACHE_LIMIT` | `5GB` | size limit of extracted video frames (LRU eviction), overrides `ave cache limit` |
-| `AVE_GPU` | `hardware` | WebGL for module clips: `hardware` (the GPU via ANGLE/D3D11), `software` (SwiftShader, identical everywhere), `off`; see `ave gpu` |
+| `AVE_GPU` | `hardware` | WebGL for module clips and GPU transitions/effects: `hardware` (the GPU via ANGLE/D3D11), `software` (SwiftShader, identical everywhere), `off`; see `ave gpu` |

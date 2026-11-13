@@ -4,6 +4,7 @@ import { animColor, animNum } from '../../core/schema-parts.ts';
 
 const dropShadow: EffectDef = {
   name: 'dropShadow',
+  category: 'stylize',
   description: 'drop shadow; offsetX/offsetY/blur in canvas pixels',
   params: {
     color: animColor().default('rgba(0,0,0,0.5)'),

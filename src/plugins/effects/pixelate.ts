@@ -6,6 +6,7 @@ let small: HTMLCanvasElement | null = null;
 
 const pixelate: EffectDef = {
   name: 'pixelate',
+  category: 'stylize',
   description: 'mosaic of square blocks `size` px wide (animate size down to 1 to resolve the picture)',
   params: { size: animNum('block size in pixels', 1).default(12) },
   layer(ctx, rect, p, env) {

@@ -3,11 +3,20 @@ import { validateProject } from '../src/core/validate.ts';
 import type { Issue } from '../src/core/errors.ts';
 import { collectMediaRefs, resolveProject, type MediaLookup } from '../src/core/resolve.ts';
 import type { AssetInfo, RProject } from '../src/core/types.ts';
+import { parseShaderFile } from '../src/core/shader-source.ts';
+
+/** Sources of fake custom shader files (".glsl" srcs), by src. */
+export const fakeShaders = new Map<string, string>();
 
 /** Fake media: any src containing "video" is a 10 s 1280x720 30 fps video with audio, "png" an image, "wav" audio. */
 export function fakeAsset(src: string): AssetInfo {
   const id = src.replace(/[^a-z0-9]/gi, '').slice(0, 12).toLowerCase() || 'x';
   if (src.includes('missing')) throw new Error('missing');
+  if (src.endsWith('.glsl')) {
+    const text = fakeShaders.get(src);
+    if (text === undefined) throw new Error('missing');
+    return { id, path: '/abs/' + src, url: '', kind: 'shader', version: '1', shader: parseShaderFile(text), deps: ['/abs/' + src] };
+  }
   if (src.endsWith('.png')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'image', version: '1', width: 800, height: 400 };
   if (src.endsWith('.wav')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'audio', version: '1', duration: 4, hasAudio: true };
   if (src.endsWith('.ttf')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'font', version: '1' };

@@ -243,7 +243,11 @@ export async function renderCmd(argv: string[]): Promise<number> {
     }
     mark('all frames written');
     if (process.env.AVE_PROFILE) {
-      for (const page of session.pages) err(`page profile (ms): ${JSON.stringify(await page.evaluate(() => (window as any).__ave.lastProfile))}`);
+      for (const page of session.pages) {
+        err(`page profile (ms): ${JSON.stringify(await page.evaluate(() => (window as any).__ave.lastProfile))}`);
+        const gs = await page.evaluate(() => (window as any).__ave.gpuStats?.());
+        if (gs) err(`page GPU (ms): ${JSON.stringify(gs)}`);
+      }
     }
     enc.stdin!.end();
     const code = await encDone;

@@ -10,7 +10,7 @@ import { formatTime } from '../core/time.ts';
 import { formatIssue, type Issue } from '../core/errors.ts';
 import type { RClip, RProject } from '../core/types.ts';
 import { allClips } from '../core/resolve.ts';
-import { createEditorUI } from './editor-ui.ts';
+import { CLIENT_ID, createEditorUI } from './editor-ui.ts';
 import { collectLayout } from '../render/layout.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -503,11 +503,17 @@ function connectEvents() {
     // another tab (or this one) wrote an edit: catch up quietly when it is not ours
     es.addEventListener('edited', (e) => {
       let r = 0;
+      let client = '';
       try {
-        r = JSON.parse((e as MessageEvent).data).rev ?? 0;
+        const d = JSON.parse((e as MessageEvent).data);
+        r = d.rev ?? 0;
+        client = d.client ?? '';
       } catch {
         /* ignore */
       }
+      // our own write: its HTTP response brings the project (the event may arrive first; reloading
+      // here as well would apply the same project twice, the second time in the middle of a drag)
+      if (client === CLIENT_ID) return;
       if (r > rev) void loadProject();
     });
     es.addEventListener('project', (e) => {

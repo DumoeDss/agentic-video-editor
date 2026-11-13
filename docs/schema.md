@@ -430,6 +430,31 @@ Transitions composite whole track layers, so a transition on an overlay track (e
 it is drawn (on a group: on the whole scene). Everything is deterministic: the same frame renders the
 same pixels in the preview and the export.
 
+### GPU transitions and effects
+
+Besides the canvas-2D ones above there are **shader** transitions (`noiseDissolve`, `blurDissolve`,
+`softWipe`, `circleReveal`, `radialWipe`, `push`, `crossZoom`, `spinZoom`, `glitchCut`, `lightLeak`,
+`filmBurn`, `pageCurl`, `ripple`, `whipPan`, `glowFlash`, …) and effects (`colorGrade`, `look`, `bloom`,
+`tiltShift`, `filmGrain`, `lensVignette`, `chromaticAberration`, `crt`, `halftone`, `heatHaze`, …), used
+with the same fields. Every one, with its parameters (types, ranges, defaults), is listed in
+[fx-library.md](fx-library.md); how they run, their color/alpha conventions and your own GLSL files
+(`"type": "shader", "src": "fx/x.glsl"`) are in [shaders.md](shaders.md). A GPU transition's parameter
+keyframes are in **transition-local** time (`t` from the start of the window, `"end"` = its end).
+
+## Adjustment layers
+
+```json
+{ "id": "grade", "type": "adjustment", "start": 0, "duration": 30, "opacity": 0.8,
+  "filters": [ { "type": "look", "look": "tealOrange" }, { "type": "filmGrain", "amount": 0.2 } ] }
+```
+
+An `adjustment` clip has no picture of its own: its `filters` (GPU or 2D) act on everything drawn
+**below it** while it lasts — lower tracks and earlier clips of its own track; inside a group, the
+group's own content (that group then becomes one layer). Fields: `start`/`duration`/`end`, `filters`
+(required), `opacity` (animatable), `fadeIn`, `fadeOut`, `blend`, `mask` (only inside the mask). The
+processed picture is put over the original with the layer's opacity. For a whole-film grade put one on
+the top track for the whole duration.
+
 ## Masks
 
 `mask` shows a clip (or a whole group) only inside a shape or another clip's alpha. Coordinates are

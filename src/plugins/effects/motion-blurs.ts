@@ -6,6 +6,7 @@ import { anim, animNum, vec2 } from '../../core/schema-parts.ts';
 
 const directionalBlur: EffectDef = {
   name: 'directionalBlur',
+  category: 'blur',
   description: 'linear motion blur: smears the clip `distance` px along `angle` degrees (`samples` copies)',
   params: {
     angle: animNum('direction in degrees').default(0),
@@ -38,6 +39,7 @@ const directionalBlur: EffectDef = {
 
 const zoomBlur: EffectDef = {
   name: 'zoomBlur',
+  category: 'blur',
   description: 'radial (zoom) blur around `center` (fractions of the clip box); `amount` = scale spread, e.g. 0.15',
   params: {
     amount: animNum('scale spread, 0..1', 0, 1).default(0.15),

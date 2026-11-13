@@ -13,6 +13,7 @@ const iris: TransitionDef = {
     softness: z.number().min(0).default(0),
   },
   defaultEase: 'easeInOut',
+  category: 'wipe',
   render({ ctx, from, to, progress, params, width, height, scale }) {
     const [fx, fy] = params.center as [number, number];
     const cx = fx * width;

@@ -273,7 +273,15 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
           if (!watchedFiles().has(full)) return; // another file in the same folder
           if (sig(full) === known.get(full)) return; // touched/read, not changed
           const rel = path.relative(path.dirname(projectFile), full).replace(/\\/g, '/');
-          reasons.add(full === projectKey ? 'project file saved' : /\.(m?[jt]sx?|glsl|vert|frag)$/.test(full) ? `module source changed: ${rel}` : `media file changed: ${rel}`);
+          reasons.add(
+            full === projectKey
+              ? 'project file saved'
+              : /\.(glsl|vert|frag|fs)$/.test(full) && Object.values(state.good?.assets ?? {}).some((a) => a.kind === 'shader' && a.path.toLowerCase() === full)
+                ? `shader changed: ${rel}`
+                : /\.(m?[jt]sx?|glsl|vert|frag)$/.test(full)
+                  ? `module source changed: ${rel}`
+                  : `media file changed: ${rel}`,
+          );
           schedule(full === projectKey ? 120 : 400);
         });
         watchers.set(d, w);
@@ -291,14 +299,14 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
   const editor = createEditor({
     projectFile,
     log,
-    adopt: (load, label) => {
+    adopt: (load, label, client) => {
       state.load = load;
       if (load.project) state.good = load.project;
       state.rev++;
       snapshot();
       refreshWatches();
       log(`edited (rev ${state.rev}): ${label}`);
-      for (const r of sse) r.write(`event: edited\ndata: ${JSON.stringify({ rev: state.rev, label })}\n\n`);
+      for (const r of sse) r.write(`event: edited\ndata: ${JSON.stringify({ rev: state.rev, label, ...(client ? { client } : {}) })}\n\n`);
       return state.rev;
     },
   });

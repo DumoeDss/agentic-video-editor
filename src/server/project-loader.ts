@@ -10,6 +10,7 @@ import { suggest } from '../core/strings.ts';
 import { assetFromProbe, probe, sha1 } from './probe.ts';
 import { getPtsIndex } from './vframes.ts';
 import { bundleModule } from './modules.ts';
+import { parseShaderFile } from '../core/shader-source.ts';
 import type { RClip, RProject } from '../core/types.ts';
 
 export interface LoadResult {
@@ -105,6 +106,20 @@ export async function loadProject(file: string, stack: string[] = [], text?: str
         });
         return;
       }
+      if (kindOf.get(src) === 'shader') {
+        // custom shader file: parsed here, compiled by the page (errors with file:line there)
+        try {
+          const text = fs.readFileSync(p, 'utf8');
+          const info = parseShaderFile(text);
+          media.set(src, {
+            abs: p,
+            asset: { id: sha1('shader|' + p.toLowerCase()).slice(0, 12), path: p, url: '', kind: 'shader', version: sha1(text).slice(0, 12), shader: info, deps: [p] },
+          });
+        } catch (e) {
+          media.set(src, { abs: p, error: `shader "${src}" cannot be read: ${(e as Error).message}` });
+        }
+        return;
+      }
       if (kindOf.get(src) === 'module') {
         try {
           const b = await bundleModule(p);
@@ -166,6 +181,7 @@ function attachComps(p: RProject, nested: Map<string, RProject>): void {
   p.comps ??= {};
   for (const [id, np] of nested) {
     p.comps[id] = np;
+    if (np.gpu) p.gpu = true;
     for (const [k, v] of Object.entries(np.comps ?? {})) p.comps[k] = v;
     Object.assign(p.assets, np.assets);
     for (const f of np.fonts) if (!p.fonts.some((x) => x.asset === f.asset && x.family === f.family && x.weight === f.weight && x.style === f.style)) p.fonts.push(f);

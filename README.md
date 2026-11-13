@@ -72,6 +72,10 @@ project/media, `2` usage error, `3` runtime failure (ffmpeg/Chrome).
 - [docs/cli.md](docs/cli.md) — all commands, flags, outputs, environment variables.
 - [docs/modules.md](docs/modules.md) — **module clips**: your own ES module (2D canvas or WebGL, npm packages
   such as three.js) drawn every frame as a layer; contract, determinism rules, GPU, errors.
+- [docs/shaders.md](docs/shaders.md) — **GPU transitions and effects** (WebGL shaders), adjustment layers,
+  your own `.glsl` files, color/alpha conventions, determinism, measured cost.
+  [docs/fx-library.md](docs/fx-library.md) lists every transition and effect with its parameters
+  (generated); `examples/e9-gpu.json` uses them. Third-party material: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Small examples, one per capability: `examples/e1-groups/` (card groups with clipping, whole-scene
   filters/transitions/camera move, nested `comp`), `e2-paths.json`, `e3-masks.json`, `e4-effects.json`
   (glow, grain, RGB split, shake, pixelate, motion blurs), `e5-text.json` (counter, decode, highlight,
@@ -179,6 +183,12 @@ few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the
 - **Module clips** run your code in the page: with `AVE_GPU=hardware` (default) WebGL pixels depend on the
   GPU/driver (identical between preview, `frame` and `render` on one machine); `AVE_GPU=software` for
   machine-independent output. While playing, the preview renders module frames best-effort (it may skip).
+- **GPU transitions/effects** (shaders) follow the module-clip rule: identical between preview, `frame`
+  and `render` on one machine, but another GPU/driver may differ in the last bits (`AVE_GPU=software`
+  for machine-independent output, ~15× slower on shader-heavy frames). Each GPU step moves a full frame to the GPU and back
+  (~8 ms up, ~7.5 ms down at 1080p); a transition followed by an adjustment layer is two such trips.
+  An adjustment layer at opacity < 1, with a mask, a blend mode or 2D filters puts the processed
+  picture *over* the original (on transparent areas, e.g. inside a group layer, that adds up).
 - **Nested comps** mix their audio only at speed 1 (a warning says so otherwise).
 - **Editor** (`ave preview`): mixing (envelopes, fades, faders, pan, EQ, compressor, ducking, crossfades,
   monitor solo), moving/trimming clips with snapping, on-canvas move/scale/rotate, in-place text editing,

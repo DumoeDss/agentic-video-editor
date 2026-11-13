@@ -12,6 +12,7 @@ const fadeBlack: TransitionDef = {
     hold: z.number().min(0).max(0.9).default(0),
   },
   defaultEase: 'linear',
+  category: 'basic',
   render({ ctx, from, to, progress, params, width, height }) {
     ctx.fillStyle = params.color;
     ctx.fillRect(0, 0, width, height);

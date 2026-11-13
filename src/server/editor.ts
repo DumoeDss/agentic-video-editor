@@ -28,7 +28,8 @@ interface Entry {
 export interface EditorHost {
   projectFile: string;
   /** a validated project was written: adopt it (and its file signature) without a reload */
-  adopt(load: LoadResult, label: string): number;
+  /** `client`: the page that wrote it (x-ave-client header), echoed to every page */
+  adopt(load: LoadResult, label: string, client?: string): number;
   log(msg: string): void;
 }
 
@@ -93,21 +94,21 @@ export function createEditor(host: EditorHost) {
     return load;
   }
 
-  async function commit(text: string, label: string): Promise<LoadResult & { rev: number }> {
+  async function commit(text: string, label: string, client?: string): Promise<LoadResult & { rev: number }> {
     const load = await validate(text);
     writeAtomic(file, text);
-    const rev = host.adopt(load, label);
+    const rev = host.adopt(load, label, client);
     return { ...load, rev };
   }
 
   const state = () => ({ undo: undo.length ? undo[undo.length - 1].label : null, redo: redo.length ? redo[redo.length - 1].label : null });
 
-  async function edit(body: { ops: EditOp[]; label?: string }) {
+  async function edit(body: { ops: EditOp[]; label?: string }, client?: string) {
     const before = read();
     const r = applyEdits(before, body.ops ?? []);
     if (r.text === before) return { changed: false, notes: r.notes, history: state() };
     const label = body.label ?? 'edit';
-    const load = await commit(r.text, label);
+    const load = await commit(r.text, label, client);
     undo.push({ label, before, after: r.text, forward: r.forward, inverse: r.inverse, changes: changesOf(before, r.forward) });
     if (undo.length > 200) undo.shift();
     redo.length = 0;
@@ -120,7 +121,7 @@ export function createEditor(host: EditorHost) {
    * change, and only where the file still holds what the edit wrote — down to single keyframes and
    * fields; anything changed meanwhile is a conflict: nothing is written and the history is cleared.
    */
-  async function step(dir: 'undo' | 'redo') {
+  async function step(dir: 'undo' | 'redo', client?: string) {
     const from = dir === 'undo' ? undo : redo;
     const to = dir === 'undo' ? redo : undo;
     const e = from[from.length - 1];
@@ -140,7 +141,7 @@ export function createEditor(host: EditorHost) {
         );
       }
     }
-    const load = await commit(text, `${dir} ${e.label}`);
+    const load = await commit(text, `${dir} ${e.label}`, client);
     from.pop();
     // the entry moves to the other stack, in terms of what is on disk now
     to.push(dir === 'undo' ? { ...e, before: text, after: cur } : { ...e, before: cur, after: text });
@@ -175,8 +176,9 @@ export function createEditor(host: EditorHost) {
   /** Routes under /api/edit, /api/undo, /api/redo, /api/mix, /api/monitorwav, /api/peaks. Returns false if not ours. */
   async function handle(req: http.IncomingMessage, res: http.ServerResponse, p: string, project: RProject | undefined): Promise<boolean> {
     try {
-      if (req.method === 'POST' && p === '/api/edit') return json(res, 200, await edit(await readBodyJson(req))), true;
-      if (req.method === 'POST' && (p === '/api/undo' || p === '/api/redo')) return json(res, 200, await step(p === '/api/undo' ? 'undo' : 'redo')), true;
+      const client = typeof req.headers['x-ave-client'] === 'string' ? req.headers['x-ave-client'] : undefined;
+      if (req.method === 'POST' && p === '/api/edit') return json(res, 200, await edit(await readBodyJson(req), client)), true;
+      if (req.method === 'POST' && (p === '/api/undo' || p === '/api/redo')) return json(res, 200, await step(p === '/api/undo' ? 'undo' : 'redo', client)), true;
       if (req.method === 'GET' && p === '/api/history') return json(res, 200, state()), true;
       if (req.method === 'POST' && p === '/api/source') {
         // what is written at an (expanded) path, and where: the editor keeps "end-0.5" keys and styles intact

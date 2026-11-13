@@ -10,13 +10,14 @@ import { walkInputClips, type ClipMeta } from './validate.ts';
 import { evalTime, TimeExprError, type BeatGrid, type TimeRefs } from './timeexpr.ts';
 import type { AssetInfo, RAudioTrack, RClip, RFont, RMaster, RProject, RTrack, RTransition, RVisualTrack, TrackMix, Vec2 } from './types.ts';
 import { didYouMean } from './strings.ts';
+import { checkValue } from './shader-source.ts';
 
 export interface MediaRef {
   /** the src string as written in the project */
   src: string;
   /** JSON path of the field */
   path: PropertyKey[];
-  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp';
+  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp' | 'shader';
 }
 
 export interface MediaLookup {
@@ -31,11 +32,22 @@ export function collectMediaRefs(input: any): MediaRef[] {
   const refs: MediaRef[] = [];
   (input.fonts ?? []).forEach((f: any, i: number) => f && refs.push({ src: f.src, path: ['fonts', i, 'src'], kind: 'font' }));
   for (const { clip, path } of walkInputClips(input)) {
+    // custom shader files of filters and transitions ("type": "shader", "src": "fx/x.glsl")
+    if (Array.isArray(clip.filters))
+      clip.filters.forEach((f: any, i: number) => f?.type === 'shader' && typeof f.src === 'string' && refs.push({ src: f.src, path: [...path, 'filters', i, 'src'], kind: 'shader' }));
+    const tin = clip.transitionIn;
+    if (tin?.type === 'shader' && typeof tin.src === 'string') refs.push({ src: tin.src, path: [...path, 'transitionIn', 'src'], kind: 'shader' });
     if (typeof clip.src !== 'string') continue;
     const def = reg().clipTypes.get(clip.type);
     refs.push({ src: clip.src, path: [...path, 'src'], kind: def?.media ?? 'image' });
   }
   return refs;
+}
+
+/** Is this transition / effect type drawn on the GPU (a shader)? */
+export function isGpuType(kind: 'transition' | 'effect', type: string | undefined): boolean {
+  const d = type ? (kind === 'transition' ? reg().transitions.get(type) : reg().effects.get(type)) : undefined;
+  return !!(d?.gpu || d?.custom);
 }
 
 /** Resolve "end"/"end-0.5" keyframe times and check ordering, in place. */
@@ -151,10 +163,66 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
         return undefined;
       }
     }
+    if (kind === 'shader' && a.kind !== 'shader') {
+      err(path, `"${src}" is not a shader file (.glsl / .frag)`);
+      return undefined;
+    }
     if (kind === 'video' && a.hdr)
       warn(path, `"${src}" is HDR (${a.hdr === 'pq' ? 'PQ/HDR10' : 'HLG'}); its frames are tone-mapped to SDR BT.709, so colors differ from an HDR display`);
     assets[a.id] = a;
     return a;
+  };
+
+  // ---------------------------------------------------------------- GPU shaders
+  let usesGpu = false;
+  /** A custom shader entry ("type": "shader"): its file, entry point and params; adds "asset". */
+  const customShader = (entry: any, epath: PropertyKey[], want: 'transition' | 'effect'): any => {
+    const a = lookup(entry.src, [...epath, 'src'], 'shader');
+    if (!a?.shader) return entry;
+    const info = a.shader;
+    for (const pb of info.problems) err([...epath, 'src'], `${entry.src}:${pb.line}: ${pb.message}`);
+    if (info.entry !== want)
+      err(
+        [...epath, 'src'],
+        `"${entry.src}" ${info.entry ? `defines vec4 ${info.entry}(vec2 uv)` : 'defines neither vec4 transition(vec2 uv) nor vec4 effect(vec2 uv)'}; ` +
+          `${want === 'transition' ? '"transitionIn"' : '"filters"'} needs a file that defines vec4 ${want}(vec2 uv) (docs/shaders.md)`,
+      );
+    const names = info.params.map((d) => d.name);
+    for (const [k, v] of Object.entries((entry.params ?? {}) as Record<string, unknown>)) {
+      const d = info.params.find((x) => x.name === k);
+      if (!d) {
+        err([...epath, 'params', k], `"${entry.src}" has no parameter "${k}"${didYouMean(k, names)}; its parameters (uniforms): ${names.join(', ') || 'none'}`);
+        continue;
+      }
+      const keyed = isKeyframed(v as any);
+      if (keyed && (d.type === 'bool' || d.type === 'int')) {
+        err([...epath, 'params', k], `"${k}" is a ${d.type} uniform and cannot be animated (keyframes need float or vecN)`);
+        continue;
+      }
+      for (const x of keyed ? (v as any).kf.map((kk: any) => kk.v) : [v]) {
+        const msg = checkValue(d, x);
+        if (msg) {
+          err([...epath, 'params', k], `${k} (uniform ${d.type} in "${entry.src}" line ${d.line}): ${msg}`);
+          break;
+        }
+      }
+    }
+    return { ...entry, asset: a.id };
+  };
+  /** Custom shader refs of a clip's filters and transition; notes GPU use. */
+  const shaderRefs = (props: Record<string, any>, path: PropertyKey[]): Record<string, any> => {
+    if (Array.isArray(props.filters))
+      props.filters = props.filters.map((f: any, i: number) => {
+        if (!isGpuType('effect', f?.type)) return f;
+        usesGpu = true;
+        return f.type === 'shader' ? customShader(f, [...path, 'filters', i], 'effect') : f;
+      });
+    const tin = props.transitionIn;
+    if (tin && isGpuType('transition', tin.type)) {
+      usesGpu = true;
+      if (tin.type === 'shader') props.transitionIn = customShader(tin, [...path, 'transitionIn'], 'transition');
+    }
+    return props;
   };
 
   // ---------------------------------------------------------------- fonts
@@ -434,7 +502,12 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       }
       let props: Record<string, any> = { ...own };
       if (def.normalize) props = def.normalize(props);
+      // a GPU transition's keyframes are in transition-local time: resolved with its window (linkTransitions)
+      const gpuTin = props.transitionIn && isGpuType('transition', props.transitionIn.type) ? props.transitionIn : undefined;
+      if (gpuTin) delete props.transitionIn;
       props = resolveKeyframes(props, durSnapped, path, rep);
+      if (gpuTin) props.transitionIn = gpuTin;
+      props = shaderRefs(props, path);
       if ((props.fadeIn ?? 0) + (props.fadeOut ?? 0) > durSnapped + 1e-9) {
         warn([...path, 'fadeOut'], `fadeIn + fadeOut (${fmtSec((props.fadeIn ?? 0) + (props.fadeOut ?? 0))}s) is longer than the clip (${fmtSec(durSnapped)}s)`);
       }
@@ -535,7 +608,9 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
         err([...b.jsonPath, 'transitionIn', 'duration'], `transition overlaps the transition into "${a.id}" (which ends at ${fmtSec(a.transitionIn.endFrame / fps)}s); shorten one of them`);
         continue;
       }
-      const { type, duration: _d, ease, align: _a, ...params } = tr;
+      const { type, duration: _d, ease, align: _a, ...rawParams } = tr;
+      // GPU transitions: keyframe "t" = seconds from the start of the window, "end" = its end
+      const params = isGpuType('transition', type) ? resolveKeyframes(rawParams, dF / fps, [...b.jsonPath, 'transitionIn'], rep) : rawParams;
       const rt: RTransition = {
         type,
         params,
@@ -651,6 +726,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
   const mb = input.motionBlur;
   if (mb === true) project.motionBlur = { samples: 8, shutter: 0.5 };
   else if (mb && typeof mb === 'object') project.motionBlur = { samples: mb.samples ?? 8, shutter: mb.shutter ?? 0.5 };
+  if (usesGpu) project.gpu = true;
   return { project };
 }
 

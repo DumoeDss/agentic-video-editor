@@ -32,6 +32,7 @@ function tile(seed: number, frame: number, mono: boolean): HTMLCanvasElement {
 
 const grain: EffectDef = {
   name: 'grain',
+  category: 'film',
   description: 'film grain / noise, deterministic per frame number and seed; amount 0..1, size (grain size px), mono',
   params: {
     amount: animNum('0..1', 0, 1).default(0.15),

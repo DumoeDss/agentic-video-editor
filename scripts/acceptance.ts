@@ -620,7 +620,7 @@ await step('preview with a module clip: paused frame == `frame` export; saving t
 });
 
 await step('round-3 examples (groups/comp, paths, masks, effects, text, beats, repeat, 3D tilt) validate and render; comp cycles are errors', () => {
-  const files = ['examples/e1-groups/main.json', 'examples/e2-paths.json', 'examples/e3-masks.json', 'examples/e4-effects.json', 'examples/e5-text.json', 'examples/e6-beats.json', 'examples/e7-repeat.json', 'examples/e8-tilt.json'];
+  const files = ['examples/e1-groups/main.json', 'examples/e2-paths.json', 'examples/e3-masks.json', 'examples/e4-effects.json', 'examples/e5-text.json', 'examples/e6-beats.json', 'examples/e7-repeat.json', 'examples/e8-tilt.json', 'examples/e9-gpu.json'];
   const lines: string[] = [];
   for (const f of files) {
     ave('validate', f, '--no-audio-check');
@@ -1130,6 +1130,10 @@ await step('round 6 editor handling: no accidental points, dB-scaled precise dra
       const wv = doc().tracks[0].clips[1].clips[0].volume;
       assert(Math.abs(wv - 0.355) < 0.002, `group audio volume ${wv}`);
       lines.push(`#9 audio clip inside group "scene": selected in its band, −9 dB → "volume": ${wv}`);
+      // the page's own writes never trigger a full project reload (its 'edited' events carry its client id)
+      const reloads = net.filter((n) => n.startsWith('GET /api/project ')).length;
+      assert(reloads === 1, `the page reloaded the project ${reloads - 1} time(s) for its own edits`);
+      lines.push(`own edits: ${net.filter((n) => n.startsWith('POST /api/edit ')).length} saves, no full reload (GET /api/project only once, at start)`);
       await page.screenshot({ path: path.join(outDir, 'editor-r6.png') });
       return lines.join('\n');
     } catch (e) {
@@ -1267,6 +1271,168 @@ await step('frame: output names — one frame exactly -o, several _fNNNNN, --suf
   const pat = json(ave('frame', demo, '--time', '2', '-o', path.join(dir, 'p_{frame}.png'), '--json')).files.map((f: any) => path.basename(f.file));
   assert(one.join() === 'one.png' && suf.join() === 'suf_f00060.png' && two.join() === 'two_f00060.png,two_f00090.png' && pat.join() === 'p_00060.png', [one, suf, two, pat].join(' | '));
   return `-o one.png -> ${one}; --suffix -> ${suf}; two times -> ${two.join(', ')}; -o p_{frame}.png -> ${pat}`;
+});
+
+// ------------------------------------------------------------------ round 7A: GPU shader pipeline
+/** Raw RGB bytes of a PNG (via ffmpeg). */
+function rawRgb(png: string): Buffer {
+  return spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { windowsHide: true, maxBuffer: 1 << 28 }).stdout as Buffer;
+}
+function maxDiff(a: string, b: string): { max: number; mean: number; at: number } {
+  const x = rawRgb(a);
+  const y = rawRgb(b);
+  let max = 0;
+  let sum = 0;
+  let at = -1;
+  for (let i = 0; i < x.length; i++) {
+    const d = Math.abs(x[i] - y[i]);
+    sum += d;
+    if (d > max) {
+      max = d;
+      at = i;
+    }
+  }
+  return { max, mean: sum / x.length, at };
+}
+
+await step('round 7A GPU pipeline: every shader compiles and renders; warm daemon == fresh Chrome == preview; no edge fringes; adjustment layer math; custom shader errors with file:line; software GPU', async () => {
+  const dir = path.join(outDir, 'r7');
+  fs.mkdirSync(path.join(dir, 'fx'), { recursive: true });
+  const A = path.relative(dir, path.join(root, 'examples', 'assets')).replace(/\\/g, '/') + '/';
+  const lines: string[] = [];
+  // 1) every built-in transition and effect (2D and GPU) in an overview sheet: all shaders compile
+  const ov = sh(process.execPath, ['scripts/fx-overview.ts', path.join(dir, 'overview'), '--width', '640']);
+  lines.push(ov.stdout.trim().split('\n').join('; '));
+  // 2) a GPU project: page curl between two scenes, bloom + chromatic aberration on a title, an adjustment layer with a look and grain
+  const proj = {
+    schemaVersion: 1,
+    canvas: { width: 960, height: 540, fps: 30 },
+    tracks: [
+      {
+        id: 'scenes',
+        type: 'visual',
+        clips: [
+          { id: 'a', type: 'group', start: 0, duration: 2, clips: [{ type: 'image', src: A + 'photo-mandelbrot.jpg', fit: 'cover' }] },
+          { id: 'b', type: 'group', start: 2, duration: 2, transitionIn: { type: 'pageCurl', duration: 1 }, clips: [{ type: 'image', src: A + 'photo-gradient.png', fit: 'cover' }] },
+        ],
+      },
+      { id: 'title', type: 'visual', clips: [{ id: 'glow', type: 'text', text: 'Glow', fontSize: 120, fontWeight: 700, color: '#fff', start: 0, duration: 4, filters: [{ type: 'bloom', threshold: 0.5 }, { type: 'chromaticAberration', amount: 6 }] }] },
+      { id: 'grade', type: 'visual', clips: [{ type: 'adjustment', start: 0, duration: 4, filters: [{ type: 'look', look: 'warmFilm' }, { type: 'filmGrain', amount: 0.25 }] }] },
+    ],
+  };
+  const gfile = path.join(dir, 'gpu.json');
+  fs.writeFileSync(gfile, JSON.stringify(proj, null, 1));
+  const warm = JSON.parse(ave('frame', gfile, '--time', '15f,60f,100f', '-o', path.join(dir, 'g.png'), '--hash', '--json').stdout).files;
+  const fresh = JSON.parse(ave('frame', gfile, '--time', '15f,60f,100f', '-o', path.join(dir, 'g2.png'), '--hash', '--json', '--no-daemon').stdout).files;
+  warm.forEach((w: any, i: number) => assert(w.hash === fresh[i].hash, `frame ${w.frame}: warm daemon ${w.hash.slice(0, 12)} != fresh Chrome ${fresh[i].hash.slice(0, 12)}`));
+  lines.push(`GPU project frames 15/60/100: warm daemon == fresh Chrome (sha256 ${warm.map((w: any) => w.hash.slice(0, 10)).join(', ')})`);
+  // the page curl really is there: mid-transition differs from both scenes
+  assert(maxDiff(warm[1].file, warm[0].file).mean > 5 && maxDiff(warm[1].file, warm[2].file).mean > 5, 'frame 60 is not a mix of the two scenes');
+  // preview (paused) == export, same machine
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  await withPreview(gfile, async (url) => {
+    const browser = await launchBrowser({ gpu: true });
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+      await page.goto(url);
+      await page.waitForFunction(() => (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
+      for (const w of warm) {
+        const h = await page.evaluate(async (fr) => {
+          await (window as any).__avePreview.seekExact(fr);
+          return (window as any).__avePreview.hash();
+        }, w.frame);
+        assert(h === w.hash, `preview frame ${w.frame}: ${h.slice(0, 12)} != export ${w.hash.slice(0, 12)}`);
+      }
+      lines.push('preview (paused) == export for frames 15/60/100 (same Chrome build, GPU on)');
+    } finally {
+      await browser.close();
+    }
+  });
+  // 3) no dark/light fringes: a neutral GPU effect on anti-aliased text and a half-transparent shape changes (almost) nothing
+  const fr = (filters: unknown[]) => ({
+    schemaVersion: 1,
+    canvas: { width: 640, height: 360, fps: 30, background: '#203040' },
+    tracks: [
+      {
+        id: 't',
+        type: 'visual',
+        clips: [
+          { type: 'shape', shape: 'ellipse', size: [220, 220], position: [450, 180], fill: '#ffcc00', opacity: 0.5, start: 0, duration: 1, filters },
+          { type: 'text', text: 'Edge Ag', fontSize: 72, color: '#ffffff', position: [220, 180], start: 0, duration: 1, filters },
+        ],
+      },
+    ],
+  });
+  fs.writeFileSync(path.join(dir, 'fringe-a.json'), JSON.stringify(fr([])));
+  fs.writeFileSync(path.join(dir, 'fringe-b.json'), JSON.stringify(fr([{ type: 'colorGrade' }])));
+  ave('frame', path.join(dir, 'fringe-a.json'), '--time', '0', '-o', path.join(dir, 'fringe-a.png'));
+  ave('frame', path.join(dir, 'fringe-b.json'), '--time', '0', '-o', path.join(dir, 'fringe-b.png'));
+  const fd = maxDiff(path.join(dir, 'fringe-a.png'), path.join(dir, 'fringe-b.png'));
+  assert(fd.max <= 3, `neutral GPU effect changed pixels by up to ${fd.max} (at byte ${fd.at})`);
+  lines.push(`neutral GPU effect on anti-aliased text + 50% shape: max channel difference ${fd.max}/255, mean ${fd.mean.toFixed(4)} (premultiplied alpha, no fringes)`);
+  // 4) adjustment layer: +1 stop on mid grey = sRGB(2 × linear(128)) ≈ 175; at opacity 0.5 halfway
+  const adj = (opacity: number) => ({
+    schemaVersion: 1,
+    canvas: { width: 320, height: 180, fps: 30 },
+    tracks: [
+      { id: 'bg', type: 'visual', clips: [{ type: 'color', color: '#808080', start: 0, duration: 1 }] },
+      { id: 'fx', type: 'visual', clips: [{ type: 'adjustment', start: 0, duration: 1, opacity, filters: [{ type: 'colorGrade', exposure: 1 }] }] },
+    ],
+  });
+  const vals: number[] = [];
+  for (const o of [1, 0.5]) {
+    const f = path.join(dir, `adj-${o}.json`);
+    fs.writeFileSync(f, JSON.stringify(adj(o)));
+    ave('frame', f, '--time', '0', '-o', f.replace('.json', '.png'));
+    vals.push(pixel(f.replace('.json', '.png'), 100, 100)[0]);
+  }
+  assert(Math.abs(vals[0] - 175) <= 2 && Math.abs(vals[1] - (128 + vals[0]) / 2) <= 2, `adjustment: ${vals.join(', ')}`);
+  lines.push(`adjustment layer colorGrade exposure +1 on #808080: ${vals[0]} (expected ≈175); at opacity 0.5: ${vals[1]}`);
+  // 5) custom shader files: a working one, and a compile error reported with file:line and the compiler's message
+  fs.writeFileSync(path.join(dir, 'fx', 'red.glsl'), 'uniform float amount; // = 1 [0, 1]\nvec4 effect(vec2 uv) {\n  vec4 c = getColor(uv);\n  return vec4(mix(c.rgb, vec3(c.a, 0.0, 0.0), amount), c.a);\n}\n');
+  fs.writeFileSync(path.join(dir, 'fx', 'bad.glsl'), 'vec4 effect(vec2 uv) {\n  vec4 c = getColor(uv);\n  return c * undefinedThing;\n}\n');
+  const cp = (src: string, params: unknown = {}) => ({
+    schemaVersion: 1,
+    canvas: { width: 320, height: 180, fps: 30 },
+    tracks: [{ id: 'v', type: 'visual', clips: [{ type: 'color', color: '#30c060', start: 0, duration: 1, filters: [{ type: 'shader', src, params }] }] }],
+  });
+  fs.writeFileSync(path.join(dir, 'custom-ok.json'), JSON.stringify(cp('fx/red.glsl', { amount: 1 })));
+  ave('frame', path.join(dir, 'custom-ok.json'), '--time', '0', '-o', path.join(dir, 'custom-ok.png'));
+  const red = pixel(path.join(dir, 'custom-ok.png'), 50, 50);
+  assert(red[0] > 240 && red[1] < 10 && red[2] < 10, `custom shader output ${red}`);
+  fs.writeFileSync(path.join(dir, 'custom-bad.json'), JSON.stringify(cp('fx/bad.glsl')));
+  const bad = aveMayFail('frame', path.join(dir, 'custom-bad.json'), '--time', '0', '-o', path.join(dir, 'custom-bad.png'));
+  assert(bad.code !== 0 && /fx\/bad\.glsl:3: .*undefinedThing/.test(bad.stderr) && /3 \| return c \* undefinedThing;/.test(bad.stderr), `compile error: exit ${bad.code}\n${bad.stderr}`);
+  lines.push(`custom shader fx/red.glsl renders (pixel ${red}); fx/bad.glsl → exit ${bad.code}: ${bad.stderr.split('\n').find((l) => /bad\.glsl:3/.test(l))?.trim()}`);
+  // the layers below a clip (getBackdrop): a square that shows the inverted background
+  fs.writeFileSync(path.join(dir, 'fx', 'glass.glsl'), 'vec4 effect(vec2 uv) {\n  vec4 c = getColor(uv);\n  vec4 b = getBackdrop(uv);\n  return vec4((b.a - b.rgb) * c.a, c.a);\n}\n');
+  fs.writeFileSync(
+    path.join(dir, 'backdrop.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      canvas: { width: 320, height: 180, fps: 30, background: '#204080' },
+      tracks: [{ id: 'v', type: 'visual', clips: [{ type: 'shape', size: [100, 100], fill: '#ffffff', start: 0, duration: 1, filters: [{ type: 'shader', src: 'fx/glass.glsl' }] }] }],
+    }),
+  );
+  ave('frame', path.join(dir, 'backdrop.json'), '--time', '0', '-o', path.join(dir, 'backdrop.png'));
+  const inside = pixel(path.join(dir, 'backdrop.png'), 160, 90);
+  const outside = pixel(path.join(dir, 'backdrop.png'), 20, 20);
+  assert(Math.abs(inside[0] - 223) <= 1 && Math.abs(inside[1] - 191) <= 1 && Math.abs(inside[2] - 127) <= 1 && outside.join() === '32,64,128', `backdrop: inside ${inside}, outside ${outside}`);
+  lines.push(`getBackdrop(): a square inverting what is below it → inside ${inside} (background 32,64,128 inverted), outside unchanged`);
+  fs.writeFileSync(path.join(dir, 'custom-param.json'), JSON.stringify(cp('fx/red.glsl', { amout: 1 })));
+  const pv = aveMayFail('validate', path.join(dir, 'custom-param.json'));
+  assert(pv.code === 1 && /has no parameter "amout" \(did you mean "amount"\?\)/.test(pv.stderr + pv.stdout), `param error: ${pv.stderr}${pv.stdout}`);
+  lines.push(`unknown uniform param → validate exit 1: ${(pv.stderr + pv.stdout).split('\n').find((l) => /amout/.test(l))?.trim()}`);
+  // 6) software GPU (SwiftShader): same project renders without the machine's GPU
+  const sw = spawnSync(process.execPath, ['ave.mjs', 'frame', gfile, '--time', '60f', '-o', path.join(dir, 'sw.png'), '--hash', '--json', '--no-daemon'], {
+    encoding: 'utf8',
+    env: { ...process.env, AVE_GPU: 'software' },
+    windowsHide: true,
+  });
+  assert(sw.status === 0, `AVE_GPU=software: ${sw.stderr}`);
+  const swd = maxDiff(path.join(dir, 'sw.png'), warm[1].file);
+  lines.push(`AVE_GPU=software renders frame 60 too (vs the hardware GPU: max channel difference ${swd.max}, mean ${swd.mean.toFixed(3)})`);
+  return lines.join('\n');
 });
 
 await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {

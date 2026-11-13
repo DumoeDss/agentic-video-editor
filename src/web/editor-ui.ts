@@ -54,6 +54,9 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
 const EASES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'easeInOutSine', 'hold'];
 const HEAD = 224;
 
+/** This page's id: sent with every write, echoed in the server's 'edited' event (own writes are not reloaded). */
+export const CLIENT_ID = Math.random().toString(36).slice(2, 12);
+
 /**
  * Gain ↔ vertical position: +6 … −24 dB use 85 % of the height (linear in dB, 0 dB at 17 %),
  * −24 … −60 dB the next 12 %, silence at the bottom.
@@ -142,8 +145,9 @@ export function createEditorUI(host: EditorHost) {
   }
 
   // ------------------------------------------------------------------ server
-  async function post(url: string, body: unknown): Promise<any> {
-    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  async function post(url: string, body: unknown, signal?: AbortSignal): Promise<any> {
+    // the client id lets the page recognize the server's 'edited' event for its own write
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ave-client': CLIENT_ID }, body: JSON.stringify(body), signal });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(j.error ?? `HTTP ${r.status}`), { status: r.status, issues: j.issues });
     return j;
@@ -233,25 +237,36 @@ export function createEditorUI(host: EditorHost) {
   }
 
   let mixTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Ask the server for the mix of what the editor shows (debounced while dragging). */
+  /**
+   * Ask the server for the mix of what the editor shows (debounced while dragging). A newer request
+   * cancels the older one (its promise resolves; its HTTP request is aborted, so stale mixes never
+   * hold the browser's few connections to the server while an edit waits to be sent).
+   */
+  let mixAbort: AbortController | null = null;
+  let mixResolve: (() => void) | null = null;
   function refreshMix(delay = 0): Promise<void> {
     clearTimeout(mixTimer);
+    mixResolve?.();
     return new Promise((resolve) => {
+      mixResolve = resolve;
       mixTimer = setTimeout(async () => {
+        mixResolve = null;
         const seq = ++mixSeq;
+        mixAbort?.abort();
+        const ac = (mixAbort = new AbortController());
         try {
-          const j: MixInfo = await post('/api/mix', { draft: draftOps, monitor: { solo: [...solo], mute: [...monMute] } });
+          const j: MixInfo = await post('/api/mix', { draft: draftOps, monitor: { solo: [...solo], mute: [...monMute] } }, ac.signal);
           if (seq !== mixSeq) return resolve();
           mix = j;
           if (j.wav) {
-            const buf = await (await fetch(j.wav)).arrayBuffer();
+            const buf = await (await fetch(j.wav, { signal: ac.signal })).arrayBuffer();
             const audio = await host.audioContext().decodeAudioData(buf);
             if (seq === mixSeq) host.setMix(audio);
           } else host.setMix(null);
           updateMeters();
           if (selTrack !== null || selMaster) renderInspector();
         } catch (e) {
-          console.warn('mix failed', e);
+          if ((e as Error).name !== 'AbortError') console.warn('mix failed', e);
         }
         resolve();
       }, delay);

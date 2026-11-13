@@ -12,6 +12,9 @@ import { outputSizeFor } from './size.ts';
 import { path2D, pathData } from './path-geom.ts';
 import { tiltLayer, type Tilt } from './warp3d.ts';
 import { compFrame } from '../plugins/clip-types/comp.ts';
+import { clipKey } from '../core/types.ts';
+import { effectRun, fxSeed, isGpuEffect, isGpuTransition, transitionRun, withGpu } from './gpu/runs.ts';
+import type { EffectRun } from './gpu/host.ts';
 
 export function newCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -155,19 +158,34 @@ function drawItem(r: FrameRenderer, target: Ctx2D, it: DrawItem, env: DrawEnv, p
   try {
     drawClip(r, A.ctx, it.a, it.localA, env, parent);
     drawClip(r, B.ctx, it.b, it.localB, env, parent);
-    O.ctx.save();
-    def.render({
-      ctx: O.ctx,
-      from: A.canvas,
-      to: B.canvas,
-      progress: it.progress,
-      params: evalDeep(it.transition.params, it.localB),
-      width: O.canvas.width,
-      height: O.canvas.height,
-      scale: r.scale,
-      frame: env.frame,
-    });
-    O.ctx.restore();
+    if (isGpuTransition(def)) {
+      // GPU transition: params are keyframed in transition-local time (0 = window start)
+      const tl = (env.frame - it.transition.startFrame) / r.project.fps;
+      const params = evalDeep(it.transition.params, tl);
+      const size = { width: O.canvas.width, height: O.canvas.height, scale: r.scale };
+      const run = transitionRun(def, params, r.project, `"${it.a.id}" → "${it.b.id}"`, size, {
+        time: tl,
+        frame: env.frame,
+        progress: it.progress,
+        pxScale: r.scale,
+        seed: fxSeed(clipKey(it.b), -1),
+      });
+      withGpu(env.frame, (g) => g.transition(O.ctx, A.canvas, B.canvas, run));
+    } else {
+      O.ctx.save();
+      def.render!({
+        ctx: O.ctx,
+        from: A.canvas,
+        to: B.canvas,
+        progress: it.progress,
+        params: evalDeep(it.transition.params, it.localB),
+        width: O.canvas.width,
+        height: O.canvas.height,
+        scale: r.scale,
+        frame: env.frame,
+      });
+      O.ctx.restore();
+    }
     target.save();
     target.setTransform(1, 0, 0, 1, 0, 0);
     target.globalAlpha = 1;
@@ -386,6 +404,55 @@ function tiltFor(r: FrameRenderer, clip: RClip, local: number, m: Mat, box: Box)
   return { rx, ry, d, cx: m[0] * lx + m[2] * ly + m[4], cy: m[1] * lx + m[3] * ly + m[5] };
 }
 
+interface LayerFx {
+  fn: EffectDef;
+  params: any;
+  /** index in the clip's "filters" (seed of GPU effects) */
+  i: number;
+}
+
+/**
+ * Apply a clip's layer effects in order: canvas-2D `layer` effects one by one, consecutive GPU
+ * effects as one GPU chain (one upload, one read-back).
+ */
+function applyLayerFx(
+  r: FrameRenderer,
+  ctx: Ctx2D,
+  rect: { x: number; y: number; w: number; h: number },
+  fx: LayerFx[],
+  lenv: LayerEnv,
+  o: { clip: RClip; local: number; frame: number; content: { x0: number; y0: number; x1: number; y1: number }; backdrop?: HTMLCanvasElement },
+): void {
+  let i = 0;
+  while (i < fx.length) {
+    if (!isGpuEffect(fx[i].fn)) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      fx[i].fn.layer!(ctx, rect, fx[i].params, lenv);
+      ctx.restore();
+      i++;
+      continue;
+    }
+    const c = o.content;
+    const contentRect: [number, number, number, number] = [(c.x0 - rect.x) / rect.w, 1 - (c.y1 - rect.y) / rect.h, (c.x1 - rect.x) / rect.w, 1 - (c.y0 - rect.y) / rect.h];
+    const chain: EffectRun[] = [];
+    const where = `clip "${o.clip.id}"`;
+    for (; i < fx.length && isGpuEffect(fx[i].fn); i++) {
+      chain.push(
+        effectRun(fx[i].fn, fx[i].params, r.project, where, { width: rect.w, height: rect.h, scale: r.scale }, {
+          time: o.local,
+          frame: o.frame,
+          progress: clamp01(o.local / Math.max(1e-9, o.clip.duration)),
+          pxScale: r.scale,
+          seed: fxSeed(clipKey(o.clip), fx[i].i),
+          contentRect,
+        }),
+      );
+    }
+    withGpu(o.frame, (g) => g.effects(ctx, rect, chain, o.backdrop));
+  }
+}
+
 function layerEnv(r: FrameRenderer, local: number, env: DrawEnv, m: Mat, box: Box): LayerEnv {
   return {
     scale: r.scale,
@@ -403,7 +470,7 @@ function layerEnv(r: FrameRenderer, local: number, env: DrawEnv, m: Mat, box: Bo
 function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, env: DrawEnv, parent?: Mat, opts: DrawOpts = {}): void {
   const def = reg().clipTypes.require(clip.type);
   if (def.track !== 'visual') return; // audio clips inside groups
-  if (!opts.noMotionBlur) {
+  if (!opts.noMotionBlur && clip.type !== 'adjustment') {
     const mb = motionBlurFor(r.project, clip);
     if (mb && moving(r, clip, local, env, parent, mb.shutter)) {
       drawMotionBlurred(r, target, clip, local, env, parent, mb);
@@ -412,6 +479,10 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
   }
   if (clip.children) {
     drawGroup(r, target, clip, local, env, parent);
+    return;
+  }
+  if (clip.type === 'adjustment') {
+    drawAdjustment(r, target, clip, local, env, parent);
     return;
   }
   const g = clipGeometry(r, clip, local, env, parent);
@@ -424,12 +495,17 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
   const filterParts: string[] = [];
   let spread = 0;
   const post: Array<{ fn: EffectDef; params: any }> = [];
-  const layerFx: Array<{ fn: EffectDef; params: any }> = [];
+  const layerFx: LayerFx[] = [];
   let shadow: { color: string; blur: number; offsetX: number; offsetY: number } | null = null;
-  for (const f of (p.filters ?? []) as any[]) {
+  for (const [fi, f] of ((p.filters ?? []) as any[]).entries()) {
     const e = reg().effects.get(f.type);
     if (!e) continue;
     const params = evalDeep(f, local);
+    if (isGpuEffect(e)) {
+      if (e.spread) spread += Math.max(0, e.spread(params, effEnv));
+      layerFx.push({ fn: e, params, i: fi });
+      continue;
+    }
     if (e.shadow && !shadow) {
       shadow = e.shadow(params, effEnv);
       spread += Math.abs(shadow.offsetX) + Math.abs(shadow.offsetY) + shadow.blur * 1.5;
@@ -441,7 +517,7 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
     }
     if (e.spread) spread += Math.max(0, e.spread(params, effEnv));
     if (e.postDraw) post.push({ fn: e, params });
-    if (e.layer) layerFx.push({ fn: e, params });
+    if (e.layer) layerFx.push({ fn: e, params, i: fi });
   }
   if (block?.blur && block.blur > 0) {
     filterParts.push(`blur(${block.blur * r.scale}px)`);
@@ -499,12 +575,8 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
     L.ctx.restore();
     if (layerFx.length) {
       const lenv = layerEnv(r, local, env, m, box);
-      for (const e of layerFx) {
-        L.ctx.save();
-        L.ctx.setTransform(1, 0, 0, 1, 0, 0);
-        e.fn.layer!(L.ctx, rect, e.params, lenv);
-        L.ctx.restore();
-      }
+      const cb = transformRect(m, 0, 0, box.w, box.h);
+      applyLayerFx(r, L.ctx, rect, layerFx, lenv, { clip, local, frame: env.frame, content: cb, backdrop: target.canvas });
     }
     if (tilt) rect = tiltLayer(L.ctx, rect, tilt);
     if (p.mask) applyMask(r, L.ctx, clip, local, env, parent);
@@ -545,12 +617,16 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
   const effEnv: EffectEnv = { scale: r.scale, local, frame: env.frame };
   const filterParts: string[] = [];
   const post: Array<{ fn: EffectDef; params: any }> = [];
-  const layerFx: Array<{ fn: EffectDef; params: any }> = [];
+  const layerFx: LayerFx[] = [];
   let shadow: { color: string; blur: number; offsetX: number; offsetY: number } | null = null;
-  for (const fx of (p.filters ?? []) as any[]) {
+  for (const [fi, fx] of ((p.filters ?? []) as any[]).entries()) {
     const e = reg().effects.get(fx.type);
     if (!e) continue;
     const params = evalDeep(fx, local);
+    if (isGpuEffect(e)) {
+      layerFx.push({ fn: e, params, i: fi });
+      continue;
+    }
     if (e.shadow && !shadow) {
       shadow = e.shadow(params, effEnv);
       continue;
@@ -560,8 +636,10 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
       if (s) filterParts.push(s);
     }
     if (e.postDraw) post.push({ fn: e, params });
-    if (e.layer) layerFx.push({ fn: e, params });
+    if (e.layer) layerFx.push({ fn: e, params, i: fi });
   }
+  // an adjustment layer inside the group acts on the group's own content: the group is one layer
+  const hasAdjustment = items.some((it) => it.kind === 'clip' && it.clip.type === 'adjustment');
   const filter = filterParts.join(' ');
   const blend = BLEND[p.blend ?? 'normal'] ?? 'source-over';
   const m = geo.matrix;
@@ -577,7 +655,7 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
     if (p.clip) ctx.restore();
   };
   const tilt = tiltFor(r, g, local, m, geo.box);
-  if (geo.opacity >= 1 && !filter && !shadow && !post.length && !layerFx.length && !p.mask && !tilt && blend === 'source-over') {
+  if (geo.opacity >= 1 && !filter && !shadow && !post.length && !layerFx.length && !p.mask && !tilt && blend === 'source-over' && !hasAdjustment) {
     drawChildren(target);
     return;
   }
@@ -596,12 +674,8 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
     if (layerFx.length) {
       const lenv = layerEnv(r, local, env, m, geo.box);
       const full = { x: 0, y: 0, w: L.canvas.width, h: L.canvas.height };
-      for (const e of layerFx) {
-        L.ctx.save();
-        L.ctx.setTransform(1, 0, 0, 1, 0, 0);
-        e.fn.layer!(L.ctx, full, e.params, lenv);
-        L.ctx.restore();
-      }
+      const cb = transformRect(m, 0, 0, geo.box.w, geo.box.h);
+      applyLayerFx(r, L.ctx, full, layerFx, lenv, { clip: g, local, frame: env.frame, content: cb, backdrop: target.canvas });
     }
     if (tilt) {
       // children cut to the box (`clip`) stay inside it: warp only that region; otherwise the whole layer
@@ -626,6 +700,75 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
       target.shadowOffsetX = shadow.offsetX;
       target.shadowOffsetY = shadow.offsetY;
     }
+    target.drawImage(L.canvas, 0, 0);
+    target.restore();
+  } finally {
+    r.pool.release(L);
+  }
+}
+
+/**
+ * Adjustment layer: its filters act on everything drawn below it so far (lower tracks, earlier clips
+ * of its track; inside a group: the group's content). The processed picture is put over the original
+ * with the layer's opacity (fades, keyframes), blend mode and mask.
+ */
+function drawAdjustment(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, env: DrawEnv, parent?: Mat): void {
+  const geo = clipGeometry(r, clip, local, env, parent);
+  if (!geo || geo.opacity <= 0) return;
+  const p = clip.props;
+  const effEnv: EffectEnv = { scale: r.scale, local, frame: env.frame };
+  const filterParts: string[] = [];
+  const layerFx: LayerFx[] = [];
+  const post: Array<{ fn: EffectDef; params: any }> = [];
+  for (const [fi, f] of ((p.filters ?? []) as any[]).entries()) {
+    const e = reg().effects.get(f.type);
+    if (!e) continue;
+    const params = evalDeep(f, local);
+    if (isGpuEffect(e) || e.layer) layerFx.push({ fn: e, params, i: fi });
+    else if (e.postDraw) post.push({ fn: e, params });
+    else if (e.filter) {
+      const s = e.filter(params, effEnv);
+      if (s) filterParts.push(s);
+    }
+  }
+  if (!layerFx.length && !filterParts.length && !post.length) return;
+  const W = target.canvas.width;
+  const H = target.canvas.height;
+  const full = { x: 0, y: 0, w: W, h: H };
+  // only GPU effects at full strength: process the picture in place (one upload, one read-back,
+  // no copy and no compositing on the CPU)
+  if (geo.opacity >= 1 && !p.mask && (p.blend ?? 'normal') === 'normal' && !filterParts.length && !post.length && layerFx.every((e) => isGpuEffect(e.fn))) {
+    applyLayerFx(r, target, full, layerFx, layerEnv(r, local, env, geo.matrix, geo.box), { clip, local, frame: env.frame, content: { x0: 0, y0: 0, x1: W, y1: H } });
+    return;
+  }
+  const L = r.pool.acquire();
+  try {
+    L.ctx.save();
+    L.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    L.ctx.globalCompositeOperation = 'copy';
+    L.ctx.drawImage(target.canvas, 0, 0);
+    L.ctx.restore();
+    if (layerFx.length) {
+      const m = geo.matrix;
+      applyLayerFx(r, L.ctx, full, layerFx, layerEnv(r, local, env, m, geo.box), { clip, local, frame: env.frame, content: { x0: 0, y0: 0, x1: W, y1: H } });
+    }
+    for (const e of post) {
+      // drawing effects (vignette …) over the whole box of the layer
+      const m = geo.matrix;
+      L.ctx.save();
+      L.ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      L.ctx.beginPath();
+      L.ctx.rect(0, 0, geo.box.w, geo.box.h);
+      L.ctx.clip();
+      e.fn.postDraw!(L.ctx, e.params, geo.box, effEnv);
+      L.ctx.restore();
+    }
+    if (p.mask) applyMask(r, L.ctx, clip, local, env, parent);
+    target.save();
+    target.setTransform(1, 0, 0, 1, 0, 0);
+    target.globalAlpha = geo.opacity;
+    target.filter = filterParts.join(' ') || 'none';
+    target.globalCompositeOperation = BLEND[p.blend ?? 'normal'] ?? 'source-over';
     target.drawImage(L.canvas, 0, 0);
     target.restore();
   } finally {

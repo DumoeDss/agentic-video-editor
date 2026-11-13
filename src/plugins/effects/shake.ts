@@ -17,6 +17,7 @@ function noise(t: number, seed: number, channel: number): number {
 
 const shake: EffectDef = {
   name: 'shake',
+  category: 'motion',
   description: 'deterministic shake: offsets the clip by up to `amount` px and `rotation` degrees, `frequency` changes per second, `seed`',
   params: {
     amount: animNum('maximum offset in pixels').default(8),

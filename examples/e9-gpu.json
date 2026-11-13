@@ -1,0 +1,41 @@
+{
+  // E9: GPU (shader) transitions and effects — docs/shaders.md, list: docs/fx-library.md.
+  // Three scenes joined by a page curl and a cross zoom; a glowing title (bloom on the clip);
+  // an adjustment layer grading everything below it (film look, grain, lens vignette) whose
+  // intensity follows keyframes; a custom shader file (fx/split-tone.glsl) on the last scene.
+  "schemaVersion": 1,
+  "name": "GPU transitions and effects",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#000000" },
+  "tracks": [
+    {
+      "id": "scenes", "type": "visual",
+      "clips": [
+        { "id": "one", "type": "group", "start": 0, "duration": 3,
+          "clips": [ { "type": "image", "src": "assets/photo-mandelbrot.jpg", "fit": "cover", "scale": [{ "t": 0, "v": 1 }, { "t": "end", "v": 1.08 }] } ] },
+        { "id": "two", "type": "group", "start": 3, "duration": 3,
+          "transitionIn": { "type": "pageCurl", "duration": 1, "angle": 30 },
+          "clips": [ { "type": "image", "src": "assets/photo-gradient.png", "fit": "cover" } ] },
+        { "id": "three", "type": "group", "start": 6, "duration": 3,
+          "transitionIn": { "type": "crossZoom", "duration": 0.8, "strength": 0.5 },
+          "filters": [ { "type": "shader", "src": "fx/split-tone.glsl", "params": { "amount": 0.7 } } ],
+          "clips": [ { "type": "image", "src": "assets/photo-mandelbrot.jpg", "fit": "cover", "flipX": true } ] }
+      ]
+    },
+    {
+      "id": "titles", "type": "visual",
+      "clips": [
+        { "id": "title", "type": "text", "text": "Light & Glass", "start": 0.4, "duration": 8.2, "fontSize": 96, "fontWeight": 800,
+          "color": "#ffffff", "position": [640, 560], "fadeIn": 0.6, "fadeOut": 0.6,
+          "filters": [ { "type": "bloom", "threshold": 0.4, "radius": 40, "intensity": [{ "t": 0, "v": 0.4 }, { "t": 2, "v": 1.4 }, { "t": "end", "v": 0.6 }] },
+                       { "type": "chromaticAberration", "amount": 4 } ] }
+      ]
+    },
+    {
+      "id": "grade", "type": "visual",
+      "clips": [
+        { "id": "film", "type": "adjustment", "start": 0, "duration": 9, "opacity": [{ "t": 0, "v": 0.6 }, { "t": 4, "v": 1 }],
+          "filters": [ { "type": "look", "look": "warmFilm" }, { "type": "filmGrain", "amount": 0.25 }, { "type": "lensVignette", "amount": 0.4 } ] }
+      ]
+    }
+  ]
+}

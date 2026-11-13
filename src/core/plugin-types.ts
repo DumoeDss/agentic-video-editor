@@ -60,12 +60,48 @@ export interface TransitionArgs {
   frame: number;
 }
 
+// ---------------------------------------------------------------- GPU shaders (docs/shaders.md)
+/** A uniform value: number (float/int/bool), [x, y(, z(, w))] (vecN). */
+export type UniformValue = number | boolean | number[];
+
+export interface ShaderPass {
+  /**
+   * GLSL ES 3.00 code (no #version, no main): defines `vec4 transition(vec2 uv)` (transitions) or
+   * `vec4 effect(vec2 uv)` (effects) plus helpers and `uniform` params. See src/render/gpu/prelude.ts.
+   */
+  glsl: string;
+  /** output size relative to the region (default 1). The last pass of an effect is always full size. */
+  scale?: number | ((params: any) => number);
+  /** later passes of the same effect can sample this pass's output as `pass_<name>` */
+  name?: string;
+}
+
+export interface GpuShader {
+  /** transitions: exactly one pass; effects: one or more (e.g. threshold → blur H → blur V → combine) */
+  passes: ShaderPass[];
+  /**
+   * Uniform values from the evaluated params. Default: every param is set on the uniform of the same
+   * name (numbers, vectors, booleans, colors as vec3/vec4 straight RGB 0..1, enums as their index).
+   */
+  uniforms?(params: any, env: { width: number; height: number; scale: number }): Record<string, UniformValue>;
+}
+
+/** Library grouping (editor's effect library, `ave list`). */
+export type TransitionCategory = 'basic' | 'dissolve' | 'wipe' | 'push' | 'zoom' | 'blur' | 'glitch' | 'film' | 'page' | 'distort' | 'camera' | 'custom';
+export type EffectCategory = 'basic' | 'color' | 'light' | 'blur' | 'film' | 'stylize' | 'distort' | 'lens' | 'motion' | 'custom';
+
 export interface TransitionDef extends EntryBase {
   /** zod shape of the extra params accepted next to {type, duration, ease, align} */
   params: z.ZodRawShape;
   /** easing applied to progress when the project does not specify one */
   defaultEase: string;
-  render(args: TransitionArgs): void;
+  /** canvas 2D transition (CPU; identical on every machine) */
+  render?(args: TransitionArgs): void;
+  /** GPU transition: a fragment shader over the two layers (params keyframed in transition-local time) */
+  gpu?: GpuShader;
+  /** the custom shader-file transition ("type": "shader") */
+  custom?: true;
+  category?: TransitionCategory;
 }
 
 // ---------------------------------------------------------------- effects / filters
@@ -102,6 +138,14 @@ export interface EffectDef extends EntryBase {
   layer?(ctx: Ctx2D, rect: { x: number; y: number; w: number; h: number }, params: any, env: LayerEnv): void;
   /** Jitter of the clip transform (project px / degrees), e.g. a deterministic camera shake. */
   offset?(params: any, env: EffectEnv): { dx?: number; dy?: number; rotate?: number };
+  /**
+   * GPU effect: fragment shader pass(es) over the clip's own layer (like `layer`, but on the GPU;
+   * consecutive GPU effects of a clip run as one chain with one upload and one read-back).
+   */
+  gpu?: GpuShader;
+  /** the custom shader-file effect ("type": "shader") */
+  custom?: true;
+  category?: EffectCategory;
 }
 
 export interface LayerEnv extends EffectEnv {

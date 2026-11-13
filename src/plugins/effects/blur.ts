@@ -4,6 +4,7 @@ import { animNum } from '../../core/schema-parts.ts';
 
 const blur: EffectDef = {
   name: 'blur',
+  category: 'blur',
   description: 'gaussian blur; radius in canvas pixels (animatable)',
   params: { radius: animNum('blur radius in pixels', 0) },
   filter: (p, env) => (p.radius > 0 ? `blur(${p.radius * env.scale}px)` : ''),

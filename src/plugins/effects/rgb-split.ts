@@ -4,6 +4,7 @@ import { animNum } from '../../core/schema-parts.ts';
 
 const rgbSplit: EffectDef = {
   name: 'rgbSplit',
+  category: 'stylize',
   description: 'chromatic aberration: shifts red by `amount` px along `angle` and blue the opposite way',
   params: {
     amount: animNum('shift in pixels').default(6),

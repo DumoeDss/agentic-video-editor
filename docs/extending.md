@@ -103,6 +103,41 @@ export default tint;
 Animatable params (`animNum`, `animColor`, `anim(...)`) are evaluated at the clip-local time
 before your function is called, so `p.amount` is always a plain number.
 
+## Add a GPU (shader) transition or effect
+
+New file `src/plugins/transitions/gl/<name>.ts` or `src/plugins/effects/gl/<name>.ts` + one export
+line in that folder's `index.ts`:
+
+```ts
+import { P } from '../../../core/param-meta.ts';
+import { glEffect } from '../../gpu-defs.ts';
+
+export default glEffect({
+  name: 'tintShadows',
+  description: 'pushes a color into the shadows',
+  category: 'color',
+  params: {
+    color: P.color('color for the shadows', '#204060'),
+    amount: P.num('strength', 0.5, 0, 1),
+  },
+  glsl: `
+uniform vec4 color;
+uniform float amount;
+vec4 effect(vec2 uv) {
+  vec4 c = ave_unpremul(getColor(uv));
+  float w = (1.0 - ave_luma(c.rgb)) * amount;
+  c.rgb = mix(c.rgb, c.rgb * color.rgb * 2.0, w);
+  return ave_premul(c);
+}`,
+});
+```
+
+`P.num / P.int / P.bool / P.color / P.pick / P.vec2` declare type, range, default and description in
+one place (validation, `ave list`, docs, editor sliders). Each param reaches the uniform of the same
+name (enums as their index, colors as straight RGBA, positions with y up). Multi-pass effects give
+`passes: [{ glsl, scale, name }]`. Conventions, built-in uniforms and helpers: [shaders.md](shaders.md).
+Then `node scripts/gen-fx-docs.ts` (docs table) and `node scripts/fx-overview.ts` (look at it).
+
 ## Add a text animation
 
 New file `src/plugins/text-animations/<name>.ts` + one export line in its `index.ts`.
