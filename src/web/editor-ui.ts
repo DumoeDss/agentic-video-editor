@@ -11,7 +11,7 @@ import type { AnimV, Key, RClip, RProject, RTrack } from '../core/types.ts';
 import { attachCanvasEditing, setAnimOp } from './editor-canvas.ts';
 import { reg } from '../core/hub.ts';
 import { t as tx } from '../i18n/index.ts';
-import { addAdjustment, addComponent, applyEffect, applyTransition, createLibrary, DRAG_TYPE, effectsSection, htmlVarsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
+import { addAdjustment, addComponent, applyEffect, applyTextAnim, applyTransition, createLibrary, DRAG_TYPE, effectsSection, htmlVarsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -1270,12 +1270,17 @@ export function createEditorUI(host: EditorHost) {
     // library items dropped on the timeline: a transition on a cut, an effect on a clip / group / empty space
     // a component (imported HTML-clip preset): a new clip at the drop time on a picture track
     const componentAt = (x: number): DropTarget | null => (p && r.track.type === 'visual' ? { kind: 'adjust', t: Math.max(0, tOf(x)), x } : null);
+    // a text animation: onto a text clip
+    const textAt = (x: number, y: number): DropTarget | null => {
+      const c = p ? clipAt(r, x, y) : null;
+      return c && c.type === 'text' ? { kind: 'clip', c } : null;
+    };
     cv.addEventListener('dragover', (e) => {
       const types = e.dataTransfer?.types ?? [];
-      const kind = types.includes(DRAG_TYPE.transition) ? 'transition' : types.includes(DRAG_TYPE.effect) ? 'effect' : types.includes(DRAG_TYPE.component) ? 'component' : null;
+      const kind = types.includes(DRAG_TYPE.transition) ? 'transition' : types.includes(DRAG_TYPE.effect) ? 'effect' : types.includes(DRAG_TYPE.component) ? 'component' : types.includes(DRAG_TYPE.textAnim) ? 'textAnim' : null;
       if (!kind || !p) return;
       const { x, y } = local(e);
-      const t = kind === 'component' ? componentAt(x) : dropTarget(r, x, y, kind);
+      const t = kind === 'component' ? componentAt(x) : kind === 'textAnim' ? textAt(x, y) : dropTarget(r, x, y, kind);
       dropHint(r, t);
       if (!t) return;
       e.preventDefault();
@@ -1283,6 +1288,17 @@ export function createEditorUI(host: EditorHost) {
     });
     cv.addEventListener('dragleave', () => dropHint(r, null));
     cv.addEventListener('drop', (e) => {
+      if (e.dataTransfer?.types.includes(DRAG_TYPE.textAnim)) {
+        const { x, y } = local(e);
+        const t = textAt(x, y);
+        dropHint(r, null);
+        const id = e.dataTransfer.getData(DRAG_TYPE.textAnim);
+        if (!t || t.kind !== 'clip' || !id) return;
+        e.preventDefault();
+        selectClips([t.c.id]);
+        void applyTextAnim(fxHost, t.c, id);
+        return;
+      }
       if (e.dataTransfer?.types.includes(DRAG_TYPE.component)) {
         const t = componentAt(local(e).x);
         dropHint(r, null);

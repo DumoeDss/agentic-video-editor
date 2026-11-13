@@ -324,6 +324,17 @@ export const en = {
   'type.html': 'html',
   'type.visual': 'visual',
   'type.shader': 'shader',
+  'lib.textAnims': 'Text animations',
+  'lib.titles': 'Title components',
+  'lib.secTextAnims': 'Text animations ({n})',
+  'lib.secTitles': 'Title components ({n})',
+  'lib.dragTextAnim': 'drag onto a text clip · click: apply to the selected text',
+  'lib.textOnly': 'text animations go on text clips',
+  'lib.selectText': 'select a text clip first — or drag the animation onto one',
+  'lib.sampleText': 'Text 文字',
+  'lib.builtin': 'comes with ave (copied into the project when used)',
+  'lib.usesGsap': 'uses GSAP',
+  'h.textAnim': '{name} on {id}',
 } as const;
 
 export type MessageKey = keyof typeof en;

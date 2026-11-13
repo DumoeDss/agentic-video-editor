@@ -14,6 +14,7 @@ import type { AssetInfo, RClip, RProject, RTrack } from '../core/types.ts';
 import { createFrameRenderer, ctx2d, renderFrame, type FrameRenderer } from '../render/renderer.ts';
 import { dropInEffect } from '../plugins/effects/drop-in.ts';
 import { categoryText, itemText, paramText, t as tx, valueText } from '../i18n/index.ts';
+import { TEXT_ANIMATIONS, type TextAnimationPreset } from '../presets/text-animations.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -48,13 +49,20 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
 /** The kinds of things in the library: built-in transitions and effects, imported components (HTML-clip presets). */
-export type FxKind = 'transition' | 'effect' | 'component';
-export const DRAG_TYPE: Record<FxKind, string> = { transition: 'application/x-ave-transition', effect: 'application/x-ave-effect', component: 'application/x-ave-component' };
+export type FxKind = 'transition' | 'effect' | 'textAnim' | 'title' | 'component';
+export const DRAG_TYPE: Record<FxKind, string> = {
+  transition: 'application/x-ave-transition',
+  effect: 'application/x-ave-effect',
+  textAnim: 'application/x-ave-textanim',
+  // title components are components (the built-in ones)
+  title: 'application/x-ave-component',
+  component: 'application/x-ave-component',
+};
 
 /** An imported component as the server lists it (src/server/components.ts). */
 export interface ComponentItem {
   id: string;
-  where: 'project' | 'library';
+  where: 'project' | 'library' | 'builtin';
   title: string;
   description: string;
   category: string;
@@ -62,7 +70,21 @@ export interface ComponentItem {
   duration: number;
   vars: string[];
   license: string;
+  /** it needs GSAP (listed only while GSAP is available) */
+  gsap?: boolean;
   poster: boolean;
+  preview?: boolean;
+}
+
+/** Write a text animation preset into a text clip (its fields replace the clip's). */
+export async function applyTextAnim(host: FxHost, c: RClip, id: string): Promise<void> {
+  const a = TEXT_ANIMATIONS.find((x) => x.id === id);
+  if (!a) return;
+  if (c.type !== 'text') return host.toast(tx('lib.textOnly'), true);
+  await host.commit(
+    Object.entries(a.patch).map(([k, v]) => ({ op: 'set', path: [...c.jsonPath, k], value: v })),
+    tx('h.textAnim', { name: itemText('textAnimation', a.id, a.description).name, id: c.id }),
+  );
 }
 
 /**
@@ -145,6 +167,7 @@ class Thumbs {
     }
   }
   private build(kind: FxKind, type: string): { r: FrameRenderer } | null {
+    if (kind === 'textAnim') return this.buildText(type);
     const def = kind === 'transition' ? reg().transitions.get(type) : reg().effects.get(type);
     if (!def || (def as any).custom) return null;
     const img = (id: string, src: string, start: number, extra: Record<string, unknown> = {}) => ({ id, type: 'image', src, start, duration: kind === 'transition' ? 1 : 2, fit: 'cover', ...extra });
@@ -167,6 +190,22 @@ class Thumbs {
     const access = { image: (a: string) => (a === 'snapa' ? this.a : a === 'snapb' ? this.b : null), videoFrame: () => null };
     return { r: createFrameRenderer(res.project, access, 0.5) };
   }
+  private buildText(id: string): { r: FrameRenderer } | null {
+    const a = TEXT_ANIMATIONS.find((x) => x.id === id);
+    if (!a) return null;
+    const clips = [
+      { id: 'b', type: 'image', src: 'snap-b', start: 0, duration: 2, fit: 'cover' },
+      { id: 't', type: 'text', text: tx('lib.sampleText'), start: 0, duration: 2, fontSize: 40, fontWeight: 800, color: '#ffffff', shadow: { color: '#00000080', blur: 8, offsetY: 2 }, ...a.patch },
+    ];
+    const raw = { schemaVersion: 1, canvas: { width: TW * 2, height: TH * 2, fps: FPS, background: '#000000' }, tracks: [{ id: 'v', type: 'visual', clips }] };
+    const v = validateProject(raw);
+    if (!v.input) return null;
+    const media = new Map<string, MediaLookup>([['snap-b', { abs: 'snap-b', asset: { id: 'snapb', path: '', url: '', kind: 'image', version: '1', width: TW * 2, height: TH * 2 } }]]);
+    const res = resolveProject(v.input, v.rep, '/library.json', media, v);
+    if (!res.project) return null;
+    const access = { image: (x: string) => (x === 'snapb' ? this.b : null), videoFrame: () => null };
+    return { r: createFrameRenderer(res.project, access, 0.5) };
+  }
   draw(kind: FxKind, type: string, frame: number, out: HTMLCanvasElement): boolean {
     const key = `${kind}:${type}`;
     if (!this.cache.has(key)) this.cache.set(key, this.build(kind, type));
@@ -182,7 +221,8 @@ class Thumbs {
     }
   }
   /** the still frame shown when not hovered */
-  stillFrame(kind: FxKind): number {
+  stillFrame(kind: FxKind, type = ''): number {
+    if (kind === 'textAnim') return TEXT_ANIMATIONS.find((x) => x.id === type)?.category === 'out' ? 50 : 52;
     return kind === 'transition' ? 30 : 40;
   }
   frames(kind: FxKind): [number, number] {
@@ -232,11 +272,14 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     // legacy items (an older version of something better) stay valid in files but are not offered
     ...reg().transitions.list().filter((d) => !d.custom && !d.legacy).map((def) => ({ kind: 'transition' as const, def })),
     ...reg().effects.list().filter((d) => !d.custom && !d.legacy).map((def) => ({ kind: 'effect' as const, def })),
+    ...TEXT_ANIMATIONS.map((a: TextAnimationPreset) => ({ kind: 'textAnim' as const, def: { name: a.id, description: a.description, category: a.category } })),
   ];
   const kindBtns: Array<[FxKind | 'all', string]> = [
     ['all', tx('lib.all')],
     ['transition', tx('lib.transitions')],
     ['effect', tx('lib.effects')],
+    ['textAnim', tx('lib.textAnims')],
+    ['title', tx('lib.titles')],
     ['component', tx('lib.components')],
   ];
   // imported components (the project's and this machine's library), listed by the server
@@ -249,9 +292,10 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       const key = JSON.stringify(j.items);
       if (key === lastComps) return;
       lastComps = key;
-      for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === 'component') items.splice(i, 1);
-      for (const c of j.items)
-        items.push({ kind: 'component', def: { name: c.id, description: `${c.title} — ${c.description}`, category: c.category }, comp: c });
+      for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === 'component' || items[i].kind === 'title') items.splice(i, 1);
+      // the built-in title components first, then the imported components
+      for (const c of [...j.items.filter((x) => x.where === 'builtin'), ...j.items.filter((x) => x.where !== 'builtin')])
+        items.push({ kind: c.where === 'builtin' ? 'title' : 'component', def: { name: c.id, description: `${c.title} — ${c.description}`, category: c.category }, comp: c });
       fill();
     } catch {
       /* no server: no components */
@@ -274,7 +318,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       if (!en.isIntersecting) continue;
       const cv = en.target as HTMLCanvasElement;
       io.unobserve(cv);
-      thumbs.draw(cv.dataset.kind as FxKind, cv.dataset.type!, thumbs.stillFrame(cv.dataset.kind as FxKind), cv);
+      thumbs.draw(cv.dataset.kind as FxKind, cv.dataset.type!, thumbs.stillFrame(cv.dataset.kind as FxKind, cv.dataset.type), cv);
     }
   });
   let playing: { cv: HTMLCanvasElement; raf: number } | null = null;
@@ -283,7 +327,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     cancelAnimationFrame(playing.raf);
     const cv = playing.cv;
     playing = null;
-    thumbs.draw(cv.dataset.kind as FxKind, cv.dataset.type!, thumbs.stillFrame(cv.dataset.kind as FxKind), cv);
+    thumbs.draw(cv.dataset.kind as FxKind, cv.dataset.type!, thumbs.stillFrame(cv.dataset.kind as FxKind, cv.dataset.type), cv);
   };
   const play = (cv: HTMLCanvasElement) => {
     stop();
@@ -299,8 +343,16 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     step();
   };
 
-  const shownName = (it: Item) => (it.kind === 'transition' || it.kind === 'effect' ? itemText(it.kind, it.def.name, it.def.description).name : it.def.name);
-  const shownDesc = (it: Item) => (it.kind === 'transition' || it.kind === 'effect' ? itemText(it.kind, it.def.name, it.def.description).desc : it.def.description);
+  const shownText = (it: Item) =>
+    it.kind === 'transition' || it.kind === 'effect'
+      ? itemText(it.kind, it.def.name, it.def.description)
+      : it.kind === 'textAnim'
+        ? itemText('textAnimation', it.def.name, it.def.description)
+        : it.kind === 'title'
+          ? itemText('title', it.def.name, it.comp?.description ?? it.def.description)
+          : { name: it.comp?.title ?? it.def.name, desc: it.def.description };
+  const shownName = (it: Item) => (it.kind === 'title' && shownText(it).name === it.def.name ? (it.comp?.title ?? it.def.name) : shownText(it).name);
+  const shownDesc = (it: Item) => shownText(it).desc;
   function fill() {
     const q = search.value.trim().toLowerCase();
     // search in both languages: the id, the description, the shown name and category
@@ -322,16 +374,16 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     for (const it of shown) {
       if (it.kind !== lastKind) {
         const n = shown.filter((x) => x.kind === it.kind).length;
-        list.append(el('div', 'libsec', tx(it.kind === 'transition' ? 'lib.secTransitions' : it.kind === 'effect' ? 'lib.secEffects' : 'lib.secComponents', { n })));
+        list.append(el('div', 'libsec', tx(it.kind === 'transition' ? 'lib.secTransitions' : it.kind === 'effect' ? 'lib.secEffects' : it.kind === 'textAnim' ? 'lib.secTextAnims' : it.kind === 'title' ? 'lib.secTitles' : 'lib.secComponents', { n })));
         lastKind = it.kind;
       }
       if (it.comp) {
-        list.append(componentCard(it.comp));
+        list.append(componentCard(it.comp, shownName(it), shownDesc(it)));
         continue;
       }
       const card = el('div', 'fxitem');
       card.draggable = true;
-      card.title = `${shownName(it)}${shownName(it) !== it.def.name ? ` (${it.def.name})` : ''}: ${shownDesc(it)}\n${tx(it.kind === 'transition' ? 'lib.dragTransition' : 'lib.dragEffect')}`;
+      card.title = `${shownName(it)}${shownName(it) !== it.def.name ? ` (${it.def.name})` : ''}: ${shownDesc(it)}\n${tx(it.kind === 'transition' ? 'lib.dragTransition' : it.kind === 'textAnim' ? 'lib.dragTextAnim' : 'lib.dragEffect')}`;
       card.dataset.kind = it.kind;
       card.dataset.type = it.def.name;
       const cv = el('canvas', 'thumb') as HTMLCanvasElement;
@@ -341,7 +393,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       cv.dataset.type = it.def.name;
       io.observe(cv);
       const name = el('div', 'fxname', shownName(it));
-      const tag = el('span', `fxtag ${it.def.gpu ? 'gpu' : ''}`, it.def.gpu ? 'gpu' : '2d');
+      const tag = el('span', `fxtag ${(it.def as any).gpu ? 'gpu' : ''}`, it.kind === 'textAnim' ? categoryText(it.def.category ?? 'in') : (it.def as any).gpu ? 'gpu' : '2d');
       name.append(tag);
       card.append(cv, name);
       card.onmouseenter = () => play(cv);
@@ -352,25 +404,46 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
         e.dataTransfer!.setData('text/plain', it.def.name);
         e.dataTransfer!.effectAllowed = 'copy';
       };
-      card.onclick = () => void applyToSelection(host, it.kind, it.def.name);
+      card.onclick = () => (it.kind === 'textAnim' ? void applyTextAnimToSelection(it.def.name) : void applyToSelection(host, it.kind, it.def.name));
       list.append(card);
     }
     if (!shown.length) list.append(el('div', 'note', kind === 'component' ? tx('lib.noComponents') : tx('lib.nothing')));
+    // i18n-keys: lib.secTextAnims, lib.secTitles
   }
   /** an imported component: its poster (rendered at import); drag onto a picture track, click: at the playhead */
-  function componentCard(c: ComponentItem): HTMLElement {
+  function componentCard(c: ComponentItem, shown: string, desc: string): HTMLElement {
     const card = el('div', 'fxitem');
     card.draggable = true;
-    card.dataset.kind = 'component';
+    card.dataset.kind = c.where === 'builtin' ? 'title' : 'component';
     card.dataset.type = c.id;
-    card.title = `${c.title}: ${c.description}\n${tx(c.where === 'project' ? 'lib.inProject' : 'lib.inLibrary')} · ${c.duration} s${c.vars.length ? ` · ${tx('lib.vars', { list: c.vars.join(', ') })}` : ''}\n${tx('lib.license', { license: c.license })}\n${tx('lib.dragComponent')}`;
+    card.title = `${shown}: ${desc}\n${tx(c.where === 'project' ? 'lib.inProject' : c.where === 'builtin' ? 'lib.builtin' : 'lib.inLibrary')} · ${c.duration} s${c.vars.length ? ` · ${tx('lib.vars', { list: c.vars.join(', ') })}` : ''}${c.gsap ? ` · ${tx('lib.usesGsap')}` : ''}\n${tx('lib.license', { license: c.license })}\n${tx('lib.dragComponent')}`;
+    const q = `where=${encodeURIComponent(c.where)}&id=${encodeURIComponent(c.id)}`;
+    const box = el('div', 'thumbbox');
     const img = el('img', 'thumb') as HTMLImageElement;
-    img.alt = c.title;
+    img.alt = shown;
     img.draggable = false;
-    if (c.poster) img.src = `/api/components/poster?where=${encodeURIComponent(c.where)}&id=${encodeURIComponent(c.id)}`;
-    const name = el('div', 'fxname', c.title);
-    name.append(el('span', 'fxtag', c.where === 'project' ? tx('lib.tagProject') : 'html'));
-    card.append(img, name);
+    img.loading = 'lazy';
+    if (c.poster) img.src = `/api/components/poster?${q}`;
+    box.append(img);
+    // hover: the looping preview plays over the poster
+    let video: HTMLVideoElement | null = null;
+    card.onmouseenter = () => {
+      if (!c.preview || video) return;
+      video = el('video', 'thumb preview') as HTMLVideoElement;
+      video.muted = true;
+      video.loop = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.src = `/api/components/preview?${q}`;
+      box.append(video);
+    };
+    card.onmouseleave = () => {
+      video?.remove();
+      video = null;
+    };
+    const name = el('div', 'fxname', shown);
+    name.append(el('span', `fxtag${c.gsap ? ' gsap' : ''}`, c.gsap ? 'GSAP' : c.where === 'project' ? tx('lib.tagProject') : 'html'));
+    card.append(box, name);
     card.ondragstart = (e) => {
       e.dataTransfer!.setData(DRAG_TYPE.component, JSON.stringify({ id: c.id, where: c.where }));
       e.dataTransfer!.setData('text/plain', c.id);
@@ -382,6 +455,12 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       void addComponent(host, t, host.playT(), { id: c.id, where: c.where });
     };
     return card;
+  }
+  /** click on a text animation: apply it to the selected text clip */
+  async function applyTextAnimToSelection(id: string) {
+    const c = host.selectedClip();
+    if (!c || c.type !== 'text') return host.toast(tx('lib.selectText'));
+    await applyTextAnim(host, c, id);
   }
   search.oninput = () => fill();
   fill();
