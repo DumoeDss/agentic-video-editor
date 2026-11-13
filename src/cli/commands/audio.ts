@@ -61,7 +61,7 @@ function printReport(r: AudioReport, file: string): void {
   for (const [id, vals] of Object.entries(lv.tracks)) out(`${id.padEnd(w)} ${spark(vals)}`);
   out('\ntracks');
   for (const t of r.tracks) {
-    out(`  ${t.id.padEnd(w)} ${f1(t.integrated, 'LUFS').padEnd(12)} peak ${f1(t.samplePeakDb, 'dBFS')}`);
+    out(`  ${t.id.padEnd(w)} ${f1(t.integrated, 'LUFS').padEnd(12)} max short-term ${f1(t.shortTermMax, 'LUFS').padEnd(12)} max momentary ${f1(t.momentaryMax, 'LUFS').padEnd(12)} peak ${f1(t.samplePeakDb, 'dBFS')}`);
     // the track's mixer chain, and how hard it worked (levels above are after it)
     if (t.processing?.length) out(`  ${''.padEnd(w)} ${t.processing.join(' → ')}`);
   }
@@ -69,6 +69,18 @@ function printReport(r: AudioReport, file: string): void {
   const iw = Math.max(10, ...r.clips.map((c) => c.id.length + 2));
   for (const c of r.clips)
     out(`  ${c.id.padEnd(iw)} ${c.track.padEnd(10)} ${`${fmtSec(c.start)}–${fmtSec(c.end)}s`.padEnd(16)} ${f1(c.integrated, 'LUFS').padEnd(12)} peak ${f1(c.samplePeakDb, 'dBFS')}`);
+  const vs = r.clips.filter((c) => c.against);
+  if (vs.length) {
+    out('clips against the rest of the mix (the clip\'s loudest 0.4 s vs all other tracks at that moment; emphasis ≈ 0 LU, accent -3 … -6 LU)');
+    for (const c of vs) {
+      const a = c.against!;
+      const rel = a.relative === null ? (a.rest === null ? 'alone (nothing else sounds there)' : 'silent') : `${a.relative > 0 ? '+' : ''}${a.relative.toFixed(1)} LU`;
+      out(
+        `  ${c.id.padEnd(iw)} ${c.track.padEnd(10)} at ${`${fmtSec(a.at)}s`.padEnd(9)} ${f1(a.momentary, 'LUFS').padEnd(12)} vs ${f1(a.rest, 'LUFS').padEnd(12)} ${rel.padEnd(10)}` +
+          (a.restShortTerm !== null ? ` (rest over 3 s: ${f1(a.restShortTerm, 'LUFS')})` : ''),
+      );
+    }
+  }
 }
 
 export async function audioCmd(argv: string[]): Promise<number> {

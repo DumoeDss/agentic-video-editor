@@ -228,10 +228,86 @@ interface RawMix {
   list: Contribution[];
   /** per-track sums (only with `detail`) */
   tracks?: Map<string, Float32Array>;
-  /** per-clip loudness / peak of its own contribution (only with `detail`) */
-  clips?: Array<{ c: Contribution; integrated: number; peakDb: number }>;
+  /** per-clip loudness / peak of its own contribution (only with `detail`); short clips keep their K-weighted power (`pre`) from `offset` */
+  clips?: Array<{ c: Contribution; integrated: number; peakDb: number; offset: number; pre?: Float64Array }>;
   /** per processed track: largest compressor / ducking gain reduction (dB) */
   trackInfo?: Record<string, { compressorMaxDb: number; duckMaxDb: number }>;
+}
+
+/** Clips up to this long (SFX, stings, hits, a voice line) are measured against the rest of the mix. */
+const AGAINST_MAX_SEC = 8;
+
+export interface Against {
+  /** the middle of the clip's loudest 0.4 s (s) */
+  at: number;
+  /** the clip's loudness there (momentary, LUFS, before the master stage) */
+  momentary: number | null;
+  /** the other tracks together in the same 0.4 s, and over 3 s around it */
+  rest: number | null;
+  restShortTerm: number | null;
+  /** momentary − rest (LU); null when either is silent */
+  relative: number | null;
+}
+
+/**
+ * Each short clip's loudest 0.4 s against everything else at that moment (the other tracks, after
+ * their processing): how loud an effect sits over the music. Pre-master: the master gain moves both.
+ */
+function againstRest(raw: RawMix, t0: number): Map<Contribution, Against> {
+  const res = new Map<Contribution, Against>();
+  const tracks = raw.tracks;
+  const short = (raw.clips ?? []).filter((x) => x.pre);
+  if (!tracks || !short.length) return res;
+  const total = raw.frames;
+  const win = Math.round(0.4 * SAMPLE_RATE);
+  const step = Math.round(0.01 * SAMPLE_RATE);
+  const lufs = (pow: number) => (pow > 0 ? -0.691 + 10 * Math.log10(pow) : -Infinity);
+  const mean = (pre: Float64Array, a: number, b: number) => {
+    const n = pre.length - 1;
+    const x = Math.max(0, Math.min(n, a));
+    const y = Math.max(0, Math.min(n, b));
+    return y > x ? (pre[y] - pre[x]) / (y - x) : 0;
+  };
+  const restPre = new Map<string, Float64Array>();
+  const trackPre = new Map<string, Float64Array>();
+  for (const x of short) {
+    const tid = x.c.trackId;
+    let rp = restPre.get(tid);
+    if (!rp) {
+      const rest = new Float32Array(total * 2);
+      for (const [id, b] of tracks) if (id !== tid) for (let i = 0; i < b.length; i++) rest[i] += b[i];
+      restPre.set(tid, (rp = kPowerPrefix(rest)));
+    }
+    const len = x.pre!.length - 1;
+    // the clip itself; on a track with its own chain (EQ, compressor, fader, ducking) the track after it, over the clip's span
+    let pre = x.pre!;
+    let base = 0;
+    if (raw.trackInfo?.[tid]) {
+      let tp = trackPre.get(tid);
+      if (!tp) trackPre.set(tid, (tp = kPowerPrefix(tracks.get(tid)!)));
+      pre = tp;
+      base = x.offset;
+    }
+    let best = 0;
+    let bestA = 0;
+    if (len <= win) best = mean(pre, base, base + len);
+    else
+      for (let a = 0; a + win <= len; a += step) {
+        const m = mean(pre, base + a, base + a + win);
+        if (m > best) (best = m), (bestA = a);
+      }
+    const a0 = x.offset + bestA;
+    const w = Math.min(win, len);
+    const mid = a0 + w / 2;
+    const clipL = lufs(best);
+    const restL = lufs(mean(rp, a0, a0 + w));
+    const restST = lufs(mean(rp, Math.round(mid - 1.5 * SAMPLE_RATE), Math.round(mid + 1.5 * SAMPLE_RATE)));
+    const f = (v: number) => (Number.isFinite(v) && v > -70 ? Math.round(v * 10) / 10 : null);
+    const m = f(clipL);
+    const r = f(restL);
+    res.set(x.c, { at: Math.round((t0 + mid / SAMPLE_RATE) * 1000) / 1000, momentary: m, rest: r, restShortTerm: f(restST), relative: m !== null && r !== null ? Math.round((m - r) * 10) / 10 : null });
+  }
+  return res;
 }
 
 /** Sum the contributions for timeline frames [fromFrame, toFrame) (no master stage). */
@@ -339,7 +415,8 @@ async function mixRaw(p: RProject, fromFrame: number, toFrame: number, detail = 
           tbuf[o + 1] += own[(i - iStart) * 2 + 1];
         }
       }
-      clips!.push({ c, integrated: integratedFromPrefix(kPowerPrefix(own)), peakDb: samplePeak(own).db });
+      const pre = kPowerPrefix(own);
+      clips!.push({ c, integrated: integratedFromPrefix(pre), peakDb: samplePeak(own).db, offset: clipStart + iStart, ...(c.duration <= AGAINST_MAX_SEC ? { pre } : {}) });
     }
   });
   // ---- track chains: EQ → compressor → volume/pan, then ducking (keyed by other tracks' chain output)
@@ -542,8 +619,9 @@ export interface AudioReport {
   /** what is rendered */
   output: { integrated: number | null; loudnessRange: number; momentaryMax: number | null; shortTermMax: number | null; samplePeakDb: number | null; truePeakDb: number | null; truePeakAt: number | null };
   /** each track after its own processing (clip volume/pan/EQ, track EQ → compressor → volume/pan → duck) */
-  tracks: Array<{ id: string; integrated: number | null; samplePeakDb: number | null; processing?: string[]; compressorMaxDb?: number; duckMaxDb?: number }>;
-  clips: Array<{ id: string; track: string; start: number; end: number; integrated: number | null; samplePeakDb: number | null }>;
+  tracks: Array<{ id: string; integrated: number | null; momentaryMax: number | null; shortTermMax: number | null; samplePeakDb: number | null; processing?: string[]; compressorMaxDb?: number; duckMaxDb?: number }>;
+  /** `against`: clips up to 8 s — their loudest 0.4 s against the other tracks at that moment */
+  clips: Array<{ id: string; track: string; start: number; end: number; integrated: number | null; samplePeakDb: number | null; against?: Against }>;
   levels: LevelSeries;
   warnings: string[];
 }
@@ -572,6 +650,7 @@ export async function analyzeAudio(p: RProject, fromFrame = 0, toFrame = p.frame
   const preInt = integratedFromPrefix(kPowerPrefix(raw.samples));
   const trackBufs = raw.tracks!;
   const trackStats = [...trackBufs].map(([id, buf]) => ({ id, pre: kPowerPrefix(buf), peak: samplePeak(buf).db }));
+  const against = trackBufs.size > 1 ? againstRest(raw, t0) : new Map<Contribution, Against>();
   const mixed = await master(p, { ...raw, samples: raw.samples });
   const s = mixed.samples;
   const outPre = kPowerPrefix(s);
@@ -612,12 +691,17 @@ export async function analyzeAudio(p: RProject, fromFrame = 0, toFrame = p.frame
       return {
         id: t.id,
         integrated: num(integratedFromPrefix(t.pre)),
+        momentaryMax: num(maxWindowLoudness(t.pre, 0.4)),
+        shortTermMax: num(maxWindowLoudness(t.pre, 3)),
         samplePeakDb: num(t.peak, 2),
         ...(processing.length ? { processing } : {}),
         ...(info ? { compressorMaxDb: num(info.compressorMaxDb, 1) ?? 0, duckMaxDb: num(info.duckMaxDb, 1) ?? 0 } : {}),
       };
     }),
-    clips: raw.clips!.map(({ c, integrated, peakDb }) => ({ id: c.clip.id, track: c.trackId, start: c.start, end: c.start + c.duration, integrated: num(integrated), samplePeakDb: num(peakDb, 2) })),
+    clips: raw.clips!.map(({ c, integrated, peakDb }) => {
+      const ag = against.get(c);
+      return { id: c.clip.id, track: c.trackId, start: c.start, end: c.start + c.duration, integrated: num(integrated), samplePeakDb: num(peakDb, 2), ...(ag ? { against: ag } : {}) };
+    }),
     levels: { step, start: t0, mix: series(outPre), tracks: Object.fromEntries(trackStats.map((t) => [t.id, series(t.pre)])) },
     warnings: [],
   };

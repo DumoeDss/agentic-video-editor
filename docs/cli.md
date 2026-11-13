@@ -235,11 +235,22 @@ levels   loudness per 0.5s window (▁ ≤ -50 … █ ≥ -5 LUFS, blank = sile
 mix      ▂▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▄▄▃
 music    ▂▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▄▄▃
 sfx             ▂▃         ▂▃        ▂▃         ▂▃   ▂▃
-tracks / clips   integrated loudness and sample peak of each
+tracks   music    -9.2 LUFS    max short-term -7.7 LUFS    max momentary -4.3 LUFS    peak -1.5 dBFS
+clips    … integrated loudness and sample peak of each
+clips against the rest of the mix (the clip's loudest 0.4 s vs all other tracks at that moment; emphasis ≈ 0 LU, accent -3 … -6 LU)
+  air-1      sfx        at 4.02s     -9.9 LUFS    vs -14.0 LUFS   +4.1 LU    (rest over 3 s: -9.7 LUFS)
+  bell       sfx        at 12.49s    -9.3 LUFS    vs -4.7 LUFS    -4.6 LU    (rest over 3 s: -7.8 LUFS)
 warning: audio: the mix is quiet: -24.8 LUFS integrated, …; add "audio": {"loudness": -14} to normalize it
 ```
 - Loudness: ITU-R BS.1770-4 K-weighting with EBU R128 gating; true peak with 4× oversampling; LRA per
   EBU Tech 3342 (matches ffmpeg's `ebur128` within 0.1 LU in the acceptance test).
+- **Tracks**: integrated loudness, the loudest 3 s (short-term) and 0.4 s (momentary) and the sample peak
+  of each track, in the measured span — `--from 11.5 --to 14.5` gives them for a moment of the film.
+- **Clips against the rest of the mix**: every clip up to 8 s long (effects, hits, stings, a voice line):
+  its loudest 0.4 s, the other tracks together in the same 0.4 s, the difference in LU, and the rest
+  over 3 s around it (in case the music dips right there). Before the master stage (its gain moves both).
+  `+4 LU`: the effect sticks out over the music; `-3 … -6 LU`: an accent under it; `alone`: nothing else
+  sounds then. Tracks with their own chain (EQ, compressor, fader, ducking) are measured after it.
 - `--wav`: the final mix (48 kHz stereo 32-bit float). `--waveform`: a PNG with the mix (red bands where
   the limiter is active, red ticks where samples reach full scale) and one lane per track with its clips
   labeled; −6/−12 dBFS guide lines. The picture is drawn by the render page (warm daemon); the numbers
@@ -247,8 +258,8 @@ warning: audio: the mix is quiet: -24.8 LUFS integrated, …; add "audio": {"lou
 - `--json`: `{ ok, file, sampleRate, from, to, sources, master{loudnessTarget, ceilingDb, ceilingKind,
   limiter, gainDb, limiterMaxReductionDb, limiterAt, limitedSeconds}, input{integrated, samplePeakDb,
   samplePeakAt, oversBeforeLimiter}, output{integrated, loudnessRange, momentaryMax, shortTermMax,
-  samplePeakDb, truePeakDb, truePeakAt}, tracks[{id, integrated, samplePeakDb}], clips[{id, track, start,
-  end, integrated, samplePeakDb}], levels{step, start, mix[], tracks{id: []}}, warnings[], files }`.
+  samplePeakDb, truePeakDb, truePeakAt}, tracks[{id, integrated, momentaryMax, shortTermMax, samplePeakDb}], clips[{id, track, start,
+  end, integrated, samplePeakDb, against?{at, momentary, rest, restShortTerm, relative}}], levels{step, start, mix[], tracks{id: []}}, warnings[], files }`.
 
 ## beats — tempo, downbeat, sections and hits of a song
 
