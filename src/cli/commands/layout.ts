@@ -3,13 +3,15 @@ import path from 'node:path';
 import { loadProject } from '../../server/project-loader.ts';
 import { formatTime } from '../../core/time.ts';
 import { allClips } from '../../core/resolve.ts';
-import { checkLayout, isBackground, type LayoutItem } from '../../core/layout-check.ts';
+import { checkLayout, isBackground, problems, quietReason, quietSummary, type LayoutItem, type LayoutWarning } from '../../core/layout-check.ts';
 import { cacheSubdir } from '../../server/paths.ts';
 import { runJob } from '../frame-job.ts';
 import { readRgba, readability, textlessProject, type ReadabilityNote } from '../readability.ts';
 import { EXIT, UsageError, err, out, parse, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
 
-export const usage = 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--json]';
+export const usage = 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--json]\n' +
+  '  only problems are listed; overlaps with scrims (full-width/height fills), pictures enlarged past both edges and clips\n' +
+  '  marked "decorative": true are counted on one line (--all lists them and every background box)';
 
 const n = (v: number) => String(Math.round(v));
 const rect = (r: { x: number; y: number; w: number; h: number }) => `${n(r.x)},${n(r.y)} ${n(r.w)}×${n(r.h)}`;
@@ -56,8 +58,12 @@ export async function layoutCmd(argv: string[]): Promise<number> {
   const layout = r.result!.layout!;
   const result = frames.map((f) => {
     const items: LayoutItem[] = layout[f] ?? [];
-    return { frame: f, time: f / p.fps, items, warnings: checkLayout(items, p.width, p.height), readability: [] as ReadabilityNote[] };
+    const all = checkLayout(items, p.width, p.height);
+    return { frame: f, time: f / p.fps, items, warnings: problems(all), folded: all.filter((w) => w.quiet), readability: [] as ReadabilityNote[] };
   });
+  const foldedAll: LayoutWarning[] = result.flatMap((fr) => fr.folded);
+  const foldLine = (ws: LayoutWarning[]) => `${ws.length} more finding(s) folded, not problems: ${quietSummary(ws)}${values.all ? '' : ' (--all lists them)'}`;
+  const lineOf = (w: LayoutWarning) => `${w.kind}: ${w.message}${w.quiet ? ` [${w.quiet}]` : ''}`;
 
   // readability: the frames with text, rendered as they are and without their texts (src/cli/readability.ts)
   const withText = result.filter((fr) => fr.items.some((i) => i.type === 'text' && i.ink && i.opacity >= 0.6));
@@ -93,9 +99,9 @@ export async function layoutCmd(argv: string[]): Promise<number> {
     // sampling the film: only what needs attention, one line per problem
     let problems = 0;
     for (const fr of result) {
-      const lines = [...fr.warnings.map((w) => `${w.kind}: ${w.message}`), ...fr.readability.map((w) => `readability: ${w.message}`)];
+      const lines = [...fr.warnings.map(lineOf), ...fr.readability.map((w) => `readability: ${w.message}`), ...(values.all ? fr.folded.map(lineOf) : [])];
       if (!lines.length) continue;
-      problems += lines.length;
+      problems += fr.warnings.length + fr.readability.length;
       out(`frame ${fr.frame} @ ${formatTime(fr.time)}`);
       for (const l of lines) out(`  ${l}`);
     }
@@ -104,6 +110,7 @@ export async function layoutCmd(argv: string[]): Promise<number> {
       `${result.length} frames every ${values.every}s (${texts} with text${values['no-contrast'] ? '' : ', checked for readability'}): ` +
         (problems ? `${problems} problem(s) above; ave layout --time <t> lists every box of a frame` : 'no overlaps, nothing off-canvas, texts readable'),
     );
+    if (foldedAll.length) out(`  ${foldLine(foldedAll)}`);
     return EXIT.OK;
   }
   for (const fr of result) {
@@ -120,14 +127,20 @@ export async function layoutCmd(argv: string[]): Promise<number> {
       const extra: string[] = [];
       if (it.transition) extra.push(`${it.transition.role} ${it.transition.type} ${Math.round(it.transition.progress * 100)}%`);
       if (it.text) extra.push(`"${it.text.replace(/\n/g, '⏎').slice(0, 30)}"`);
+      const quiet = it.group ? (it.decorative ? 'decorative' : undefined) : bg ? 'background' : quietReason(it, p.width, p.height);
+      if (quiet) extra.push(`(${quiet})`);
       const o = it.opacity < 1 ? it.opacity.toFixed(2) : '1';
       out(`  ${id}${it.type.padEnd(9)}${it.track.padEnd(10)}${rect(it.bounds).padEnd(24)}${(it.ink ? rect(it.ink) : '').padEnd(24)}${o.padEnd(6)} ${extra.join('  ')}`);
     }
     if (fr.warnings.length || fr.readability.length) {
       out('  warnings:');
-      for (const w of fr.warnings) out(`    ${w.kind}: ${w.message}`);
+      for (const w of fr.warnings) out(`    ${lineOf(w)}`);
       for (const w of fr.readability) out(`    readability: ${w.message}`);
     } else out(`  no overlaps, nothing off-canvas${fr.items.some((i) => i.type === 'text') && !values['no-contrast'] ? ', texts readable' : ''}`);
+    if (fr.folded.length) {
+      out(`  ${foldLine(fr.folded)}`);
+      if (values.all) for (const w of fr.folded) out(`    ${lineOf(w)}`);
+    }
     out('');
   }
   return EXIT.OK;

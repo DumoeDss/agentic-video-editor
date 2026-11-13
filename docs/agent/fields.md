@@ -20,7 +20,7 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
 
 | clip type | fields |
 |---|---|
-| (visual) | `position` `anchor` `size` `scale` `rotation` `opacity` `radius` `flipX` `flipY` `blend` `filters` `grade` `transitionIn` `mask` `motionBlur` `rotateX` `rotateY` `perspective` |
+| (visual) | `position` `anchor` `size` `scale` `rotation` `opacity` `radius` `flipX` `flipY` `blend` `filters` `grade` `transitionIn` `mask` `motionBlur` `rotateX` `rotateY` `perspective` `decorative` |
 | `video` | `src` `in` `speed` `frameBlend` `fit` `crop` `colorSpace` `volume` `muted` `pan` `eq` |
 | `image` | `src` `fit` `crop` `colorSpace` |
 | `text` | `text` `fontFamily` `fontSize` `fontWeight` `fontStyle` `color` `align` `lineHeight` `letterSpacing` `maxWidth` `stroke` `shadow` `background` `animIn` `animOut` `counter` `highlight` `underline` `strike` |

@@ -5,7 +5,7 @@ import { PageMedia } from './page-media.ts';
 import { formatTime } from '../core/time.ts';
 import { rgbaToI420 } from '../render/yuv.ts';
 import { collectLayout, drawLayoutOverlay } from '../render/layout.ts';
-import { checkLayout, type LayoutItem } from '../core/layout-check.ts';
+import { checkLayout, problems, type LayoutItem } from '../core/layout-check.ts';
 import { drawSheetStrip, drawWaveImage, type WaveImageOpts, type WaveLane } from '../render/wave-draw.ts';
 import type { RProject } from '../core/types.ts';
 import { gpu, gpuStats } from '../render/gpu/host.ts';
@@ -29,7 +29,7 @@ function rendererFor(scale: number): FrameRenderer {
 function overlayBoxes(ctx: CanvasRenderingContext2D, frame: number, scale: number): void {
   const p = project!;
   const items = collectLayout(rendererFor(1), frame);
-  const hot = new Set(checkLayout(items, p.width, p.height).flatMap((w) => w.ids));
+  const hot = new Set(problems(checkLayout(items, p.width, p.height)).flatMap((w) => w.ids));
   drawLayoutOverlay(ctx, items, scale, hot);
 }
 

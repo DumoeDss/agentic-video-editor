@@ -455,6 +455,8 @@ export function visualBase() {
     mask: maskSchema.optional(),
     /** sub-frame motion blur for this clip (overrides the project's "motionBlur") */
     motionBlur: motionBlurSchema.optional(),
+    /** `ave layout` (overlaps, off-canvas, readability) skips this clip: a scrim, an ornament, a picture enlarged on purpose */
+    decorative: z.boolean().optional(),
   };
 }
 

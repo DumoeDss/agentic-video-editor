@@ -152,7 +152,7 @@ Typical cost without the daemon: ~2 s to start Chrome + ~0.1 s per 1080p frame +
 
 ```
 node ave.mjs layout <project.json> --time <t> [--time <t> …] [--all] [--no-contrast] [--json]
-node ave.mjs layout <project.json> --every <sec> [--no-contrast] [--json]      # sample the whole film: only the problems
+node ave.mjs layout <project.json> --every <sec> [--all] [--no-contrast] [--json]      # sample the whole film: only the problems
 ```
 Every clip visible at the time, in draw order (groups indented), with its box on the canvas after
 position/anchor/scale/rotation/groups, the **measured** text size and the area its glyphs actually cover
@@ -170,9 +170,23 @@ frame 30 @ 00:01.000 — 4 visible clip(s), canvas 1280×720
     overlap: "num" and "head" overlap by 8×41 px at x 201–209, y 173–214 (same track "t", both text)
 ```
 - Overlaps: visible clips (opacity ≥ 0.05) whose areas (text: ink) partly cover each other, on the same
-  or different tracks. Not reported: full-canvas backgrounds (≥ 90 % of the canvas — this includes a
-  full-width gradient scrim behind captions), one element fully inside another (a text on its card)
-  unless both are texts, and the two sides of a running transition.
+  or different tracks. Not checked at all: full-canvas backgrounds (≥ 90 % of both sides), one element
+  fully inside another (a text on its card) unless both are texts, and the two sides of a running
+  transition.
+- **Folded, not problems** — counted on one line (`12 more finding(s) folded, not problems: 9 involve a
+  scrim or full-width fill, 3 a picture enlarged past both edges`), listed with `--all` (tagged
+  `[scrim]`, `[cover]`, `[decorative]`), in `--json` under `folded` per frame; the box list tags those
+  clips the same way:
+  - **scrim**: a gradient, color, shape or path spanning ≥ 90 % of the canvas width *or* height — a
+    darkening band behind captions, a top fade, a full-width bar. Its overlaps and its edges are folded.
+  - **cover**: a video, image or comp larger than the canvas in one direction and running past *both*
+    edges in that direction (enlarged on purpose; the frame crops it). Those edges are folded; running
+    past an edge in the other direction, or past one edge only, is still a problem.
+  - **decorative**: `"decorative": true` on a clip (or on a group: everything inside) — ornaments,
+    watermarks, a picture that slides in from outside. It takes no part in the overlap, off-canvas and
+    readability checks.
+- `--json`: per frame `items` (every box, `decorative: true` when marked), `warnings` (the problems),
+  `folded` (with `quiet`: `scrim | cover | decorative`), `readability`.
 - **Readability** (`readability:` warnings): the frames with text are rendered twice — as they are and
   with every text clip invisible — and each text clip's glyphs are compared with the pixels right around
   them in the final frame (where a shadow, a stroke or a plate would be). A contrast below 3:1 (4.5:1 for
@@ -181,7 +195,8 @@ frame 30 @ 00:01.000 — 4 visible clip(s), canvas 1280×720
   3:1 …)`. This sees the picture (a title on a bright sky), which box geometry cannot; it covers `text`
   clips (not the text inside HTML clips). `--no-contrast` skips the two renders. `--json`: `readability`
   per frame (`id, ratio, need, touching, busy, rect, message`).
-- `--every <sec>`: frames over the whole film; the output lists only the problems, and a summary.
+- `--every <sec>`: frames over the whole film; the output lists only the problems, a summary and the
+  folded count.
 - Off-canvas: the area runs past an edge, or is entirely outside.
 - `--json`: `{ ok, file, canvas, frames: [{ frame, time, items: [{ id, type, track, trackIndex, groups,
   path, local, opacity, size{w,h}, corners[[x,y]×4], bounds{x,y,w,h}, ink?, text?, group?, transition? }],

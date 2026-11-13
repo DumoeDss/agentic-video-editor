@@ -149,6 +149,7 @@ Every visual clip (`video`, `image`, `color`, `gradient`, `shape`, `text`) accep
 | `transitionIn` | object | – | transition from the previous clip on the same track, see [transitions](#transitions) |
 | `mask` | object | – | show the clip only inside (or outside) a shape or another clip's alpha, see [masks](#masks) |
 | `motionBlur` | `true` / `false` / `{ samples, shutter }` | project's | sub-frame motion blur of this clip, see [motion blur](#motion-blur) |
+| `decorative` | bool | `false` | `ave layout` leaves this clip (a group: everything inside) out of the overlap, off-canvas and readability checks — ornaments, watermarks, a picture sliding in from outside. Renders the same |
 | `rotateX`, `rotateY`, `perspective` | animatable degrees / px | `0`, `0`, `1000` | 3D tilt around the anchor, see [3D tilt](#3d-tilt) |
 | `repeat` | object | – | make N staggered copies of this clip, see [repeat](#repeat-copies-with-stagger) |
 | `label`, `notes` | string | – | free text (label is shown in the preview timeline) |

@@ -38,13 +38,13 @@ export function collectLayout(r: FrameRenderer, frame: number): LayoutItem[] {
   const out: LayoutItem[] = [];
   const env: DrawEnv = { project: p, scale: 1, frame, time: frame / p.fps, media: r.media, measure: r.measure };
 
-  const visitItems = (items: DrawItem[], env: DrawEnv, parent: Mat, groups: string[], op: number, trackId: string, trackIndex: number) => {
+  const visitItems = (items: DrawItem[], env: DrawEnv, parent: Mat, groups: string[], op: number, trackId: string, trackIndex: number, deco = false) => {
     for (const it of items) {
-      if (it.kind === 'clip') visitClip(it.clip, it.local, env, parent, groups, op, trackId, trackIndex);
+      if (it.kind === 'clip') visitClip(it.clip, it.local, env, parent, groups, op, trackId, trackIndex, undefined, deco);
       else {
         const t = { type: it.transition.type, progress: r2(it.progress) };
-        visitClip(it.a, it.localA, env, parent, groups, op, trackId, trackIndex, { ...t, role: 'from' });
-        visitClip(it.b, it.localB, env, parent, groups, op, trackId, trackIndex, { ...t, role: 'to' });
+        visitClip(it.a, it.localA, env, parent, groups, op, trackId, trackIndex, { ...t, role: 'from' }, deco);
+        visitClip(it.b, it.localB, env, parent, groups, op, trackId, trackIndex, { ...t, role: 'to' }, deco);
       }
     }
   };
@@ -59,6 +59,7 @@ export function collectLayout(r: FrameRenderer, frame: number): LayoutItem[] {
     trackId: string,
     trackIndex: number,
     transition?: LayoutItem['transition'],
+    decoGroup = false,
   ) => {
     const def = reg().clipTypes.get(clip.type);
     if (!def || def.track !== 'visual' || clip.type === 'adjustment') return; // adjustment layers have no picture of their own
@@ -83,6 +84,8 @@ export function collectLayout(r: FrameRenderer, frame: number): LayoutItem[] {
     if (clip.type === 'text') item.text = String(Array.isArray(clip.props.text) ? clip.props.text.map((x: any) => (typeof x === 'string' ? x : x.text)).join('') : clip.props.text);
     if (transition) item.transition = transition;
     if (clip.children) item.group = true;
+    const deco = decoGroup || clip.props.decorative === true;
+    if (deco) item.decorative = true;
     if (def.ink) {
       const ink = def.ink(clip, env);
       if (ink) item.ink = rr(bounds(corners(g.matrix, ink.x, ink.y, ink.w, ink.h)));
@@ -90,7 +93,7 @@ export function collectLayout(r: FrameRenderer, frame: number): LayoutItem[] {
     out.push(item);
     if (clip.children) {
       const f = groupContentFrame(clip, local, p.fps);
-      visitItems(itemsAt(clip.children, f, p.fps), { ...env, frame: f, time: f / p.fps, parentBox: g.box }, g.matrix, [...groups, clip.id], opacity, trackId, trackIndex);
+      visitItems(itemsAt(clip.children, f, p.fps), { ...env, frame: f, time: f / p.fps, parentBox: g.box }, g.matrix, [...groups, clip.id], opacity, trackId, trackIndex, deco);
     }
   };
 

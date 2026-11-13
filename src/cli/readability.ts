@@ -97,7 +97,7 @@ export function readability(
   const notes: ReadabilityNote[] = [];
   const { w: W, h: H } = full;
   for (const it of items) {
-    if (it.type !== 'text' || !it.ink || it.opacity < 0.6 || it.transition) continue;
+    if (it.type !== 'text' || !it.ink || it.opacity < 0.6 || it.transition || it.decorative) continue;
     const x0 = Math.max(0, Math.floor(it.ink.x * scale));
     const y0 = Math.max(0, Math.floor(it.ink.y * scale));
     const x1 = Math.min(W, Math.ceil((it.ink.x + it.ink.w) * scale));

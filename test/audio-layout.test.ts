@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RATE, dB, integratedFromPrefix, kPowerPrefix, limit, samplePeak, truePeak } from '../src/core/loudness.ts';
-import { checkLayout, type LayoutItem } from '../src/core/layout-check.ts';
+import { checkLayout, problems, quietSummary, type LayoutItem } from '../src/core/layout-check.ts';
 import { autoPicks } from '../src/core/sheet-picks.ts';
 import { parseSize } from '../src/server/cache.ts';
 import { base, check } from './helpers.ts';
@@ -92,6 +92,37 @@ test('layout check: partial overlaps, off-canvas, but not text on its card or ba
   assert.equal(w.filter((x) => x.kind === 'overlap').length, 1, msgs.join('\n'));
   assert.match(msgs.find((m) => /overlap/.test(m))!, /"num" and "head" overlap by 20×38 px/);
   assert.match(msgs.find((m) => /wide/.test(m))!, /extends 40 px past the right edge/);
+});
+
+test('layout check: scrims, pictures enlarged past both edges and decorative clips are folded, not problems', () => {
+  // a vertical film: a darkening band under the captions, a PiP tile and a card crossing it,
+  // a logo video enlarged past the left and right edges, a decorative ornament, a real collision
+  const items = [
+    item('band', 0, 820, 1080, 1100, { type: 'gradient' }),
+    item('top-fade', 0, 0, 1080, 160, { type: 'gradient' }),
+    item('tile', 40, 390, 1000, 620, { type: 'video' }),
+    item('logo', -398, 14, 1800, 1013, { type: 'video' }),
+    item('half-off', 700, 1200, 600, 300, { type: 'image' }),
+    item('ornament', -50, 1500, 300, 300, { type: 'shape', decorative: true }),
+    item('cap', 70, 1250, 900, 140, { ink: { x: 90, y: 1260, w: 860, h: 120 } }),
+  ];
+  const all = checkLayout(items, 1080, 1920);
+  const real = problems(all).map((w) => w.message);
+  // real: the image half off the right edge (only one edge: not "enlarged"), the caption on that image
+  assert.equal(real.length, 2, real.join('\n'));
+  assert.match(real.join('\n'), /"half-off" box extends 220 px past the right edge/);
+  assert.match(real.join('\n'), /"half-off" and "cap" overlap/);
+  const quiet = all.filter((w) => w.quiet);
+  assert.ok(quiet.some((w) => w.quiet === 'scrim' && w.ids.includes('band') && w.ids.includes('tile')));
+  assert.ok(quiet.some((w) => w.quiet === 'cover' && w.kind === 'outside' && w.ids[0] === 'logo'));
+  assert.ok(quiet.some((w) => w.quiet === 'decorative' && w.kind === 'outside' && w.ids[0] === 'ornament'));
+  assert.ok(!all.some((w) => w.ids.includes('ornament') && !w.quiet), 'a decorative clip never makes a problem');
+  assert.match(quietSummary(all), /involve a scrim or full-width fill, 1 a picture enlarged past both edges, \d+ a clip marked decorative/);
+  // a picture enlarged past both side edges that also runs past the bottom: the bottom is still reported
+  const low = checkLayout([item('big', -100, 1700, 1300, 400, { type: 'video' })], 1080, 1920);
+  assert.equal(problems(low).length, 1);
+  assert.match(problems(low)[0].message, /extends 180 px past the bottom edge \(/);
+  assert.doesNotMatch(problems(low)[0].message, /left edge/);
 });
 
 test('auto contact sheet: clip starts (merged when close) and transition midpoints', () => {

@@ -1,5 +1,13 @@
 // Layout checks on the boxes collected by src/render/layout.ts: elements running off the canvas and
 // visible elements that partly cover each other. Pure (runs in Node for `ave layout`).
+//
+// Not every finding is a problem. Three kinds are kept but marked `quiet` (the CLI folds them into one
+// count line, the editor does not paint them red):
+// - scrim: a fill (gradient, color, shape, path) spanning the canvas width or height — a darkening
+//   band behind captions, a top fade, a full-width bar. It is meant to lie under everything.
+// - cover: a picture (video, image, comp) larger than the canvas in one direction and running past
+//   both edges in that direction — enlarged on purpose, the frame crops it.
+// - decorative: the clip (or a group around it) has `"decorative": true`.
 
 export interface Rect {
   x: number;
@@ -30,14 +38,21 @@ export interface LayoutItem {
   ink?: Rect;
   text?: string;
   group?: boolean;
+  /** `"decorative": true` on the clip or a group around it: skipped by the overlap and off-canvas checks */
+  decorative?: boolean;
   transition?: { type: string; role: 'from' | 'to'; progress: number };
 }
+
+/** Why a finding is not a problem (see the top of this file). */
+export type QuietReason = 'scrim' | 'cover' | 'decorative';
 
 export interface LayoutWarning {
   kind: 'outside' | 'overlap';
   ids: string[];
   message: string;
   rect?: Rect;
+  /** set: kept for `--all` / JSON, not a problem */
+  quiet?: QuietReason;
 }
 
 const fmt = (n: number) => String(Math.round(n));
@@ -65,6 +80,32 @@ export function isBackground(it: LayoutItem, W: number, H: number): boolean {
   return a.w >= 0.9 * W && a.h >= 0.9 * H;
 }
 
+const SCRIM_TYPES = new Set(['gradient', 'color', 'shape', 'path']);
+const PICTURE_TYPES = new Set(['video', 'image', 'comp']);
+
+/** A backing fill (gradient, color, shape, path) spanning the canvas width or height: a scrim, band or bar. */
+export function isScrim(it: LayoutItem, W: number, H: number): boolean {
+  if (!SCRIM_TYPES.has(it.type) || it.group) return false;
+  const a = area(it);
+  return a.w >= 0.9 * W || a.h >= 0.9 * H;
+}
+
+/** Which directions a picture covers completely, running past both edges (enlarged on purpose). */
+export function coverAxes(it: LayoutItem, W: number, H: number): { x: boolean; y: boolean } {
+  if (!PICTURE_TYPES.has(it.type)) return { x: false, y: false };
+  const a = area(it);
+  return { x: a.x < -0.5 && a.x + a.w > W + 0.5, y: a.y < -0.5 && a.y + a.h > H + 0.5 };
+}
+
+/** The note `ave layout` shows next to a box: why its findings are quiet (or nothing). */
+export function quietReason(it: LayoutItem, W: number, H: number): QuietReason | undefined {
+  if (it.decorative) return 'decorative';
+  if (isScrim(it, W, H)) return 'scrim';
+  const c = coverAxes(it, W, H);
+  return c.x || c.y ? 'cover' : undefined;
+}
+
+/** Every finding; problems have no `quiet`. Use `problems()` for the ones to show. */
 export function checkLayout(items: LayoutItem[], W: number, H: number): LayoutWarning[] {
   const warnings: LayoutWarning[] = [];
   const content = items.filter((it) => !it.group && !isBackground(it, W, H) && it.opacity >= 0.05);
@@ -72,21 +113,38 @@ export function checkLayout(items: LayoutItem[], W: number, H: number): LayoutWa
   for (const it of content) {
     const a = area(it);
     const what = it.ink ? 'text' : 'box';
+    const quiet: QuietReason | undefined = it.decorative ? 'decorative' : isScrim(it, W, H) ? 'scrim' : undefined;
     if (a.x + a.w <= 0 || a.y + a.h <= 0 || a.x >= W || a.y >= H) {
-      warnings.push({ kind: 'outside', ids: [it.id], rect: a, message: `"${it.id}" is entirely outside the canvas (${what} x ${fmt(a.x)}–${fmt(a.x + a.w)}, y ${fmt(a.y)}–${fmt(a.y + a.h)})` });
-      continue;
-    }
-    const over: string[] = [];
-    if (a.x < -0.5) over.push(`${fmt(-a.x)} px past the left edge`);
-    if (a.x + a.w > W + 0.5) over.push(`${fmt(a.x + a.w - W)} px past the right edge`);
-    if (a.y < -0.5) over.push(`${fmt(-a.y)} px past the top edge`);
-    if (a.y + a.h > H + 0.5) over.push(`${fmt(a.y + a.h - H)} px past the bottom edge`);
-    if (over.length) {
       warnings.push({
         kind: 'outside',
         ids: [it.id],
         rect: a,
-        message: `"${it.id}" ${what} extends ${over.join(', ')} (x ${fmt(a.x)}–${fmt(a.x + a.w)}, y ${fmt(a.y)}–${fmt(a.y + a.h)}, canvas ${W}×${H})`,
+        message: `"${it.id}" is entirely outside the canvas (${what} x ${fmt(a.x)}–${fmt(a.x + a.w)}, y ${fmt(a.y)}–${fmt(a.y + a.h)})`,
+        ...(it.decorative ? { quiet: 'decorative' as const } : {}),
+      });
+      continue;
+    }
+    const cover = coverAxes(it, W, H);
+    const over: string[] = [];
+    const real: string[] = [];
+    const edge = (past: boolean, text: string, covered: boolean) => {
+      if (!past) return;
+      over.push(text);
+      if (!covered) real.push(text);
+    };
+    edge(a.x < -0.5, `${fmt(-a.x)} px past the left edge`, cover.x);
+    edge(a.x + a.w > W + 0.5, `${fmt(a.x + a.w - W)} px past the right edge`, cover.x);
+    edge(a.y < -0.5, `${fmt(-a.y)} px past the top edge`, cover.y);
+    edge(a.y + a.h > H + 0.5, `${fmt(a.y + a.h - H)} px past the bottom edge`, cover.y);
+    if (over.length) {
+      const why = quiet ?? (real.length ? undefined : 'cover');
+      const list = why ? over : real;
+      warnings.push({
+        kind: 'outside',
+        ids: [it.id],
+        rect: a,
+        message: `"${it.id}" ${what} extends ${list.join(', ')} (x ${fmt(a.x)}–${fmt(a.x + a.w)}, y ${fmt(a.y)}–${fmt(a.y + a.h)}, canvas ${W}×${H})`,
+        ...(why ? { quiet: why } : {}),
       });
     }
   }
@@ -105,13 +163,31 @@ export function checkLayout(items: LayoutItem[], W: number, H: number): LayoutWa
       // a text on its card / an image inside a frame is layering, not a collision
       if (!bothText && (contains(ra, rb) || contains(rb, ra))) continue;
       const where = a.track === b.track ? `same track "${a.track}"` : `tracks "${a.track}" / "${b.track}"`;
+      const quiet: QuietReason | undefined = a.decorative || b.decorative ? 'decorative' : isScrim(a, W, H) || isScrim(b, W, H) ? 'scrim' : undefined;
       warnings.push({
         kind: 'overlap',
         ids: [a.id, b.id],
         rect: x,
         message: `"${a.id}" and "${b.id}" overlap by ${fmt(x.w)}×${fmt(x.h)} px at x ${fmt(x.x)}–${fmt(x.x + x.w)}, y ${fmt(x.y)}–${fmt(x.y + x.h)} (${where}${bothText ? ', both text' : ''})`,
+        ...(quiet ? { quiet } : {}),
       });
     }
   }
   return warnings;
+}
+
+/** The findings that are problems (not scrims, enlarged pictures or decorative clips). */
+export function problems(warnings: LayoutWarning[]): LayoutWarning[] {
+  return warnings.filter((w) => !w.quiet);
+}
+
+/** "76 involve a scrim or full-width fill, 14 a picture enlarged past both edges" — the quiet findings, counted. */
+export function quietSummary(warnings: LayoutWarning[]): string {
+  const n = { scrim: 0, cover: 0, decorative: 0 };
+  for (const w of warnings) if (w.quiet) n[w.quiet]++;
+  const parts: string[] = [];
+  if (n.scrim) parts.push(`${n.scrim} involve a scrim or full-width fill`);
+  if (n.cover) parts.push(`${n.cover} a picture enlarged past both edges`);
+  if (n.decorative) parts.push(`${n.decorative} a clip marked decorative`);
+  return parts.join(', ');
 }

@@ -100,8 +100,12 @@ It also renders the frames with text twice (with and without the texts) and repo
 to read** on the picture right behind it — white on a bright sky, a caption on a busy shot — with the
 contrast, the area and the fix. `--every 1` samples the whole film and prints only the problems: run it
 after every round of edits. What it does not see: a text over a logo, a sign or lettering that is part of
-the footage, when the contrast is fine — check those on the frames. A full-frame or full-width background (≥ 90 % of the canvas, e.g. a gradient scrim behind
-captions) and an element fully inside another (a text on its card) are not reported as overlaps.
+the footage, when the contrast is fine — check those on the frames. Not reported as problems, only counted on one line (`--all` lists them): a full-canvas
+background, an element fully inside another (a text on its card), anything with a **scrim** (a
+gradient, color or shape spanning the canvas width or height — the darkening band behind captions), a
+picture enlarged past **both** edges (`size: [1800, "auto"]` on a 1080 canvas), and clips you mark
+`"decorative": true` (ornaments, a watermark word, a tile sliding in from outside; on a group it covers
+the children). A picture past one edge only is still reported: that is usually a wrong `position`.
 
 ## audio — the sound, in numbers
 
