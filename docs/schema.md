@@ -145,7 +145,7 @@ Every visual clip (`video`, `image`, `color`, `gradient`, `shape`, `text`) accep
 | `radius` | animatable px | `0` | rounded corners of the box (media, color, gradient, shape rect) |
 | `blend` | `normal multiply screen overlay darken lighten add difference soft-light hard-light color-dodge color-burn` | `normal` | composite mode onto the layers below |
 | `filters` | array | `[]` | color/blur/shadow effects, see [filters](#filters--effects) |
-| `grade` | array | – | color grade layers (primary wheels, temperature, contrast, looks …), run before `filters`; see [color.md](color.md) |
+| `grade` | array | – | color grade layers (primary wheels, temperature, contrast, curves, hue curves, `.cube` LUTs, looks …), run before `filters`; see [color.md](color.md) |
 | `transitionIn` | object | – | transition from the previous clip on the same track, see [transitions](#transitions) |
 | `mask` | object | – | show the clip only inside (or outside) a shape or another clip's alpha, see [masks](#masks) |
 | `motionBlur` | `true` / `false` / `{ samples, shutter }` | project's | sub-frame motion blur of this clip, see [motion blur](#motion-blur) |

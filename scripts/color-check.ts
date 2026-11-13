@@ -125,10 +125,7 @@ try {
   }
   report.gpuVsCpu = per;
   check(worst < 2e-4, `GPU == CPU reference on ${colors.length} colors × ${stacks.length} stacks (every input space, every primary control, curves, hue curves, 1D / 3D / shaper LUTs, layer stacks): max |Δ| in the working space ${worst.toExponential(2)} (limit 2e-4)`);
-  // the dither alone moves a value by up to 1 code; the rest is float precision: the 32-bit GPU and the
-  // 64-bit CPU differ most in a near-black channel of a fully saturated color after a display-domain
-  // layer (the 1/2.4 power is steep near 0), up to about half a code
-  check(worstOut <= 1.5, `dithered 8-bit output within ±1 code (dither) + 0.5 (float precision) of the CPU reference (max ${worstOut.toFixed(2)} codes)`);
+  check(worstOut <= 1, `dithered 8-bit output within ±1 code of the CPU reference (max ${worstOut.toFixed(2)} codes)`);
   for (const [k, v] of Object.entries(per)) lines.push(`       ${k.padEnd(40)} working ${v.working.toExponential(1)}  8-bit ${v.out8.toFixed(2)}`);
 
   // anchors from the specifications: input color → output color
