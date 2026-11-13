@@ -254,8 +254,17 @@ the scopes follow a local draft that is never written. Delete / Backspace do not
 
 ## Performance
 
-Measured with `node scripts/bench-grade.ts` (1080p30, RTX 3080; other renders were running on the
-machine, so the minimum of three runs is shown): see the delivery notes of this round for the numbers.
+Measured with `node scripts/bench-grade.ts --seconds 8 --runs 5` (an 8 s 1080p30 live-action plate with a
+title and a card, `ave render` with warm render browsers, RTX 3080). The machine was busy with other work
+(CPU load 38–100 %, mostly above 90 %), so single runs vary by up to 50 %; the minimum of five runs:
+
+| film | export | × no grades |
+| --- | --- | --- |
+| no grades | 8.09 s | 1.00 |
+| whole-film adjustment layer with a grade | 9.08 s | 1.12 |
+| one graded clip (2 primary layers, source domain) | 11.35 s | 1.40 |
+| graded clip + graded adjustment layer | 10.16 s | 1.26 (noise: below the clip alone) |
+
 The grade itself costs well under a millisecond per 1080p frame on the GPU; what costs is moving
 pictures between the canvas and the GPU: a graded media clip is one upload of its frame and one read-back
 of the graded result; a top-level adjustment layer stays on the GPU (no extra read-back).
