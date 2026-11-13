@@ -2066,7 +2066,7 @@ await step('round 8C hyperframes import: registry (a local stand-in: only it is 
       const r = await run('import', 'hyperframes', name, '--library');
       assert(r.code === 0 && /imported "/.test(r.out), `${name}: ${r.out}`);
       const pd = path.join(dir, 'lib', 'components', name);
-      for (const f of ['component.json', 'clip.html', 'LICENSE.md', 'Apache-2.0.txt', 'poster.png']) assert(fs.existsSync(path.join(pd, f)), `${name}: ${f} missing`);
+      for (const f of ['component.json', 'clip.html', 'LICENSE.md', 'Apache-2.0.txt', 'poster.png', 'preview.mp4']) assert(fs.existsSync(path.join(pd, f)), `${name}: ${f} missing`);
       const m = JSON.parse(fs.readFileSync(path.join(pd, 'component.json'), 'utf8'));
       lines.push(`${name}: ${m.category}, ${m.size ? m.size.join('x') : 'fills the box'}, ${m.duration} s, vars [${m.vars.map((v: any) => v.name).join(', ')}]${m.fonts.fallback.length ? `, fonts falling back: ${m.fonts.fallback.join(', ')}` : ''}`);
     }
