@@ -157,6 +157,7 @@ export const PREVIEW_HTML = `<!doctype html>
   .fxitem { cursor: grab; border-radius: 6px; padding: 4px; border: 1px solid transparent; }
   .fxitem:hover { background: var(--s2); border-color: var(--line2); }
   .fxitem .thumb { width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: 4px; background: #000; }
+  .fxitem img.thumb { object-fit: contain; }
   .fxname { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 3px; font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .fxtag { font: 9px var(--mono); color: var(--text3); border: 1px solid var(--line2); border-radius: 3px; padding: 0 3px; }
   .fxtag.gpu { color: var(--teal); border-color: rgba(59,179,163,.5); }

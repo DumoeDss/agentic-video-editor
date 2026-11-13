@@ -10,7 +10,7 @@ import type { LayoutItem } from '../core/layout-check.ts';
 import type { AnimV, Key, RClip, RProject, RTrack } from '../core/types.ts';
 import { attachCanvasEditing, setAnimOp } from './editor-canvas.ts';
 import { reg } from '../core/hub.ts';
-import { addAdjustment, applyEffect, applyTransition, createLibrary, DRAG_TYPE, effectsSection, htmlVarsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
+import { addAdjustment, addComponent, applyEffect, applyTransition, createLibrary, DRAG_TYPE, effectsSection, htmlVarsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -1260,12 +1260,14 @@ export function createEditorUI(host: EditorHost) {
     });
     cv.addEventListener('pointerup', (e) => void onDragEnd(e));
     // library items dropped on the timeline: a transition on a cut, an effect on a clip / group / empty space
+    // a component (imported HTML-clip preset): a new clip at the drop time on a picture track
+    const componentAt = (x: number): DropTarget | null => (p && r.track.type === 'visual' ? { kind: 'adjust', t: Math.max(0, tOf(x)), x } : null);
     cv.addEventListener('dragover', (e) => {
       const types = e.dataTransfer?.types ?? [];
-      const kind = types.includes(DRAG_TYPE.transition) ? 'transition' : types.includes(DRAG_TYPE.effect) ? 'effect' : null;
+      const kind = types.includes(DRAG_TYPE.transition) ? 'transition' : types.includes(DRAG_TYPE.effect) ? 'effect' : types.includes(DRAG_TYPE.component) ? 'component' : null;
       if (!kind || !p) return;
       const { x, y } = local(e);
-      const t = dropTarget(r, x, y, kind);
+      const t = kind === 'component' ? componentAt(x) : dropTarget(r, x, y, kind);
       dropHint(r, t);
       if (!t) return;
       e.preventDefault();
@@ -1273,6 +1275,20 @@ export function createEditorUI(host: EditorHost) {
     });
     cv.addEventListener('dragleave', () => dropHint(r, null));
     cv.addEventListener('drop', (e) => {
+      if (e.dataTransfer?.types.includes(DRAG_TYPE.component)) {
+        const t = componentAt(local(e).x);
+        dropHint(r, null);
+        let ref: { id: string; where: string } | null = null;
+        try {
+          ref = JSON.parse(e.dataTransfer.getData(DRAG_TYPE.component));
+        } catch {
+          /* not ours */
+        }
+        if (!t || t.kind !== 'adjust' || !ref) return;
+        e.preventDefault();
+        void addComponent(fxHost, r.track, t.t, ref);
+        return;
+      }
       const kind = e.dataTransfer?.types.includes(DRAG_TYPE.transition) ? 'transition' : 'effect';
       const type = e.dataTransfer?.getData(DRAG_TYPE[kind]) ?? '';
       const { x, y } = local(e);

@@ -13,6 +13,7 @@ import { loadProject, type LoadResult } from './project-loader.ts';
 import { assetPeaks, monitorMix, wavFromFloat, audioKey } from './audio.ts';
 import { cacheSubdir } from './paths.ts';
 import { sha1 } from './probe.ts';
+import { handleComponents } from './components.ts';
 import type { RProject } from '../core/types.ts';
 
 interface Entry {
@@ -188,6 +189,7 @@ export function createEditor(host: EditorHost) {
         return json(res, 200, { value: valueAt(text, loc.path), location: loc }), true;
       }
       if (req.method === 'POST' && p === '/api/mix') return json(res, 200, await mix(await readBodyJson(req))), true;
+      if (p.startsWith('/api/components') && (await handleComponents(req, res, p, file))) return true;
       let m = /^\/api\/monitorwav\/([0-9a-f]+)$/.exec(p);
       if (req.method === 'GET' && m) {
         const f = path.join(cacheSubdir('audio'), `monitor-${m[1]}.wav`);

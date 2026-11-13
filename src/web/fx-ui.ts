@@ -46,9 +46,49 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
 };
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
-/** The kinds of things in the library (text animations and title components can join later). */
-export type FxKind = 'transition' | 'effect';
-export const DRAG_TYPE: Record<FxKind, string> = { transition: 'application/x-ave-transition', effect: 'application/x-ave-effect' };
+/** The kinds of things in the library: built-in transitions and effects, imported components (HTML-clip presets). */
+export type FxKind = 'transition' | 'effect' | 'component';
+export const DRAG_TYPE: Record<FxKind, string> = { transition: 'application/x-ave-transition', effect: 'application/x-ave-effect', component: 'application/x-ave-component' };
+
+/** An imported component as the server lists it (src/server/components.ts). */
+export interface ComponentItem {
+  id: string;
+  where: 'project' | 'library';
+  title: string;
+  description: string;
+  category: string;
+  size: [number, number] | null;
+  duration: number;
+  vars: string[];
+  license: string;
+  poster: boolean;
+}
+
+/**
+ * A component as a new HTML clip on `track` at time `t`: a library component is copied into the
+ * project's components/ folder first (server side); one bigger or smaller than the canvas keeps its
+ * own size and is scaled to fit.
+ */
+export async function addComponent(host: FxHost, track: RTrack, t: number, ref: { id: string; where: string }): Promise<void> {
+  const p = host.project();
+  if (!p) return;
+  let j: any;
+  try {
+    const r = await fetch('/api/components/use', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ref) });
+    j = await r.json();
+    if (!r.ok) return host.toast(j.error ?? `could not use the component "${ref.id}"`, true);
+  } catch (e) {
+    return host.toast(`could not use the component "${ref.id}": ${(e as Error).message}`, true);
+  }
+  const start = r3(Math.round(Math.max(0, t) * p.fps) / p.fps);
+  const clip: Record<string, unknown> = { id: host.uniqueId(ref.id), type: 'html', src: j.src, start, duration: r3(Math.max(1 / p.fps, j.duration ?? 4)) };
+  if (Array.isArray(j.size) && (j.size[0] !== p.width || j.size[1] !== p.height)) {
+    clip.size = j.size;
+    clip.scale = r3(Math.min(p.width / j.size[0], p.height / j.size[1]));
+  }
+  await host.commit([{ op: 'insert', path: ['tracks', track.index, 'clips'], index: track.clips.length, value: clip }], `component ${ref.id}`);
+  if (j.copied) host.toast(`"${j.title ?? ref.id}" was copied into the project's components/ folder`);
+}
 
 /** What a new effect entry starts with: its type, plus drop-in values for the few that need them. */
 export function newEffectEntry(type: string): Record<string, unknown> {
@@ -150,7 +190,9 @@ class Thumbs {
 // ------------------------------------------------------------------ the library panel
 interface Item {
   kind: FxKind;
-  def: TransitionDef | EffectDef;
+  def: TransitionDef | EffectDef | { name: string; description: string; category?: string; gpu?: boolean };
+  /** kind "component": what the server listed */
+  comp?: ComponentItem;
 }
 
 export function createLibrary(host: FxHost, root: HTMLElement) {
@@ -158,11 +200,15 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
   root.innerHTML = '';
   const search = el('input', 'libsearch') as HTMLInputElement;
   search.type = 'search';
-  search.placeholder = 'Search transitions and effects…';
+  search.placeholder = 'Search transitions, effects and components…';
   const kinds = el('div', 'libkinds');
   const cats = el('div', 'libcats');
   const list = el('div', 'liblist');
-  const hint = el('div', 'note', 'Drag a transition onto the cut between two clips, an effect onto a clip, a group, or empty track space (an adjustment layer). Or select a clip / a transition and click an item.');
+  const hint = el(
+    'div',
+    'note',
+    'Drag a transition onto the cut between two clips, an effect onto a clip, a group, or empty track space (an adjustment layer), a component onto a picture track. Or select a clip / a transition and click an item. Components: ave import hyperframes (docs/hyperframes.md).',
+  );
   // search and filters stay at the top while the list scrolls; ⤢ makes the library a large panel
   const head = el('div', 'libhead');
   const row = el('div', 'librow');
@@ -188,7 +234,27 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     ['all', 'All'],
     ['transition', 'Transitions'],
     ['effect', 'Effects'],
+    ['component', 'Components'],
   ];
+  // imported components (the project's and this machine's library), listed by the server
+  let lastComps = '';
+  const loadComponents = async () => {
+    try {
+      const r = await fetch('/api/components');
+      if (!r.ok) return;
+      const j = (await r.json()) as { items: ComponentItem[] };
+      const key = JSON.stringify(j.items);
+      if (key === lastComps) return;
+      lastComps = key;
+      for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === 'component') items.splice(i, 1);
+      for (const c of j.items)
+        items.push({ kind: 'component', def: { name: c.id, description: `${c.title} — ${c.description}`, category: c.category }, comp: c });
+      fill();
+    } catch {
+      /* no server: no components */
+    }
+  };
+  void loadComponents();
   for (const [k, lbl] of kindBtns) {
     const b = el('button', `chip${k === kind ? ' on' : ''}`, lbl);
     b.dataset.kind = k;
@@ -249,8 +315,13 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     let lastKind = '';
     for (const it of shown) {
       if (it.kind !== lastKind) {
-        list.append(el('div', 'libsec', it.kind === 'transition' ? `Transitions (${shown.filter((x) => x.kind === 'transition').length})` : `Effects (${shown.filter((x) => x.kind === 'effect').length})`));
+        const n = shown.filter((x) => x.kind === it.kind).length;
+        list.append(el('div', 'libsec', it.kind === 'transition' ? `Transitions (${n})` : it.kind === 'effect' ? `Effects (${n})` : `Components (${n})`));
         lastKind = it.kind;
+      }
+      if (it.comp) {
+        list.append(componentCard(it.comp));
+        continue;
       }
       const card = el('div', 'fxitem');
       card.draggable = true;
@@ -278,7 +349,33 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       card.onclick = () => void applyToSelection(host, it.kind, it.def.name);
       list.append(card);
     }
-    if (!shown.length) list.append(el('div', 'note', 'Nothing matches.'));
+    if (!shown.length) list.append(el('div', 'note', kind === 'component' ? 'No components yet: ave import hyperframes <name> (docs/hyperframes.md).' : 'Nothing matches.'));
+  }
+  /** an imported component: its poster (rendered at import); drag onto a picture track, click: at the playhead */
+  function componentCard(c: ComponentItem): HTMLElement {
+    const card = el('div', 'fxitem');
+    card.draggable = true;
+    card.dataset.kind = 'component';
+    card.dataset.type = c.id;
+    card.title = `${c.title}: ${c.description}\n${c.where === 'project' ? "in the project's components/ folder" : 'in the library (copied into the project when used)'} · ${c.duration} s${c.vars.length ? ` · vars: ${c.vars.join(', ')}` : ''}\nlicense: ${c.license}\ndrag onto a picture track · click: add at the playhead`;
+    const img = el('img', 'thumb') as HTMLImageElement;
+    img.alt = c.title;
+    img.draggable = false;
+    if (c.poster) img.src = `/api/components/poster?where=${encodeURIComponent(c.where)}&id=${encodeURIComponent(c.id)}`;
+    const name = el('div', 'fxname', c.title);
+    name.append(el('span', 'fxtag', c.where === 'project' ? 'project' : 'html'));
+    card.append(img, name);
+    card.ondragstart = (e) => {
+      e.dataTransfer!.setData(DRAG_TYPE.component, JSON.stringify({ id: c.id, where: c.where }));
+      e.dataTransfer!.setData('text/plain', c.id);
+      e.dataTransfer!.effectAllowed = 'copy';
+    };
+    card.onclick = () => {
+      const t = host.topVisualTrack();
+      if (!t) return host.toast('add a picture track first', true);
+      void addComponent(host, t, host.playT(), { id: c.id, where: c.where });
+    };
+    return card;
   }
   search.oninput = () => fill();
   fill();
@@ -286,6 +383,8 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     /** the project changed: thumbnails of the current picture are re-taken on the next hover */
     refresh() {
       thumbs.snapshot();
+      // a component used from the library is now also in the project's components/
+      void loadComponents();
     },
     get count() {
       return items.length;
@@ -501,10 +600,14 @@ export function htmlVarsSection(host: FxHost, c: RClip): HTMLElement {
     const set = (v: unknown): Op => (c.props.vars === undefined ? { op: 'set', path: base, value: { [d.name]: v } } : setAnimAt([...base, d.name], cur, v, local, p.fps));
     const commit = (v: unknown) => void host.commit([set(v)], `${d.name} of ${c.id}`);
     const row = el('div', 'field');
-    const lbl = el('span', '', d.name);
-    lbl.title = `${d.type}${d.description ? ` — ${d.description}` : ''} (default ${JSON.stringify(d.default)})`;
+    const lbl = el('span', '', d.label ?? d.name);
+    lbl.title = `${d.name} (${d.type})${d.description ? ` — ${d.description}` : ''} (default ${JSON.stringify(d.default)})`;
     let ctl: HTMLElement;
-    if (d.type === 'text') {
+    if (d.type === 'text' && d.options) {
+      // a choice (hyperframes "enum" variables)
+      ctl = paramControl({ kind: 'enum', options: d.options, default: d.default } as any, shown, commit);
+      (ctl as HTMLElement).dataset.fkey = `var:${c.id}:${d.name}`;
+    } else if (d.type === 'text') {
       const i = (d.multiline ? el('textarea') : el('input')) as HTMLInputElement;
       i.value = String(shown ?? '');
       i.dataset.fkey = `var:${c.id}:${d.name}`;
