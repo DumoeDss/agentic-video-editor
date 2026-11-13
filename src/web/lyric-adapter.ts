@@ -64,7 +64,6 @@ interface Sandbox {
   stats: { resets: number; created: number };
 }
 
-
 /** measurements only (flags.drawStats): which drawing calls run with a filter / shadow, on how many pixels */
 function instrument(g: any, sb: Sandbox): void {
   g.__aveStats = true;
@@ -160,7 +159,9 @@ function sandbox(createEngine: (...a: any[]) => any, seed: number, flags: Record
           birth();
           return real();
         }
-        return rec.touched === sb.epoch ? real() : b();
+        if (rec.touched === sb.epoch) return real();
+        birth(); // (a canvas only sized, never read, in the frame it was made in: its size then)
+        return b();
       };
       Object.defineProperty(c, 'width', { configurable: true, get: read(realW, () => rec.bw), set: (v: number) => (enter(), WD.set!.call(c, v)) });
       Object.defineProperty(c, 'height', { configurable: true, get: read(realH, () => rec.bh), set: (v: number) => (enter(), HD.set!.call(c, v)) });
