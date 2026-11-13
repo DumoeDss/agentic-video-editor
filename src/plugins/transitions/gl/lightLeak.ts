@@ -10,7 +10,7 @@ export default glTransition({
   params: {
     color: P.color('main leak color', '#ff7a2e'),
     color2: P.color('hot core color', '#ffd98a'),
-    intensity: P.num('brightness of the leak', 1, 0, 3, { ui: [0.2, 2] }),
+    intensity: P.num('brightness of the leak', 0.85, 0, 3, { ui: [0.2, 2] }),
     angle: P.num('direction the leak travels', 20, -360, 360, { ui: [-180, 180], unit: 'deg' }),
   },
   glsl: `${PX}

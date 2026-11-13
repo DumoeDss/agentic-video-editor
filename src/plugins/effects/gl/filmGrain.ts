@@ -7,7 +7,7 @@ export default glEffect({
   description: 'organic film grain (strongest in the midtones, optional color grain) with optional dust specks and scratches; changes every frame',
   category: 'film',
   params: {
-    amount: P.num('grain strength', 0.35, 0, 2, { ui: [0, 1] }),
+    amount: P.num('grain strength', 0.25, 0, 2, { ui: [0, 1] }),
     size: P.num('grain size', 1.6, 0.5, 20, { ui: [0.8, 5], unit: 'px' }),
     color: P.num('color grain (0 = monochrome)', 0.2, 0, 1),
     dust: P.num('dust specks', 0, 0, 1),

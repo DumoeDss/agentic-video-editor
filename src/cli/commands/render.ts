@@ -60,8 +60,10 @@ export async function renderCmd(argv: string[]): Promise<number> {
   const cpus = os.cpus().length;
   // Every worker is its own Chrome and initializes its own copy of each module clip (a heavy three.js
   // scene: ~1 GB of GPU memory each), and they all share one GPU: with module clips 2 workers are as
-  // fast as 4 (film3: 52 s vs 56 s) at half the GPU memory.
-  const defaultParallel = Math.max(1, Math.min(needsGpu(p) ? 2 : 4, Math.floor(cpus / 4)));
+  // fast as 4 (film3: 52 s vs 56 s) at half the GPU memory. GPU transitions/effects alone need only a
+  // few textures per worker: those projects use as many workers as projects without GPU features.
+  const hasModules = Object.values(p.assets).some((a) => a.kind === 'module');
+  const defaultParallel = Math.max(1, Math.min(hasModules ? 2 : 4, Math.floor(cpus / 4)));
   const parallel = values.parallel ? Math.max(1, parseInt(values.parallel, 10)) : defaultParallel;
   const { width, height } = outputSizeFor(p, scale);
   const frameBytes = (width * height * 3) / 2; // I420

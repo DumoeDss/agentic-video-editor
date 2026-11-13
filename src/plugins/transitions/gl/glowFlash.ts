@@ -9,7 +9,7 @@ export default glTransition({
   ease: 'easeInOutSine',
   params: {
     color: P.color('color of the flash', '#fff6ea'),
-    intensity: P.num('how bright the flash gets', 1, 0, 3, { ui: [0.2, 2] }),
+    intensity: P.num('how bright the flash gets', 0.8, 0, 3, { ui: [0.2, 2] }),
     bloom: P.num('size of the bloom', 36, 0, 400, { ui: [0, 120], unit: 'px' }),
   },
   glsl: `

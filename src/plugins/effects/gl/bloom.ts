@@ -20,12 +20,12 @@ vec4 effect(vec2 uv) {
 
 export default glEffect({
   name: 'bloom',
-  description: 'bright areas glow and bleed into their surroundings (threshold with a soft knee, wide soft gaussian, optional tint)',
+  description: 'the brightest areas glow softly into their surroundings (conservative threshold, wide gaussian, screen-blended so bright areas never flood to white; optional tint)',
   category: 'light',
   params: {
-    threshold: P.num('brightness above which things glow (0..1)', 0.68, 0, 1),
+    threshold: P.num('brightness above which things glow (0..1)', 0.82, 0, 1),
     radius: P.num('size of the glow', 48, 1, 1000, { ui: [6, 200], unit: 'px' }),
-    intensity: P.num('strength of the glow', 0.9, 0, 5, { ui: [0, 3] }),
+    intensity: P.num('strength of the glow', 0.55, 0, 5, { ui: [0, 2] }),
     tint: P.color('color of the glow (white = keep the colors)', '#ffffff'),
   },
   spread: (p, env) => p.radius * env.scale * 1.6 + 2,
@@ -38,7 +38,7 @@ vec4 effect(vec2 uv) {
   vec2 t = 0.5 / imageSize;
   vec4 c = 0.25 * (getColor(uv + vec2(-t.x, -t.y)) + getColor(uv + vec2(t.x, -t.y)) + getColor(uv + vec2(-t.x, t.y)) + getColor(uv + vec2(t.x, t.y)));
   float br = max(c.r, max(c.g, c.b));
-  float knee = 0.18;
+  float knee = 0.08;
   float soft = clamp(br - threshold + knee, 0.0, 2.0 * knee);
   soft = soft * soft / (4.0 * knee + 1e-5);
   float k = max(soft, br - threshold) / max(br, 1e-4);
@@ -55,8 +55,9 @@ uniform vec4 tint;
 vec4 effect(vec2 uv) {
   vec4 c = getColor(uv);
   vec4 g = getPrev(uv) * intensity;
-  vec3 light = g.rgb * tint.rgb;
-  c.rgb += light;
+  vec3 light = clamp(g.rgb * tint.rgb, 0.0, 1.0);
+  // screen: light adds less where the picture is already bright, so highlights never flood to white
+  c.rgb = c.rgb + light * (vec3(c.a) - c.rgb) + light * (1.0 - c.a);
   c.a = c.a + clamp(g.a, 0.0, 1.0) * (1.0 - c.a);
   return clamp(c, 0.0, 1.0);
 }`,

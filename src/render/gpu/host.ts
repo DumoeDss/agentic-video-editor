@@ -79,6 +79,8 @@ interface Tex {
   h: number;
   half: boolean;
 }
+/** A texture of the GPU host (handed to the renderer for GPU-resident frames). */
+export type GpuTex = Tex;
 
 const now = () => performance.now();
 
@@ -332,23 +334,59 @@ export class GpuHost {
    */
   effects(layer: CanvasRenderingContext2D, rect: Rect, chain: EffectRun[], backdrop?: HTMLCanvasElement): void {
     if (!chain.length || rect.w < 1 || rect.h < 1) return;
-    let cur = this.upload(layer.canvas, rect);
-    let back: Tex | null = null;
-    const live = new Set<Tex>([cur]);
+    const input = this.upload(layer.canvas, rect);
+    const back = backdrop && chain.some((r) => r.backdrop) ? this.upload(backdrop, rect) : null;
+    let out: Tex | null = null;
+    try {
+      out = this.chainTex(input, chain, back);
+      this.readback(out, layer, rect.x, rect.y);
+    } finally {
+      this.release(input);
+      if (back) this.release(back);
+      if (out) this.release(out);
+    }
+  }
+
+  // ------------------------------------------------------------------ GPU-resident frames
+  // The renderer keeps a frame on the GPU between GPU steps (a transition over the background, then an
+  // adjustment layer …) and reads it back once. Every texture handed out here holds exactly what
+  // reading it back would put into the canvas (8-bit, straight alpha), so a GPU-resident frame and the
+  // same frame drawn through the canvas are identical.
+
+  /** Upload a rectangle of a canvas (premultiplied). */
+  uploadRect(src: HTMLCanvasElement, r: Rect): GpuTex {
+    return this.upload(src, r);
+  }
+
+  /** A final (8-bit straight) texture as a premultiplied input for further passes. */
+  premul(t: GpuTex): GpuTex {
+    const prog = this.program('effect', 'vec4 effect(vec2 uv) { vec4 c = getColor(uv); return vec4(c.rgb * c.a, c.a); }', [], 'internal premultiply');
+    const out = this.texture(t.w, t.h, this.half);
+    this.draw(prog, out, { image: t, prev: t }, { ...this.builtins(t.w, t.h, { time: 0, frame: 0, progress: 0, pxScale: 1, seed: 0 }, false), imageSize: [t.w, t.h], prevSize: [t.w, t.h] });
+    return out;
+  }
+
+  /**
+   * Run a chain of effects on a premultiplied input texture; returns the final (8-bit straight)
+   * texture. `mix` < 1 blends the result with the input (an adjustment layer's opacity). The input
+   * and the backdrop stay owned by the caller.
+   */
+  chainTex(input: GpuTex, chain: EffectRun[], back: GpuTex | null = null, mix = 1): GpuTex {
+    if (!chain.length) throw new Error('internal: empty GPU chain');
+    const rect = { w: input.w, h: input.h };
+    const blend = mix < 1;
+    let cur = input;
+    const live = new Set<Tex>();
     try {
       for (let ei = 0; ei < chain.length; ei++) {
         const run = chain[ei];
-        if (run.backdrop && !back && backdrop) {
-          back = this.upload(backdrop, rect);
-          live.add(back);
-        }
         const named: Record<string, Tex> = {};
         const names: string[] = [];
         let prev = cur;
         for (let pi = 0; pi < run.passes.length; pi++) {
           const ps = run.passes[pi];
           const last = pi === run.passes.length - 1;
-          const finalOut = last && ei === chain.length - 1;
+          const finalOut = last && ei === chain.length - 1 && !blend;
           const sc = last ? 1 : Math.max(0.05, Math.min(1, typeof ps.scale === 'function' ? ps.scale(run.params) : (ps.scale ?? 1)));
           const w = Math.max(1, Math.round(rect.w * sc));
           const h = Math.max(1, Math.round(rect.h * sc));
@@ -384,10 +422,142 @@ export class GpuHost {
         }
         cur = prev;
       }
-      this.readback(cur, layer, rect.x, rect.y);
+      if (blend) {
+        const prog = this.program('effect', 'uniform float aveMix;\nvec4 effect(vec2 uv) { return mix(getColor(uv), getPrev(uv), aveMix); }', [], 'internal mix');
+        const out = this.texture(rect.w, rect.h, false);
+        this.draw(prog, out, { image: input, prev: cur }, { ...this.builtins(rect.w, rect.h, { time: 0, frame: 0, progress: 0, pxScale: 1, seed: 0 }, true), imageSize: [rect.w, rect.h], prevSize: [rect.w, rect.h], aveMix: Math.max(0, mix) });
+        live.delete(cur);
+        if (cur !== input) this.release(cur);
+        cur = out;
+      }
+      live.delete(cur);
+      return cur;
     } finally {
       for (const t of live) this.release(t);
     }
+  }
+
+  /** A transition into a final (8-bit straight) texture; `under`: premultiplied color composited below. */
+  transitionTex(from: HTMLCanvasElement, to: HTMLCanvasElement, run: TransitionRun, under?: [number, number, number, number]): GpuTex {
+    const W = from.width;
+    const H = from.height;
+    const full = { x: 0, y: 0, w: W, h: H };
+    const a = this.upload(from, full);
+    const b = this.upload(to, full);
+    const o = this.texture(W, H, false);
+    try {
+      const prog = this.program('transition', run.glsl, [], run.label, run.file);
+      this.draw(prog, o, { aveFrom: a, aveTo: b }, { ...this.builtins(W, H, run.env, true), ...run.uniforms, aveUnder: under ?? [0, 0, 0, 0] });
+      return o;
+    } catch (e) {
+      this.release(o);
+      throw e;
+    } finally {
+      this.release(a);
+      this.release(b);
+    }
+  }
+
+  /** Read a final texture into a canvas at (x, y) (readPixels → putImageData). */
+  materialize(t: GpuTex, out: CanvasRenderingContext2D, x = 0, y = 0): void {
+    this.readback(t, out, x, y);
+  }
+
+  /**
+   * Convert a final texture to I420 (BT.709 limited range) on the GPU and read it into `out`: exactly
+   * the bytes rgbaToI420 (src/render/yuv.ts) computes from the same picture (integer math), at 1.5
+   * bytes/pixel. Returns false when the size does not fit the packing (width % 8, height % 4).
+   */
+  readI420(t: GpuTex, out: Uint8Array): boolean {
+    const W = t.w;
+    const H = t.h;
+    if (W % 8 || H % 4) return false;
+    const t0 = now();
+    const gl = this.gl;
+    const prog = this.i420Program();
+    const pw = W / 4;
+    const ph = (H * 3) / 2;
+    const o = this.texture(pw, ph, false);
+    try {
+      gl.useProgram(prog.prog);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, o.fbo);
+      gl.viewport(0, 0, pw, ph);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.uniform1i(prog.uniforms.get('src')!.loc, 0);
+      gl.uniform2i(prog.uniforms.get('size')!.loc, W, H);
+      gl.bindVertexArray(this.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.readPixels(0, 0, pw, ph, gl.RGBA, gl.UNSIGNED_BYTE, out, 0);
+    } finally {
+      this.release(o);
+    }
+    this.stats.readbacks++;
+    this.stats.readMs += now() - t0;
+    return true;
+  }
+
+  private i420: Program | null = null;
+  private i420Program(): Program {
+    if (this.i420) return this.i420;
+    // same fixed-point coefficients as src/render/yuv.ts; 4 bytes of a plane per output pixel
+    const S = 65536;
+    const KR = 0.2126;
+    const KB = 0.0722;
+    const KG = 1 - KR - KB;
+    const c = {
+      YR: Math.round((219 / 255) * KR * S),
+      YG: Math.round((219 / 255) * KG * S),
+      YB: Math.round((219 / 255) * KB * S),
+      CB_R: Math.round((224 / 255) * (-KR / (2 * (1 - KB))) * S),
+      CB_G: Math.round((224 / 255) * (-KG / (2 * (1 - KB))) * S),
+      CB_B: Math.round((224 / 255) * 0.5 * S),
+      CR_R: Math.round((224 / 255) * 0.5 * S),
+      CR_G: Math.round((224 / 255) * (-KG / (2 * (1 - KR))) * S),
+      CR_B: Math.round((224 / 255) * (-KB / (2 * (1 - KR))) * S),
+    };
+    const fs = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D src;
+uniform ivec2 size;
+out vec4 o;
+ivec3 px(int x, int y) { return ivec3(round(texelFetch(src, ivec2(x, y), 0).rgb * 255.0)); }
+int luma(int x, int y) { ivec3 p = px(x, y); return ((${c.YR} * p.r + ${c.YG} * p.g + ${c.YB} * p.b + ${S / 2}) >> 16) + 16; }
+int chroma(int ux, int uy, bool v) {
+  ivec3 s = px(2 * ux, 2 * uy) + px(2 * ux + 1, 2 * uy) + px(2 * ux, 2 * uy + 1) + px(2 * ux + 1, 2 * uy + 1);
+  return v ? ((${c.CR_R} * s.r + ${c.CR_G} * s.g + ${c.CR_B} * s.b + ${2 * S}) >> 18) + 128
+           : ((${c.CB_R} * s.r + ${c.CB_G} * s.g + ${c.CB_B} * s.b + ${2 * S}) >> 18) + 128;
+}
+void main() {
+  ivec2 f = ivec2(gl_FragCoord.xy);
+  int W = size.x, H = size.y;
+  int v[4];
+  if (f.y < H) {
+    for (int k = 0; k < 4; k++) v[k] = luma(f.x * 4 + k, f.y);
+  } else {
+    bool isV = f.y >= H + H / 4;
+    int base = (f.y - H - (isV ? H / 4 : 0)) * W + f.x * 4;
+    int cw = W / 2;
+    for (int k = 0; k < 4; k++) { int i = base + k; v[k] = chroma(i % cw, i / cw, isV); }
+  }
+  o = vec4(float(v[0]), float(v[1]), float(v[2]), float(v[3])) / 255.0;
+}`;
+    const gl = this.gl;
+    const s = this.shader(gl.FRAGMENT_SHADER, fs, 'internal I420', 0, undefined, fs);
+    const prog = gl.createProgram()!;
+    gl.attachShader(prog, this.vs);
+    gl.attachShader(prog, s);
+    gl.bindAttribLocation(prog, 0, 'aPos');
+    gl.linkProgram(prog);
+    this.i420 = { prog, uniforms: new Map(['src', 'size'].map((n) => [n, { loc: gl.getUniformLocation(prog, n)!, type: 0 }])), samplers: [] };
+    return this.i420;
+  }
+
+  /** Return a texture handed out by this host. */
+  freeTex(t: GpuTex | null | undefined): void {
+    if (t) this.release(t);
   }
 
   /** Draw a transition of two full-size layers into `out` (same size). */

@@ -7,7 +7,7 @@ export default glEffect({
   description: 'lens color fringing: red and blue separate radially toward the edges, with smooth spectral fringes',
   category: 'lens',
   params: {
-    amount: P.num('separation at the corners', 7, 0, 200, { ui: [0, 40], unit: 'px' }),
+    amount: P.num('separation at the corners', 5, 0, 200, { ui: [0, 40], unit: 'px' }),
     center: P.vec2('optical center (fractions of the frame)', [0.5, 0.5]),
     falloff: P.num('how quickly it grows toward the edges (1 = linear)', 1.6, 0.5, 4),
     samples: P.int('spectral samples (more = smoother fringes)', 9, 3, 24),

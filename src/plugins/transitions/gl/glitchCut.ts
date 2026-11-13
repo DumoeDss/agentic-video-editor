@@ -10,7 +10,7 @@ export default glTransition({
   category: 'glitch',
   ease: 'linear',
   params: {
-    intensity: P.num('how strong the glitch gets', 0.6, 0, 1, { ui: [0.05, 1] }),
+    intensity: P.num('how strong the glitch gets', 0.5, 0, 1, { ui: [0.05, 1] }),
     sliceSize: P.num('typical height of the slipping slices', 36, 4, 1000, { ui: [8, 160], unit: 'px' }),
     rgbShift: P.num('largest red/blue offset', 16, 0, 400, { ui: [0, 60], unit: 'px' }),
   },

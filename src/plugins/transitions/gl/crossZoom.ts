@@ -8,9 +8,9 @@ export default glTransition({
   category: 'zoom',
   ease: 'easeInOutSine',
   params: {
-    strength: P.num('zoom and blur strength', 0.45, 0, 1.5, { ui: [0.05, 1] }),
+    strength: P.num('zoom and blur strength', 0.4, 0, 1.5, { ui: [0.05, 1] }),
     center: P.vec2('zoom center (fractions of the frame)', [0.5, 0.5]),
-    flash: P.num('brightness of the flash at the cut', 0.35, 0, 1, { ui: [0, 1] }),
+    flash: P.num('brightness of the flash at the cut', 0.2, 0, 1, { ui: [0, 1] }),
   },
   glsl: `
 uniform float strength;

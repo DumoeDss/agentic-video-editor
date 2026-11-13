@@ -7,7 +7,7 @@ export default glEffect({
   description: 'natural lens vignette toward the corners: amount, size of the clear area, feather, roundness (1 = circle, 0 = follows the frame), color',
   category: 'lens',
   params: {
-    amount: P.num('darkening at the corners', 0.45, 0, 1),
+    amount: P.num('darkening at the corners', 0.35, 0, 1),
     size: P.num('size of the untouched center (0..1.5)', 0.55, 0, 1.5),
     feather: P.num('softness of the falloff', 0.6, 0.02, 2, { ui: [0.05, 1] }),
     roundness: P.num('1 = circle, 0 = the frame\'s shape', 0.75, 0, 1),

@@ -7,8 +7,8 @@ export default glEffect({
   description: 'printed halftone: anti-aliased round dots on a rotated screen; mono (one ink on paper) or CMYK (four screens)',
   category: 'stylize',
   params: {
-    mode: P.pick('one ink or four process inks', ['mono', 'cmyk'], 'mono'),
-    dotSize: P.num('distance between dots', 9, 2, 200, { ui: [3, 40], unit: 'px' }),
+    mode: P.pick('one ink or four process inks', ['mono', 'cmyk'], 'cmyk'),
+    dotSize: P.num('distance between dots', 7, 2, 200, { ui: [3, 40], unit: 'px' }),
     angle: P.num('screen angle (mono)', 45, -180, 180, { unit: 'deg' }),
     ink: P.color('ink color (mono)', '#141414'),
     paper: P.color('paper color', '#f3efe6'),

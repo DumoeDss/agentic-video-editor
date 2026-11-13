@@ -1,6 +1,6 @@
 // Headless render page API (window.__ave), driven by the CLI through Playwright.
 import '../core/registries.ts';
-import { createFrameRenderer, ctx2d, newCanvas, outputSize, renderFrame, type FrameRenderer } from '../render/renderer.ts';
+import { createFrameRenderer, ctx2d, newCanvas, outputSize, renderFrame, takeGpuFinal, type FrameRenderer } from '../render/renderer.ts';
 import { PageMedia } from './page-media.ts';
 import { formatTime } from '../core/time.ts';
 import { rgbaToI420 } from '../render/yuv.ts';
@@ -8,7 +8,7 @@ import { collectLayout, drawLayoutOverlay } from '../render/layout.ts';
 import { checkLayout, type LayoutItem } from '../core/layout-check.ts';
 import { drawSheetStrip, drawWaveImage, type WaveImageOpts, type WaveLane } from '../render/wave-draw.ts';
 import type { RProject } from '../core/types.ts';
-import { gpuStats } from '../render/gpu/host.ts';
+import { gpu, gpuStats } from '../render/gpu/host.ts';
 
 let project: RProject | null = null;
 let media: PageMedia | null = null;
@@ -169,14 +169,32 @@ const api = {
         }
         prof.prepare += performance.now() - tp;
         tp = performance.now();
-        renderFrame(r, ctx, f);
+        // GPU projects exported as video: the frame may end on the GPU and is converted to YUV there
+        const gpuYuv = !!yuvBufs && !!project!.gpu && !opts.boxes && !opts.hash && width % 8 === 0 && height % 4 === 0;
+        renderFrame(r, ctx, f, { keepGpu: gpuYuv });
         if (opts.boxes) overlayBoxes(ctx, f, opts.scale);
         prof.draw += performance.now() - tp;
         tp = performance.now();
         const name = opts.names?.[i] ?? String(f);
         let makeBody: () => BodyInit;
         let size: number;
-        if (raw || opts.hash) {
+        if (gpuYuv) {
+          // the same bytes rgbaToI420 computes from the canvas (integer math on the GPU), 1.5 bytes/pixel read back
+          const bytes = yuvBufs![i % 2];
+          let ok = false;
+          if (!takeGpuFinal(r, f, (g, t) => (ok = g.readI420(t, bytes)))) {
+            const g = gpu();
+            const t = g.uploadRect(canvas, { x: 0, y: 0, w: width, h: height });
+            try {
+              ok = g.readI420(t, bytes);
+            } finally {
+              g.freeTex(t);
+            }
+          }
+          if (!ok) throw taggedError('render', f, false, `GPU YUV conversion failed for a ${width}x${height} frame`);
+          makeBody = () => new Blob([bytes as Uint8Array<ArrayBuffer>]);
+          size = bytes.byteLength;
+        } else if (raw || opts.hash) {
           const data = ctx.getImageData(0, 0, width, height).data;
           if (opts.hash) hashes[name] = await sha256(data);
           // a Blob body is ~10x faster to upload than a typed array in Chromium

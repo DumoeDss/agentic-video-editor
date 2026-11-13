@@ -86,6 +86,32 @@ float ave_fbm(vec2 p, int octaves) {
   return v / n;
 }
 
+/** smooth gradient noise (no grid artifacts), about 0..1 */
+vec2 ave_grad(vec2 i) { float a = ave_hash(i) * 6.2831853; return vec2(cos(a), sin(a)); }
+float ave_gnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a = dot(ave_grad(i), f);
+  float b = dot(ave_grad(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
+  float c = dot(ave_grad(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
+  float d = dot(ave_grad(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
+  return clamp(0.5 + 0.75 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y), 0.0, 1.0);
+}
+/** fractal gradient noise (octaves 1..8, rotated between octaves), about 0..1 */
+float ave_gfbm(vec2 p, int octaves) {
+  float v = 0.0, a = 0.5, n = 0.0;
+  mat2 r = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int k = 0; k < 8; k++) {
+    if (k >= octaves) break;
+    v += a * ave_gnoise(p);
+    n += a;
+    p = r * p * 2.03 + vec2(17.13, 9.71);
+    a *= 0.5;
+  }
+  return v / n;
+}
+
 // ---- color
 vec4 ave_unpremul(vec4 c) { return c.a > 1e-5 ? vec4(c.rgb / c.a, c.a) : vec4(0.0); }
 vec4 ave_premul(vec4 c) { return vec4(c.rgb * c.a, c.a); }
@@ -125,9 +151,13 @@ vec4 getPrev(vec2 uv) { return ave_tex(prev, uv); }
 vec4 getBackdrop(vec2 uv) { return ave_tex(backdrop, uv); }
 `;
 
+// transitions: a premultiplied color composited below (the background, when the transition is the
+// first thing drawn on the frame and its result stays on the GPU); 0 = nothing
+const UNDER_DECL = 'uniform vec4 aveUnder;\n';
+const UNDER_USE = '\n  c += aveUnder * (1.0 - c.a);';
 const MAIN = (fn: string) => `
-void main() {
-  vec4 c = ${fn}(vUv);
+${fn === 'transition' ? UNDER_DECL : ''}void main() {
+  vec4 c = ${fn}(vUv);${fn === 'transition' ? UNDER_USE : ''}
   // the read-back pass writes straight (unpremultiplied) 8-bit RGBA for putImageData
   aveOut = aveFinal == 1 ? clamp(ave_unpremul(c), 0.0, 1.0) : c;
 }

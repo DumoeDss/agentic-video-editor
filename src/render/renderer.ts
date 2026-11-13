@@ -14,7 +14,8 @@ import { tiltLayer, type Tilt } from './warp3d.ts';
 import { compFrame } from '../plugins/clip-types/comp.ts';
 import { clipKey } from '../core/types.ts';
 import { effectRun, fxSeed, isGpuEffect, isGpuTransition, transitionRun, withGpu } from './gpu/runs.ts';
-import type { EffectRun } from './gpu/host.ts';
+import type { EffectRun, GpuTex } from './gpu/host.ts';
+import { parseColor } from '../core/color.ts';
 
 export function newCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -88,6 +89,8 @@ export interface FrameRenderer {
   media: MediaAccess;
   /** renderers + canvases of nested compositions, by "<asset>@<scale>" */
   comps: Map<string, { r: FrameRenderer; canvas: HTMLCanvasElement; ctx: Ctx2D }>;
+  /** GPU projects: the last frame, still on the GPU (renderFrame with keepGpu) */
+  gpuFinal?: GpuTex | null;
 }
 
 export function createFrameRenderer(project: RProject, media: MediaAccess, scale: number): FrameRenderer {
@@ -116,8 +119,24 @@ function renderComp(r: FrameRenderer, clip: RClip, local: number, scale: number)
 
 export { outputSizeFor as outputSize } from './size.ts';
 
-/** Draw `frame` into `ctx` (whose canvas must have the renderer's output size). */
-export function renderFrame(r: FrameRenderer, ctx: Ctx2D, frame: number): void {
+/**
+ * Draw `frame` into `ctx` (whose canvas must have the renderer's output size).
+ * `keepGpu` (GPU projects, video export): when the frame ends on the GPU, leave it there as
+ * `r.gpuFinal` (the canvas is then stale) so the caller can convert it to YUV on the GPU.
+ */
+export function renderFrame(r: FrameRenderer, ctx: Ctx2D, frame: number, opts: { keepGpu?: boolean } = {}): void {
+  if (r.gpuFinal) {
+    withGpu(frame, (g) => g.freeTex(r.gpuFinal));
+    r.gpuFinal = null;
+  }
+  if (r.project.gpu) {
+    renderFrameGpu(r, ctx, frame, !!opts.keepGpu);
+    return;
+  }
+  renderFrame2d(r, ctx, frame);
+}
+
+function renderFrame2d(r: FrameRenderer, ctx: Ctx2D, frame: number): void {
   const p = r.project;
   const W = ctx.canvas.width;
   const H = ctx.canvas.height;
@@ -144,6 +163,166 @@ export function renderFrame(r: FrameRenderer, ctx: Ctx2D, frame: number): void {
     for (const it of trackItemsAt(t, frame, p.fps)) drawItem(r, ctx, it, env);
   }
   ctx.restore();
+}
+
+/**
+ * A frame of a GPU project. Top-level GPU steps keep the frame on the GPU instead of reading it back
+ * after each one: a GPU transition that is the first thing drawn over the background, then any
+ * number of adjustment layers whose effects are all GPU effects (opacity and fades included). Before
+ * anything is drawn with canvas 2D, the frame is read back once. In preview and `frame` the frame
+ * ends in the canvas; in a video export (keepGpu) it stays on the GPU for the YUV conversion.
+ * Every mode goes through the same steps, so preview, `frame` and `render` stay identical.
+ */
+function renderFrameGpu(r: FrameRenderer, ctx: Ctx2D, frame: number, keepGpu: boolean): void {
+  const p = r.project;
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  if (r.pool.width !== W || r.pool.height !== H) r.pool = new LayerPool(W, H);
+  const env: DrawEnv = {
+    project: p,
+    scale: r.scale,
+    frame,
+    time: frame / p.fps,
+    media: r.media,
+    measure: r.measure,
+    comp: (clip, local, s) => renderComp(r, clip, local, s),
+  };
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.filter = 'none';
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = p.background;
+  ctx.fillRect(0, 0, W, H);
+  /** the frame as it is on the GPU (null: the canvas is up to date) */
+  let res: GpuTex | null = null;
+  /** nothing but the background has been drawn yet */
+  let fresh = true;
+  const settle = () => {
+    if (!res) return;
+    const t = res;
+    res = null;
+    withGpu(frame, (g) => {
+      g.materialize(t, ctx);
+      g.freeTex(t);
+    });
+  };
+  try {
+    for (const t of p.tracks) {
+      if (t.type !== 'visual' || t.hidden) continue;
+      for (const it of trackItemsAt(t, frame, p.fps)) {
+        const next = gpuStep(r, ctx, it, env, res, fresh);
+        if (next !== undefined) {
+          if (next !== res && res) {
+            const old = res;
+            withGpu(frame, (g) => g.freeTex(old));
+          }
+          res = next;
+          if (next) fresh = false;
+          continue;
+        }
+        settle();
+        drawItem(r, ctx, it, env);
+        fresh = false;
+      }
+    }
+    if (keepGpu && res) {
+      r.gpuFinal = res;
+      res = null;
+    } else settle();
+  } finally {
+    if (res) {
+      const t = res;
+      withGpu(frame, (g) => g.freeTex(t));
+    }
+    ctx.restore();
+  }
+}
+
+/** Effects of an adjustment layer that can all run on the GPU, with what it needs; null otherwise. */
+function gpuAdjustment(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv): { opacity: number; chain: EffectRun[] } | null {
+  const p = clip.props;
+  if (p.mask || (p.blend ?? 'normal') !== 'normal') return null;
+  const fx = (p.filters ?? []) as any[];
+  if (!fx.length || !fx.every((f) => isGpuEffect(reg().effects.get(f.type)))) return null;
+  const geo = clipGeometry(r, clip, local, env);
+  const opacity = geo ? geo.opacity : 0;
+  const W = Math.round(r.project.width * r.scale);
+  const H = Math.round(r.project.height * r.scale);
+  const chain = fx.map((f, i) =>
+    effectRun(reg().effects.get(f.type)!, evalDeep(f, local), r.project, `adjustment layer "${clip.id}"`, { width: W, height: H, scale: r.scale }, {
+      time: local,
+      frame: env.frame,
+      progress: clamp01(local / Math.max(1e-9, clip.duration)),
+      pxScale: r.scale,
+      seed: fxSeed(clipKey(clip), i),
+      contentRect: [0, 0, 1, 1],
+    }),
+  );
+  return { opacity, chain };
+}
+
+/**
+ * One top-level item of a GPU project on the GPU: returns the new GPU-resident frame (or the same
+ * one when the item draws nothing), or undefined when the item has to be drawn with canvas 2D.
+ */
+function gpuStep(r: FrameRenderer, ctx: Ctx2D, it: DrawItem, env: DrawEnv, res: GpuTex | null, fresh: boolean): GpuTex | null | undefined {
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  if (it.kind === 'clip' && it.clip.type === 'adjustment') {
+    const a = gpuAdjustment(r, it.clip, it.local, env);
+    if (!a) return undefined;
+    if (a.opacity <= 0) return res;
+    return withGpu(env.frame, (g) => {
+      const input = res ? g.premul(res) : g.uploadRect(ctx.canvas, { x: 0, y: 0, w: W, h: H });
+      try {
+        return g.chainTex(input, a.chain, null, Math.min(1, a.opacity));
+      } finally {
+        g.freeTex(input);
+      }
+    });
+  }
+  if (it.kind === 'transition' && fresh && !res) {
+    const def = reg().transitions.get(it.transition.type);
+    if (!isGpuTransition(def)) return undefined;
+    const A = r.pool.acquire();
+    const B = r.pool.acquire();
+    try {
+      drawClip(r, A.ctx, it.a, it.localA, env);
+      drawClip(r, B.ctx, it.b, it.localB, env);
+      const tl = (env.frame - it.transition.startFrame) / r.project.fps;
+      const run = transitionRun(def!, evalDeep(it.transition.params, tl), r.project, `"${it.a.id}" → "${it.b.id}"`, { width: W, height: H, scale: r.scale }, {
+        time: tl,
+        frame: env.frame,
+        progress: it.progress,
+        pxScale: r.scale,
+        seed: fxSeed(clipKey(it.b), -1),
+      });
+      const bg = parseColor(r.project.background) ?? [0, 0, 0, 1];
+      const under: [number, number, number, number] = [(bg[0] / 255) * bg[3], (bg[1] / 255) * bg[3], (bg[2] / 255) * bg[3], bg[3]];
+      return withGpu(env.frame, (g) => g.transitionTex(A.canvas, B.canvas, run, under));
+    } finally {
+      r.pool.release(A);
+      r.pool.release(B);
+    }
+  }
+  return undefined;
+}
+
+/** Hand the GPU-resident last frame (renderFrame with keepGpu) to `fn`, then free it; false if there is none. */
+export function takeGpuFinal(r: FrameRenderer, frame: number, fn: (g: import('./gpu/host.ts').GpuHost, t: GpuTex) => void): boolean {
+  const t = r.gpuFinal;
+  if (!t) return false;
+  r.gpuFinal = null;
+  withGpu(frame, (g) => {
+    try {
+      fn(g, t);
+    } finally {
+      g.freeTex(t);
+    }
+  });
+  return true;
 }
 
 function drawItem(r: FrameRenderer, target: Ctx2D, it: DrawItem, env: DrawEnv, parent?: Mat): void {

@@ -1348,6 +1348,24 @@ await step('round 7A GPU pipeline: every shader compiles and renders; warm daemo
       await browser.close();
     }
   });
+  // the video export keeps GPU frames on the GPU and converts them to YUV there: losslessly encoded,
+  // its frames are byte-identical to rgbaToI420 of the PNGs `frame` exports (the canvas path)
+  {
+    const { rgbaToI420 } = await import('../src/render/yuv.ts');
+    const ll = path.join(dir, 'lossless.mp4');
+    ave('render', gfile, '-o', ll, '--from', '55f', '--to', '65f', '--crf', '0', '--no-audio');
+    const yuv = spawnSync('ffmpeg', ['-v', 'error', '-i', ll, '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-'], { maxBuffer: 1 << 28 }).stdout as Buffer;
+    const fsz = 960 * 540 * 1.5;
+    let differing = 0;
+    for (const w of warm.filter((x: any) => x.frame >= 55 && x.frame < 65)) {
+      const rgba = spawnSync('ffmpeg', ['-v', 'error', '-i', w.file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 28 }).stdout as Buffer;
+      const ref = rgbaToI420(new Uint8Array(rgba), 960, 540);
+      const got = yuv.subarray((w.frame - 55) * fsz, (w.frame - 54) * fsz);
+      for (let i = 0; i < fsz; i++) if (ref[i] !== got[i]) differing++;
+    }
+    assert(differing === 0, `GPU YUV differs from the canvas path in ${differing} bytes`);
+    lines.push('video export (GPU-resident frame, YUV on the GPU), losslessly encoded: frame 60 byte-identical to the JS conversion of the exported PNG');
+  }
   // 3) no dark/light fringes: a neutral GPU effect on anti-aliased text and a half-transparent shape changes (almost) nothing
   const fr = (filters: unknown[]) => ({
     schemaVersion: 1,

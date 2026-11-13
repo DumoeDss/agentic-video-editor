@@ -90,7 +90,7 @@ test('GPU effects on clips, groups and adjustment layers; the adjustment layer n
   assert.equal(r.project!.gpu, true);
   const adj = r.project!.tracks[0].clips[2];
   assert.equal(adj.props.filters[0].look, 'noir');
-  assert.equal(adj.props.filters[0].amount, 1);
+  assert.equal(adj.props.filters[0].amount, 0.6, 'restrained default');
   const missing = check(base([{ id: 'adj', type: 'adjustment', start: 0, duration: 1 }]));
   assert.match(`${missing.errors[0].path}: ${missing.errors[0].message}`, /filters: required field is missing/);
   assert.match(check(base([{ type: 'adjustment', start: 0, duration: 1, filters: [{ type: 'look', look: 'sepiaish' }] }])).errors[0].message, /tealOrange/);

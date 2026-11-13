@@ -8,7 +8,7 @@ export default glEffect({
   category: 'stylize',
   params: {
     curvature: P.num('bulge of the screen', 0.08, 0, 0.5, { ui: [0, 0.25] }),
-    scanlines: P.num('scanline strength', 0.5, 0, 1),
+    scanlines: P.num('scanline strength', 0.4, 0, 1),
     lineSize: P.num('scanline spacing', 4, 1, 40, { ui: [2, 12], unit: 'px' }),
     mask: P.num('RGB aperture mask strength', 0.3, 0, 1),
     glow: P.num('phosphor glow', 0.35, 0, 2, { ui: [0, 1] }),
