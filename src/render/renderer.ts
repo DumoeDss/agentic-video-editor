@@ -14,6 +14,7 @@ import { tiltLayer, type Tilt } from './warp3d.ts';
 import { compFrame } from '../plugins/clip-types/comp.ts';
 import { clipKey } from '../core/types.ts';
 import { effectRun, fxSeed, isGpuEffect, isGpuTransition, transitionRun, withGpu } from './gpu/runs.ts';
+import { CSS_COLOR_FX, cssColorOps } from './gpu/css-color.ts';
 import type { EffectRun, GpuTex } from './gpu/host.ts';
 import { parseColor } from '../core/color.ts';
 
@@ -668,6 +669,18 @@ function applyLayerFx(
   }
 }
 
+/**
+ * When the layer effects end with a GPU effect and every CSS filter is a color function, the CSS
+ * filters become one more pass of that GPU chain (src/render/gpu/css-color.ts), in place.
+ */
+function fuseColorFilters(layerFx: LayerFx[], filterParts: string[]): void {
+  if (!filterParts.length || !layerFx.length || !isGpuEffect(layerFx[layerFx.length - 1].fn)) return;
+  const ops = cssColorOps(filterParts);
+  if (!ops) return;
+  layerFx.push({ fn: CSS_COLOR_FX, params: { ops }, i: -1 });
+  filterParts.length = 0;
+}
+
 function layerEnv(r: FrameRenderer, local: number, env: DrawEnv, m: Mat, box: Box): LayerEnv {
   return {
     scale: r.scale,
@@ -743,6 +756,8 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
     filterParts.push(`blur(${block.blur * r.scale}px)`);
     spread += block.blur * r.scale * 3;
   }
+  // a GPU effect chain at the end of the list takes the CSS color filters as its last pass (no CPU filter)
+  fuseColorFilters(layerFx, filterParts);
   const filter = filterParts.join(' ');
   const blend = BLEND[p.blend ?? 'normal'] ?? 'source-over';
   // shadows always need isolation: a shadow drawn inside the clip's own clip path would be cut off;
@@ -859,6 +874,8 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
     if (e.postDraw) post.push({ fn: e, params });
     if (e.layer) layerFx.push({ fn: e, params, i: fi });
   }
+  // a GPU effect chain at the end of the list takes the CSS color filters as its last pass (no CPU filter)
+  fuseColorFilters(layerFx, filterParts);
   // an adjustment layer inside the group acts on the group's own content: the group is one layer
   const hasAdjustment = items.some((it) => it.kind === 'clip' && it.clip.type === 'adjustment');
   const filter = filterParts.join(' ');
@@ -953,6 +970,8 @@ function drawAdjustment(r: FrameRenderer, target: Ctx2D, clip: RClip, local: num
       if (s) filterParts.push(s);
     }
   }
+  // a GPU effect chain at the end of the list takes the CSS color filters as its last pass (no CPU filter)
+  fuseColorFilters(layerFx, filterParts);
   if (!layerFx.length && !filterParts.length && !post.length) return;
   const W = target.canvas.width;
   const H = target.canvas.height;
