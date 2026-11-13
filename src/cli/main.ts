@@ -26,9 +26,13 @@ const USAGE = {
     '   time formats: 2.5 | 2.5s | 75f | 0:02.5',
   layout: 'ave layout <project.json> --time <t> [--time <t> ...] [--all] [--json]',
   audio: 'ave audio <project.json> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]',
-  render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--json]',
+  render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json]',
   preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',
-  list: 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers] [--json]',
+  list: 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers|components] [--project p.json] [--json]',
+  import:
+    'ave import hyperframes <name | file.html | folder> [--from <folder>] [--project <project.json> | --library] [--id <id>]\n' +
+    '                         [--font "Family=file.ttf"]... [--allow-asset-hosts] [--force] [--no-verify] [--json]\n' +
+    '       ave import hyperframes --list [text] [--json]',
   init: 'ave init <new-project.json> [--width 1920] [--height 1080] [--fps 30] [--force]',
   daemon: 'ave daemon [status|stop] [--json]',
   cache: 'ave cache [status | clear [vframes|vindex|probe|audio|bundle|tmp|all] | prune | limit [size]] [--json]',
@@ -47,6 +51,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   preview: { run: lazy('preview', 'previewCmd'), usage: USAGE.preview, about: 'start the read-only web preview (hot reload)' },
   list: { run: lazy('list', 'listCmd'), usage: USAGE.list, about: 'list registered transitions, effects, text animations, easings, clip types' },
   init: { run: lazy('init', 'initCmd'), usage: USAGE.init, about: 'write a minimal starter project' },
+  import: { run: lazy('import', 'importCmd'), usage: USAGE.import, about: "turn a hyperframes registry component (or a local one) into an HTML-clip preset of a project or of this machine's library" },
   daemon: { run: lazy('daemon', 'daemonCmd'), usage: USAGE.daemon, about: 'status / stop of the warm render daemon that `frame` keeps for 10 idle minutes' },
   cache: { run: lazy('cache', 'cacheCmd'), usage: USAGE.cache, about: 'cache size per kind, clear it, or set the size limit of extracted video frames (LRU eviction)' },
   check: { run: lazy('check', 'checkCmd'), usage: USAGE.check, about: 'determinism self-check: sample frames in two separate browsers (in order / shuffled); names the module/HTML clip that differs' },

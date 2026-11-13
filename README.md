@@ -53,6 +53,7 @@ node ave.mjs preview examples/demo.json                  # http://127.0.0.1:4870
 node ave.mjs list                                        # registered transitions/effects/text animations/easings/clip types
 node ave.mjs gpu                                         # WebGL backend used for module clips (hardware / SwiftShader)
 node ave.mjs init my/project.json                        # starter project
+node ave.mjs import hyperframes caption-pill-karaoke      # a hyperframes registry component -> HTML-clip preset (library / --project)
 node ave.mjs daemon stop                                 # stop the warm render daemon that `frame` keeps (10 idle min)
 node ave.mjs cache                                       # cache sizes; `cache clear`, `cache limit 5GB`
 npm test                                                 # unit tests (schema, groups, styles, loudness, layout, …)
@@ -76,6 +77,9 @@ project/media, `2` usage error, `3` runtime failure (ffmpeg/Chrome).
   your own seek function as a layer; variables editable in the editor; determinism rules and
   `ave check`; `examples/e10-html.json` (title, lower third, chart). GSAP is an optional dependency
   under a proprietary license: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- [docs/hyperframes.md](docs/hyperframes.md) — **components from the hyperframes registry** (captions,
+  titles, overlay transitions, charts) imported as HTML-clip presets: what is refused and why, the
+  network rule (only the registry), fonts, licenses, the editor's Components library.
 - [docs/shaders.md](docs/shaders.md) — **GPU transitions and effects** (WebGL shaders: 40 built-in
   transitions, 30 built-in effects, next to 6 + 18 canvas ones), adjustment layers, switching effects
   off, motion trail, your own `.glsl` files, color/alpha conventions, determinism, measured cost.
@@ -129,6 +133,7 @@ Nothing goes to the system temp folder or the user profile:
 | outputs | only where `-o` says |
 | probe results, frame indexes, extracted video frames, audio mixes, browser bundles | `.cache/` in the repo (`AVE_CACHE_DIR` to move; safe to delete any time) |
 | temp files of the tool and child processes: headless Chrome profiles, Playwright artifacts | `.cache/tmp/` (`AVE_TMP_DIR`; `TEMP`/`TMP` are redirected there; leftovers older than 5 min are removed by the next command) |
+| imported components (`ave import hyperframes`) | `components/<id>/` next to the project (`--project`), or the library: `library/components/<id>/` in the tool's folder (`AVE_LIBRARY_DIR`; not committed) |
 | warm render daemon state + log | `.cache/daemon/` (the daemon is a background `node ave.mjs __daemon` process with one headless Chrome for `frame` and the warm browsers of `render` — up to 4 per kind of project, more while renders run at the same time; it exits after 10 idle minutes; `node ave.mjs daemon stop`) |
 | npm cache (only when running npm in this folder) | `.cache/npm/` via `.npmrc` |
 

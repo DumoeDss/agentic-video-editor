@@ -405,6 +405,20 @@ HTML determinism checks, network requests) are printed too. Use it after writing
 clip — differences of this kind are usually invisible and appear only in another worker or order.
 See [html-clips.md](html-clips.md#determinism-rules) and [modules.md](modules.md#options-for-third-party-engines).
 
+## import — hyperframes components as HTML-clip presets
+
+```
+node ave.mjs import hyperframes <name | file.html | folder> [--from <folder>] [--project <project.json> | --library] [--id <id>]
+                                [--font "Family=file.ttf"]... [--allow-asset-hosts] [--force] [--no-verify] [--json]
+node ave.mjs import hyperframes --list [text] [--json]
+```
+Fetches a component from the public hyperframes registry (only the registry is contacted, with nothing
+personal in the requests) or reads it from a local folder / file, refuses what ave cannot run (WebGL,
+WebGPU, three.js, Lottie, video … — with the reason), converts it into an HTML clip (`clip.html`, the
+hyperframes driver), renders a check frame (errors refuse it; fonts that would fall back are reported;
+the frame is its poster), and keeps its license and attribution files. Everything: [hyperframes.md](hyperframes.md).
+`ave list components [--project p.json]` lists the imported presets.
+
 ## daemon
 
 ```

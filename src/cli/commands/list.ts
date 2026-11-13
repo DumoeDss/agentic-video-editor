@@ -1,8 +1,9 @@
 import { reg } from '../../core/hub.ts';
 import { EXIT, UsageError, out, parse, printJson } from '../util.ts';
 import { describeParam, paramMeta } from '../../core/param-meta.ts';
+import { listPresets } from '../../hyperframes/preset.ts';
 
-export const usage = 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers] [--json]';
+export const usage = 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers|components] [--project p.json] [--json]';
 
 /** Short human description of a zod schema (params of plugins). */
 export function describeSchema(s: any): string {
@@ -60,7 +61,7 @@ function params(shape: Record<string, any>): Record<string, string> {
 const engine = (e: { gpu?: unknown; custom?: unknown }) => (e.gpu || e.custom ? 'gpu' : '2d');
 
 export async function listCmd(argv: string[]): Promise<number> {
-  const { values, positionals } = parse(argv, { json: { type: 'boolean' } }, usage);
+  const { values, positionals } = parse(argv, { json: { type: 'boolean' }, project: { type: 'string' } }, usage);
   const r = reg();
   const all = {
     transitions: r.transitions.list().map((e) => ({
@@ -82,6 +83,18 @@ export async function listCmd(argv: string[]): Promise<number> {
     })),
     easings: r.easings.list().map((e) => ({ name: e.name, description: e.description })),
     'clip-types': r.clipTypes.list().map((e) => ({ name: e.name, description: e.description, track: e.track })),
+    // imported HTML-clip presets (ave import hyperframes): this machine's library, and the project's with --project
+    components: listPresets(values.project).map((c) => ({
+      name: c.id,
+      description: `${c.meta.title}: ${c.meta.description || '(no description)'}`,
+      where: c.where,
+      category: c.meta.category,
+      src: c.dir.replace(/\\/g, '/') + '/' + c.meta.entry,
+      duration: c.meta.duration,
+      size: c.meta.size,
+      vars: c.meta.vars.map((v) => v.name),
+      license: c.meta.license,
+    })),
   };
   const kinds = Object.keys(all) as Array<keyof typeof all>;
   const pick = positionals[0] as keyof typeof all | undefined;
@@ -94,9 +107,15 @@ export async function listCmd(argv: string[]): Promise<number> {
   for (const [kind, items] of Object.entries(sel)) {
     out(`${kind}:`);
     for (const it of items as any[]) {
+      if (kind === 'components') {
+        out(`  ${it.name} [${it.category}, ${it.where}] — ${it.description}`);
+        out(`      src: ${it.src} · ${it.size ? `${it.size[0]}x${it.size[1]}` : 'fills the clip box'} · ${it.duration} s · vars: ${it.vars.join(', ') || 'none'} · license: ${it.license}`);
+        continue;
+      }
       out(`  ${it.name}${it.unit ? ` [${it.unit}]` : ''}${it.track ? ` [${it.track} track]` : ''}${it.category ? ` [${it.category}, ${it.engine}]` : ''}${it.library ? ` [loads ${it.library}]` : ''}${it.legacy ? ` [legacy: use ${it.legacy}; not in the library]` : ''} — ${it.description}`);
       if (it.params) for (const [k, v] of Object.entries(it.params)) out(`      ${k}: ${v}`);
     }
+    if (kind === 'components' && !(items as any[]).length) out('  (none yet: ave import hyperframes <name> — docs/hyperframes.md)');
     out('');
   }
   if (!pick) out('easings also accept "cubic-bezier(x1,y1,x2,y2)".');

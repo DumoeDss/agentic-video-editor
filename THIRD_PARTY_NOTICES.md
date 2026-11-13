@@ -63,3 +63,22 @@ Users' own shader files (`"type": "shader"`) are their own material and not part
   validation with a message that says so; everything else works), or install without it
   (`npm install --omit=optional`), or delete the driver line in `src/plugins/html-drivers/index.ts`.
   No other code depends on GSAP (docs/html-clips.md, "Drivers").
+
+## hyperframes (components imported by `ave import hyperframes`)
+
+- **Nothing from the hyperframes registry is in this repository.** `ave import hyperframes` downloads
+  an item on the user's machine, from the public registry only
+  (`https://raw.githubusercontent.com/heygen-com/hyperframes/main/registry`), into the user's project
+  (`components/<id>/`) or library (`library/`, not committed). Each imported component keeps its
+  files unmodified, marks the converted `clip.html` as modified, and gets `LICENSE.md` (source,
+  author, license, files) plus the license text; the registry's license is **Apache-2.0** (items may
+  name their own: e.g. "Apache-2.0 AND MIT", OFL-1.1 for fonts — kept with the item). Keep those files
+  with a component when a project is shared. The acceptance test serves items fetched earlier on
+  this machine (outside the repository) or its own stand-in documents.
+- **The hyperframes driver** (`src/plugins/html-drivers/hyperframes.ts`) is written for this project:
+  it gives converted compositions the behaviour the hyperframes runtime documents and exhibits
+  (`window.__timelines`, `window.__hyperframes`, `data-start`/`data-duration` visibility, the `hf-seek`
+  event, and the eases `hold`, `spring()`, `wiggle()`, `custom()` with the same curves). No hyperframes
+  source code is copied. hyperframes: © HeyGen, Apache-2.0 — <https://github.com/heygen-com/hyperframes>.
+- `src/hyperframes/licenses/Apache-2.0.txt`: the standard text of the Apache License 2.0 (copied into
+  imported components whose license is Apache-2.0).
