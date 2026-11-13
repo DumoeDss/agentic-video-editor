@@ -99,7 +99,7 @@ export const humanize = (id: string) => {
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
-export type LibKind = 'transition' | 'effect' | 'textAnimation' | 'textPreset' | 'title';
+export type LibKind = 'transition' | 'effect' | 'textAnimation' | 'textPreset' | 'title' | 'gradePreset';
 
 /** Display name and one-line description of a library item (transition, effect, …) in the current language. */
 export function itemText(kind: LibKind, name: string, description: string): { name: string; desc: string } {

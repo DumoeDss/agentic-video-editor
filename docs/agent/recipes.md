@@ -6,7 +6,7 @@ the acceptance. One recipe: `ave guide recipes <id>`.
 
 Ids: `opening-title` · `lower-third` · `subtitles` · `beat-cut` · `picture-in-picture` · `split-screen` ·
 `ken-burns` · `vertical-crop` · `vertical-blur` · `vertical-stack` · `duck-music` · `music-edit` · `film-grade`
-· `film-look` · `data-chart` · `lyric-video` · `end-card`
+· `film-look` · `grade-one-color` · `vignette-window` · `protect-skin` · `match-shots` · `data-chart` · `lyric-video` · `end-card`
 
 ## opening-title — opening title over footage
 
@@ -419,6 +419,123 @@ vignette ≤ 0.3, look amount 0.3–0.5.
     { "id": "bars", "type": "visual", "clips": [
       { "id": "bar-top", "type": "shape", "size": [1920, 132], "fill": "#000000", "anchor": [0.5, 0], "position": [960, 0], "start": 0, "duration": 6 },
       { "id": "bar-bottom", "type": "shape", "size": [1920, 132], "fill": "#000000", "anchor": [0.5, 1], "position": [960, 1080], "start": 0, "duration": 6 }
+    ] }
+  ]
+}
+```
+
+## grade-one-color — change one color only (a qualifier)
+
+A layer with a `qualifier` acts only on the colors it selects — of **its own input**, i.e. after the
+layers above it. Get the numbers from the picture, paste them, check the key, then make the change. Grays
+have no hue: an area that is nearly neutral gets a luma range only (the command says so).
+
+```sh
+ave color sample film.json --clip s1 --time 1 --at 640,180,200,90 --suggest-qualifier
+ave frame film.json --time 1 --matte s1:1 -o out/key.png
+```
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "shots", "type": "visual", "clips": [
+      { "id": "s1", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 3, "muted": true,
+        "grade": [
+          { "type": "primary", "name": "balance", "temperature": -4 },
+          { "type": "primary", "name": "bluer sky", "saturation": 1.25, "temperature": -8,
+            "qualifier": { "hue": { "center": 318, "width": 40, "soft": 20 }, "sat": { "low": 0.12, "soft": 0.06 },
+                           "lum": { "low": 0.35, "soft": 0.1 }, "denoise": 1.5, "blur": 1 } }
+        ] }
+    ] }
+  ]
+}
+```
+
+318° is sky blue on the vectorscope (`ave list grade` has the table; red 103°, skin 123°, green 230°).
+`"invert": true` in the qualifier acts on everything except those colors (all gray but the red dress).
+
+## vignette-window — darken the edges, keep the middle (a window)
+
+A window written as just its type is centred in the graded object's box and takes 60 % of it;
+`invert` selects the outside; a wide `feather` hides the shape. On an adjustment layer the box is the
+frame, so one layer darkens the edges of the whole film. `gain` (not `offset`) darkens without crushing
+black.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "shots", "type": "visual", "clips": [
+      { "id": "s1", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 3, "muted": true }
+    ] },
+    { "id": "grade", "type": "visual", "clips": [
+      { "id": "edges", "type": "adjustment", "start": 0, "duration": 3, "grade": [
+        { "type": "primary", "name": "vignette", "gain": [1, 1, 1, 0.75],
+          "windows": [{ "type": "ellipse", "invert": true, "feather": 500 }] }
+      ] }
+    ] }
+  ]
+}
+```
+
+A window on a clip follows the clip (its position, scale, rotation); keyframe `center` to follow a
+subject. `ave color window film.json --clip s1 --layer 0 --add ellipse --size 0.5` writes a default one
+with its numbers.
+
+## protect-skin — a strong look that leaves faces alone
+
+Put the look on its own layer and give that layer an **inverted** qualifier on the skin line (123°,
+moderate saturation): it acts everywhere except skin. Check with `--matte look:0` — faces must be black.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "shots", "type": "visual", "clips": [
+      { "id": "s1", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 3, "muted": true }
+    ] },
+    { "id": "grade", "type": "visual", "clips": [
+      { "id": "look", "type": "adjustment", "start": 0, "duration": 3, "grade": [
+        { "type": "primary", "name": "teal and orange, not on skin", "lift": [-0.01, 0, 0.015, 0], "gain": [1.04, 1, 0.94, 1], "saturation": 1.1,
+          "qualifier": { "hue": { "center": 123, "width": 30, "soft": 15 }, "sat": { "low": 0.08, "high": 0.6, "soft": 0.05 },
+                         "lum": { "low": 0.2, "soft": 0.1 }, "invert": true, "blur": 2 } }
+      ] }
+    ] }
+  ]
+}
+```
+
+## match-shots — one look on several shots
+
+Balance each shot on its own first layer, then give them the same look: a preset (copied into each shot,
+then edited per shot) or a constant (one grade shared by every shot: change it once). Copy a grade from
+shot to shot, or save one as a preset for the next film:
+
+```sh
+ave color preset list film.json
+ave color preset apply film.json --preset film-print --clip s1,s2 --append
+ave color copy film.json --from s1 --to s2 --layers 1-2
+ave color preset save film.json --clip s1 --name our-look
+```
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "constants": {
+    "look": [
+      { "type": "curves", "name": "print curve", "luma": [[0, 0.03], [0.2, 0.17], [0.5, 0.5], [0.85, 0.86], [1, 0.95]] },
+      { "type": "primary", "name": "print color", "saturation": 0.9, "gain": [1.02, 1, 0.97, 1] }
+    ]
+  },
+  "tracks": [
+    { "id": "shots", "type": "visual", "sequence": true, "clips": [
+      { "id": "s1", "type": "video", "src": "media/clip.mp4", "duration": 3, "muted": true, "grade": "$look" },
+      { "id": "s2", "type": "video", "src": "media/clip2.mp4", "duration": 3, "muted": true, "grade": "$look" }
     ] }
   ]
 }

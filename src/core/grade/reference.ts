@@ -30,6 +30,8 @@ export function gradeCpu(
   env: GradeEnv = { width: 1, height: 1, frame: 0, local: 0 },
   pos?: [number, number],
   aa = 1,
+  /** the graded object's box (project px): windows written without a shape are centred in it */
+  box: readonly [number, number] = [0, 0],
 ): { stages: CpuStage[]; working0: V3; out: V3 } | null {
   let x = idtCpu(input, v);
   const working0 = x;
@@ -39,7 +41,7 @@ export function gradeCpu(
     const def = reg().gradeLayers.get(l.type);
     if (!def?.cpu) return null;
     if (qualifierSpatial(qualifierOf(l))) return null;
-    const k = keyCpu(l, odtCpu(x), pos, aa);
+    const k = keyCpu(l, odtCpu(x), pos, aa, box);
     if (k === null) return null;
     const a = Math.max(0, Math.min(1, l.opacity ?? 1)) * k;
     const xin: V3 = def.domain === 'display' ? odtCpu(x) : x;

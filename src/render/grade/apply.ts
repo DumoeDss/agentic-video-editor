@@ -263,7 +263,7 @@ function traceRun(g: GpuHost, jb: GradeJob, clip: RClip, domain: 'source' | 'lay
     const v: V3 = jb.inputStraight ? [px[i], px[i + 1], px[i + 2]] : a > 0 ? [px[i] / a, px[i + 1] / a, px[i + 2] / a] : [0, 0, 0];
     const qx = x + ((i / 4) % w) + 0.5;
     const qy = y + Math.floor(i / 4 / w) + 0.5;
-    const c = gradeCpu(layers, jb.space, v, env, [box[0] * qx + box[2] * qy + box[4], box[1] * qx + box[3] * qy + box[5]], aa);
+    const c = gradeCpu(layers, jb.space, v, env, [box[0] * qx + box[2] * qy + box[4], box[1] * qx + box[3] * qy + box[5]], aa, jb.boxSize ?? [W * aa, H * aa]);
     if (!c) {
       cpu = null;
       break;
@@ -412,7 +412,7 @@ function gradedSource(r: { project: any; scale: number }, clip: RClip, local: nu
   withGpu(env.frame, (g) => {
     const up = upload(g, src, w, h, alpha, stable);
     try {
-      const jb = job(r, clip, local, env.frame, ag, up.tex, { box: sourceBox(clip, local, env, geo.box, w, h) });
+      const jb = job(r, clip, local, env.frame, ag, up.tex, { box: sourceBox(clip, local, env, geo.box, w, h), boxSize: [geo.box.w, geo.box.h] });
       if (trace) {
         const req = gradeView.trace!;
         const [x0, y0] = sourcePoint(clip, local, env, r.scale, geo.matrix, geo.box, w, h, req.x, req.y);
@@ -473,13 +473,14 @@ export function gradeLayerCanvas(
   ag: ActiveGrade,
   after?: EffectRun[],
   matrix?: Mat,
+  boxSize?: [number, number],
 ): void {
   if (rect.w < 1 || rect.h < 1) return;
   withGpu(frame, (g) => {
     const input = g.uploadRect(ctx.canvas, rect);
     try {
       const mt = matteFor(clip);
-      const jb = job(r, clip, local, frame, ag, input, { offset: [rect.x, rect.y], after: mt ? undefined : after, box: layerBox(matrix, rect, r.scale) });
+      const jb = job(r, clip, local, frame, ag, input, { offset: [rect.x, rect.y], after: mt ? undefined : after, box: layerBox(matrix, rect, r.scale), boxSize: boxSize ?? [r.project.width, r.project.height] });
       if (wantsTrace(clip)) {
         const t = gradeView.trace!;
         traceRun(g, jb, clip, 'layer', t.x * r.scale - rect.x, t.y * r.scale - rect.y, t.w * r.scale, t.h * r.scale);
@@ -512,9 +513,10 @@ export function gradeAdjustmentTex(
   after: EffectRun[],
   mix: number,
   matrix?: Mat,
+  boxSize?: [number, number],
 ): GpuTex {
   const mt = matteFor(clip);
-  const jb = job(r, clip, local, frame, ag, input, { inputStraight: straight, after: mt ? [] : after, mix: mt ? 1 : mix, box: layerBox(matrix, { x: 0, y: 0 }, r.scale) });
+  const jb = job(r, clip, local, frame, ag, input, { inputStraight: straight, after: mt ? [] : after, mix: mt ? 1 : mix, box: layerBox(matrix, { x: 0, y: 0 }, r.scale), boxSize: boxSize ?? [r.project.width, r.project.height] });
   if (wantsTrace(clip)) {
     const t = gradeView.trace!;
     traceRun(g, jb, clip, 'layer', t.x * r.scale, t.y * r.scale, t.w * r.scale, t.h * r.scale);

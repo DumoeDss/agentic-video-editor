@@ -34,6 +34,10 @@ export const fxZhCN = {
     transition: '转场',
     chart: '图表',
     other: '其他',
+    // 调色预设
+    correction: '校正',
+    look: '风格',
+    monochrome: '黑白',
   } as Record<string, string>,
   param: {
     amount: '强度',
@@ -314,6 +318,20 @@ export const fxZhCN = {
     strikeThrough: ['删除线划过', '一条线从文字中间划过'],
   } as Record<string, [string, string]>,
   textPreset: {} as Record<string, [string, string]>,
+  gradePreset: {
+    'clean-balance': ['干净的平衡', '轻度整理：黑位略深，稍加对比，压一点高光'],
+    vivid: ['鲜明', '颜色更饱满，已经很浓的颜色不再被推爆'],
+    'cool-contrast': ['冷调高反差', '冷而清爽：偏蓝的平衡、更硬的反差、略降饱和'],
+    'warm-soft': ['暖调低饱和', '暖、低反差、柔和的饱和度，黑位略带奶白'],
+    'golden-hour': ['黄金时刻', '傍晚的暖意：金色高光、暖肤色、柔和的阴影'],
+    'teal-orange': ['青橙', '阴影偏青，高光和肤色偏暖；克制'],
+    'film-print': ['胶片拷贝', '拷贝片式的曲线：抬起的趾部、圆润的高光、冷阴影暖高光'],
+    'faded-matte': ['褪色哑光', '抬起的哑光黑位，颜色更柔'],
+    'bleach-bypass': ['漂白', '银灰质感、低饱和、高反差'],
+    'day-for-night': ['日转夜', '把白天的镜头调成夜景：更暗、偏蓝、低饱和、高光压低'],
+    'black-white': ['黑白', '中性黑白，轻微 S 曲线'],
+    noir: ['黑色电影', '硬朗的黑白：深黑、亮高光'],
+  } as Record<string, [string, string]>,
   title: {
     'title-hero': ['片头大标题', '大标题、强调细线和字距舒展的副标题，居中或左对齐'],
     'title-kicker': ['眉题与主标题', '彩色眉题标签加一到两行主标题'],

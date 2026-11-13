@@ -25,6 +25,10 @@ export interface QualifierHost {
   picking(): boolean;
   /** the picture's distribution over hue (0..360) / saturation (0..1.5) / luma (0..1), any number of bins */
   hist(what: RangeKey): ArrayLike<number> | null;
+  /** is any of these fields (of the qualifier, or of its range `range`) keyframed in the file */
+  keyed(range: RangeKey | null, fields: string[]): boolean;
+  /** keyframe these fields at the playhead (a first key for fields without keyframes) */
+  key(range: RangeKey | null, fields: string[]): void;
 }
 
 const W = 360;
@@ -37,6 +41,8 @@ const DEFAULTS: Record<RangeKey, Q> = {
   lum: { low: 0.2, high: 0.8, soft: 0.05 },
 };
 const r1 = (v: number) => Math.round(v * 10) / 10;
+/** the numbers of a range (what its keyframe button keys) */
+const FIELDS: Record<RangeKey, string[]> = { hue: ['center', 'width', 'soft'], sat: ['low', 'high', 'soft'], lum: ['low', 'high', 'soft'] };
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const clone = (q: Q | undefined): Q => JSON.parse(JSON.stringify(q ?? {}));
 const wrap = (h: number) => ((h % 360) + 360) % 360;
@@ -81,7 +87,12 @@ function rangeBar(k: RangeKey, h: QualifierHost, label: string) {
   cv.style.height = `${H}px`;
   cv.title = t(k === 'hue' ? 'grade.qual.hueBarTip' : 'grade.qual.barTip');
   const num = el('span', 'cg-qnum');
-  row.append(name, cv, num);
+  // keyframes of the range at the playhead (its numbers move between keys like any other value)
+  const kb = el('button', 'cg-key', '◇');
+  kb.title = t('grade.qual.keyTip');
+  kb.dataset.cmd = 'qual-key';
+  kb.onclick = () => h.key(k, FIELDS[k]);
+  row.append(name, cv, num, kb);
   const [d0, d1] = DOMAIN[k];
   const toX = (v: number) => ((v - d0) / (d1 - d0)) * W;
   const toV = (x: number) => d0 + (x / W) * (d1 - d0);
@@ -143,6 +154,10 @@ function rangeBar(k: RangeKey, h: QualifierHost, label: string) {
     g.strokeRect(0.5, 0.5, W - 1, H - 1);
     num.textContent = text(shown);
     name.classList.toggle('on', !!shown);
+    const keyed = !!shown && h.keyed(k, FIELDS[k]);
+    kb.textContent = keyed ? '◆' : '◇';
+    kb.classList.toggle('on', keyed);
+    kb.disabled = !shown;
   };
   /** the handles of a range: inner edges, soft edges */
   function edges(r: Q): Array<{ id: string; v: number; inner: boolean }> {
@@ -337,7 +352,7 @@ export function qualifierTool(h: QualifierHost): { root: HTMLElement; update(): 
       neutral: 0,
       digits: f.digits,
       value: () => Number(h.value()?.[f.key] ?? 0),
-      keyed: () => false,
+      keyed: () => !!h.value() && h.keyed(null, [f.key]),
       draft: (v) => {
         const q = clone(h.value());
         q[f.key] = v;
@@ -349,11 +364,9 @@ export function qualifierTool(h: QualifierHost): { root: HTMLElement; update(): 
         else delete q[f.key];
         h.commit(q, t('grade.undo.qualParam', { what: t(f.label) }));
       },
-      key: () => {},
+      key: () => h.key(null, [f.key]),
     });
     sf.root.dataset.param = f.key;
-    // the qualifier's own values carry no keyframe button
-    sf.root.querySelector('.cg-key')?.remove();
     fin.append(sf.root);
     return sf;
   });

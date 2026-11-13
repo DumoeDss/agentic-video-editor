@@ -562,6 +562,8 @@ export async function colorSteps(step: Step): Promise<void> {
 
   // qualifiers, windows and the key view (stage C): their own file
   await (await import('./acceptance-color-keys.ts')).colorKeySteps(step, H);
+  // copy, presets, the clip strip (stage D)
+  await (await import('./acceptance-color-presets.ts')).colorPresetSteps(step, H);
 }
 
 // on its own

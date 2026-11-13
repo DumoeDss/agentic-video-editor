@@ -5,7 +5,7 @@ import { formatTime } from '../../core/time.ts';
 import { allClips } from '../../core/resolve.ts';
 import { chroma } from '../../core/grade/hue.ts';
 import { resolveInputSpace } from '../../core/grade/spaces.ts';
-import { suggestQualifier } from '../../core/grade/key.ts';
+import { DARK_FINESSE, pickInfo, suggestQualifier } from '../../core/grade/key.ts';
 import type { V3 } from '../../core/grade/matrix.ts';
 import { runJob } from '../frame-job.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
@@ -23,6 +23,7 @@ function look(v: number[]): string {
 
 export async function colorCmd(argv: string[]): Promise<number> {
   const [sub, ...rest] = argv;
+  if (sub === 'copy' || sub === 'preset' || sub === 'window') return (await import('./color-edit.ts')).colorEditCmd(sub, rest);
   if (sub !== 'sample') throw new UsageError(`unknown "ave color" command "${sub ?? ''}"\nusage: ${usage}`);
   const { values, positionals } = parse(
     rest,
@@ -63,12 +64,20 @@ export async function colorCmd(argv: string[]): Promise<number> {
   // the eyedropper: the area's colors at the input of that layer (an ungraded clip: the frame there)
   const pix = (v.trace?.pixels ?? v.framePixels ?? []) as V3[];
   const suggested = suggestAt !== undefined && pix.length ? suggestQualifier(pix) : undefined;
+  const info = suggested ? pickInfo(pix) : undefined;
+  // why the suggestion looks the way it does (a luma-only qualifier is not a mistake)
+  const notes = info
+    ? [
+        ...(info.neutral ? [`the area is close to neutral (median saturation ${info.medianSat.toFixed(2)}): its hue is noise, so it is selected by luma only`] : []),
+        ...(info.dark ? [`the area is dark (median luma ${info.medianLuma.toFixed(2)}): matte finesse added (denoise ${DARK_FINESSE.denoise}, blur ${DARK_FINESSE.blur}, clean ${DARK_FINESSE.cleanBlack} / ${DARK_FINESSE.cleanWhite}) so the key stays clean on noise`] : []),
+      ]
+    : [];
   delete (v as any).framePixels;
   if (v.trace) delete v.trace.pixels;
   const grade = (clip.props.grade ?? []) as any[];
   const skipped = grade.map((l, i) => ({ i, l })).filter(({ i }) => !v.trace?.stages.some((s: any) => s.layer === i));
   if (values.json) {
-    printJson({ ok: true, clip: clip.id, frame, time: frame / p.fps, at: [x, y, w, h], colorSpace: resolveInputSpace(clip.props.colorSpace), ...v, ...(suggestAt !== undefined ? { suggestedQualifier: suggested ?? null, suggestedFor: suggestAt >= grade0.length ? 'a new layer at the end' : `layer ${suggestAt}` } : {}), skippedLayers: skipped.map(({ i, l }) => ({ layer: i, type: l.type, why: l.enabled === false ? 'disabled' : 'neutral / opacity 0 at this time' })), elapsedMs: Date.now() - t0 });
+    printJson({ ok: true, clip: clip.id, frame, time: frame / p.fps, at: [x, y, w, h], colorSpace: resolveInputSpace(clip.props.colorSpace), ...v, ...(suggestAt !== undefined ? { suggestedQualifier: suggested ?? null, suggestedNotes: notes, pick: info ?? null, suggestedFor: suggestAt >= grade0.length ? 'a new layer at the end' : `layer ${suggestAt}` } : {}), skippedLayers: skipped.map(({ i, l }) => ({ layer: i, type: l.type, why: l.enabled === false ? 'disabled' : 'neutral / opacity 0 at this time' })), elapsedMs: Date.now() - t0 });
     return EXIT.OK;
   }
   out(`clip "${clip.id}" (${clip.type}) frame ${frame} @ ${formatTime(frame / p.fps)}, canvas area ${x},${y} ${w}×${h} px`);
@@ -94,6 +103,7 @@ export async function colorCmd(argv: string[]): Promise<number> {
   if (suggestAt !== undefined) {
     const what = suggestAt >= grade0.length ? 'a new layer at the end of the stack' : `layer ${suggestAt}`;
     out(suggested ? `  suggested qualifier for ${what} (paste into the layer):\n  "qualifier": ${JSON.stringify(suggested)}` : `  no suggestion: the area has no pixels`);
+    for (const n of notes) out(`  note: ${n}`);
   }
   err(`done in ${ms(Date.now() - t0)}`);
   return EXIT.OK;

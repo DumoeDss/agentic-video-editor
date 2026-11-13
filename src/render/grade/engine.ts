@@ -58,6 +58,8 @@ export interface GradeJob {
    * project px. Default: 1 / pxScale (the raster is the frame).
    */
   box?: [number, number, number, number, number, number];
+  /** the graded object's box size (project px): windows written without a shape are centred in it; default: the raster in box px */
+  boxSize?: [number, number];
   /**
    * key view: the key of the layer with this index ("grade" array) instead of the picture — "bw":
    * the key as gray (8-bit, dithered), "highlight": the layer's input where it is selected, gray
@@ -290,9 +292,9 @@ function dataTex(g: GpuHost, d: GradeData): GpuTex {
   return t;
 }
 
-function layerUniforms(l: ActiveLayer, env: GradeEnv): Record<string, UniformValue> {
+function layerUniforms(l: ActiveLayer, env: GradeEnv, box: [number, number]): Record<string, UniformValue> {
   const pre = `L${l.index}_`;
-  return { [`${pre}op`]: l.opacity, ...(l.def.uniforms ? l.def.uniforms(l.p, pre, env) : {}), ...keyUniforms(l.p, pre) };
+  return { [`${pre}op`]: l.opacity, ...(l.def.uniforms ? l.def.uniforms(l.p, pre, env) : {}), ...keyUniforms(l.p, pre, box) };
 }
 
 /** float tables of a layer: its own (curves, LUTs) and those of its key (polygons), by sampler name */
@@ -332,6 +334,7 @@ export function runGrade(g: GpuHost, job: GradeJob): GpuTex {
   const box = job.box ?? [1 / job.pxScale, 0, 0, 1 / job.pxScale, 0, 0];
   const aa = Math.sqrt(Math.abs(box[0] * box[3] - box[1] * box[2])) || 1;
   const boxUni: Record<string, UniformValue> = { aveBoxX: [box[0], box[2], box[4]], aveBoxY: [box[1], box[3], box[5]], aveAA: aa };
+  const boxSize: [number, number] = job.boxSize ?? [W * aa, H * aa];
   const live = new Set<GpuTex>();
   const take = (t: GpuTex) => (live.add(t), t);
   const drop = (t: GpuTex | null) => {
@@ -372,10 +375,10 @@ export function runGrade(g: GpuHost, job: GradeJob): GpuTex {
     if (blurFor && blur) tex[`L${blurFor.index}_blur`] = blur;
     const uni: Record<string, UniformValue> = { aveSeedD: job.seed, aveOff: job.offset, aveMix: job.mix, ...boxUni };
     const keyed = [...pending, ...(afterFx ? [afterFx] : []), ...(matte?.l ? [matte.l] : [])];
-    for (const l of pending) Object.assign(uni, layerUniforms(l, env));
+    for (const l of pending) Object.assign(uni, layerUniforms(l, env, boxSize));
     for (const l of keyed) for (const [name, d] of Object.entries(layerData(l, env))) tex[name] = dataTex(g, d);
-    if (afterFx) Object.assign(uni, { [`L${afterFx.index}_op`]: afterFx.opacity }, keyUniforms(afterFx.p, `L${afterFx.index}_`));
-    if (matte?.l) Object.assign(uni, keyUniforms(matte.l.p, `L${matte.l.index}_`));
+    if (afterFx) Object.assign(uni, { [`L${afterFx.index}_op`]: afterFx.opacity }, keyUniforms(afterFx.p, `L${afterFx.index}_`, boxSize));
+    if (matte?.l) Object.assign(uni, keyUniforms(matte.l.p, `L${matte.l.index}_`, boxSize));
     g.pass(glsl, `color grade (${job.where})`, out, tex, uni, runEnv);
     drop(work);
     drop(fx);
