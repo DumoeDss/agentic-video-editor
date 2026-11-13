@@ -162,8 +162,8 @@ state between frames, so ave's adapter (`src/web/lyric-adapter.ts`) neutralises 
 | per-shot memories (the lyric's last bounding box, for decorations while the text is hidden) | every frame draws with its own copies of the plan's shot objects |
 | `J.glyphs.maxRes` and every cache are global in the engine | every clip has its own engine instance (the engine's scripts run inside a factory function: their `window`, `document`, `Math` are the adapter's) |
 
-Checked by `node scripts/acceptance.ts` (lyric section: 4 workers = 1 worker, `ave check`, the same
-frame twice, warm render browsers of the daemon = a fresh Chrome = the preview page) and by
+Checked by `node scripts/acceptance-lyric.ts` (also run by `scripts/acceptance.ts`: 4 workers = 1 worker,
+`ave check`, the same frame twice, warm render browsers of the daemon = a fresh Chrome = the preview page) and by
 `node scripts/lyric-bench.ts` over 44 configurations — all 27 styles as a text layer, 6 in full mode,
 6 in portrait 9:16 with Chinese lyrics, plain lyrics, the extra / horror parts, `centerFree`,
 `unify` / `typeset` off: 21,040 frames, each the same in order in one page, in a shuffled order after a
