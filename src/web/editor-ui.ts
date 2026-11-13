@@ -10,7 +10,7 @@ import type { LayoutItem } from '../core/layout-check.ts';
 import type { AnimV, Key, RClip, RProject, RTrack } from '../core/types.ts';
 import { attachCanvasEditing, setAnimOp } from './editor-canvas.ts';
 import { reg } from '../core/hub.ts';
-import { t as tx } from '../i18n/index.ts';
+import { t as tx, typeText } from '../i18n/index.ts';
 import { addAdjustment, addComponent, applyEffect, applyTextAnim, applyTransition, createLibrary, DRAG_TYPE, effectsSection, htmlVarsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
 import { drawLyricMarks, isLyric, lyricMarkAt, lyricMarkTip, lyricSection, startLyricDrag, type LyricHost } from './lyric-ui.ts';
 
@@ -60,9 +60,7 @@ const HEAD = 224;
 
 /** This page's id: sent with every write, echoed in the server's 'edited' event (own writes are not reloaded). */
 /** the media fit values and their labels */
-/** a clip or track type as shown (the type itself in English) */
-const typeText = (type: string) => (`type.${type}` in TYPE_KEYS ? tx(`type.${type}` as never) : type);
-const TYPE_KEYS: Record<string, true> = { 'type.video': true, 'type.image': true, 'type.color': true, 'type.gradient': true, 'type.shape': true, 'type.text': true, 'type.audio': true, 'type.group': true, 'type.module': true, 'type.path': true, 'type.comp': true, 'type.adjustment': true, 'type.html': true, 'type.visual': true, 'type.shader': true };
+// clip and track type names: typeText() (src/i18n/index.ts) — i18n-prefix: type.
 const EQ_KEYS = { highpass: 'eq.highpass', lowpass: 'eq.lowpass', lowshelf: 'eq.lowshelf', highshelf: 'eq.highshelf', peak: 'eq.peak' } as const;
 const FIT_KEYS = { cover: 'fit.cover', contain: 'fit.contain', fill: 'fit.fill', none: 'fit.none' } as const;
 

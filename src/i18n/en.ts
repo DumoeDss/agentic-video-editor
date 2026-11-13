@@ -334,6 +334,7 @@ export const en = {
   'type.html': 'html',
   'type.visual': 'visual',
   'type.shader': 'shader',
+  'type.lyricMotion': 'lyricMotion',
   'lib.textAnims': 'Text animations',
   'lib.titles': 'Title components',
   'lib.secTextAnims': 'Text animations ({n})',

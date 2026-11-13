@@ -39,6 +39,8 @@ test('keys: every key the page uses exists, every key is used', () => {
     for (const k of Object.keys(en)) if (s.includes(`'${k}'`)) used.add(k);
     for (const m of s.matchAll(/data-i18n(?:-\w+)?="([\w.-]+)"/g)) used.add(m[1]);
     for (const m of s.matchAll(/\/\/ i18n-keys: ([\w., -]+)/g)) for (const k of m[1].split(/[\s,]+/).filter(Boolean)) used.add(k);
+    // a family of keys picked by name at run time (typeText: "type.<clip type>")
+    for (const m of s.matchAll(/i18n-prefix: ([\w.]+\.)/g)) for (const k of Object.keys(en)) if (k.startsWith(m[1])) used.add(k);
   }
   assert.deepEqual([...used].filter((k) => !(k in en)).sort(), [], 'keys used in the page but not in src/i18n/en.ts');
   assert.deepEqual(Object.keys(en).filter((k) => !used.has(k)).sort(), [], 'keys defined but used nowhere (remove them, or list dynamic ones in an "// i18n-keys: a, b" comment)');
@@ -111,6 +113,12 @@ test('language: browser languages, interpolation, fallback to the key text', () 
   assert.equal(itemText('transition', 'pageCurl', 'the page curls').name, 'pageCurl', 'English: the id, as in the project file');
   assert.equal(categoryText('blur'), 'blur');
   assert.equal(paramText('radius'), 'radius');
+});
+
+test('every clip type and track type has a name in the catalogs (inspector titles, track tooltips)', async () => {
+  const { reg } = await import('../src/core/hub.ts');
+  const missing = [...reg().clipTypes.list().map((c: any) => c.name), 'visual', 'audio'].filter((n) => !(`type.${n}` in en));
+  assert.deepEqual(missing, [], 'add "type.<name>" to src/i18n/en.ts and zh-CN.ts');
 });
 
 test('library: every transition and effect it lists, its category, parameters and choices have Chinese', async () => {

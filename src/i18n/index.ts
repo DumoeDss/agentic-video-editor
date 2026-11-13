@@ -71,6 +71,15 @@ export function setLang(l: Lang): void {
 }
 
 /** The text of a key in the current language, with {name} placeholders filled. */
+/**
+ * A clip or track type ("video", "lyricMotion" …) in the current language: its "type.<name>" text
+ * when the catalogs have one (test/i18n.test.ts: every registered clip type does), else the type itself.
+ */
+export function typeText(type: string): string {
+  const k = `type.${type}`;
+  return k in en ? t(k as MessageKey) : type;
+}
+
 export function t(key: MessageKey, params?: Record<string, string | number>): string {
   const s = CATALOGS[current][key] ?? en[key] ?? key;
   return params ? s.replace(/\{(\w+)\}/g, (m, k) => (k in params ? String(params[k]) : m)) : s;
