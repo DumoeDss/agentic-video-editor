@@ -12,7 +12,7 @@ export const PREVIEW_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ave editor</title>
+<title data-i18n="app.title">ave editor</title>
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -31,6 +31,7 @@ export const PREVIEW_HTML = `<!doctype html>
   header { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 16px; background: var(--s1); border-bottom: 1px solid var(--line); }
   header .name { font-weight: 600; letter-spacing: .01em; }
   header .file { color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .langsel { height: 22px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--line2); background: var(--s2); color: var(--text2); font-size: 11px; }
   .pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .02em; background: var(--s2); color: var(--text2); white-space: nowrap; }
   .pill.ok { color: #06140d; background: var(--ok); } .pill.warn { color: #1b1200; background: var(--warn); } .pill.err { color: #fff; background: var(--err); }
   #issues { display: none; max-height: 30vh; overflow: auto; background: #241215; border-bottom: 1px solid #4d2228; padding: 8px 16px; font: 12px/1.5 var(--mono); }
@@ -196,55 +197,56 @@ export const PREVIEW_HTML = `<!doctype html>
 </head>
 <body>
   <header>
-    <span class="name" id="pname">ave editor</span>
+    <span class="name" id="pname" data-i18n="app.title">ave editor</span>
     <span class="file" id="pfile"></span>
-    <span class="pill" id="status">loading</span>
+    <span class="pill" id="status" data-i18n="status.loading">loading</span>
     <span class="pill" id="health">…</span>
+    <select id="lang" class="langsel" data-i18n-title="app.lang" data-i18n-aria="app.lang"></select>
   </header>
   <div id="issues"></div>
-  <div id="viewer"><canvas id="canvas" width="1920" height="1080" title="click: select · drag: move · handles: scale / rotate · double-click a text: edit it · drop a media file to add it"></canvas><div id="loading"><span id="loadingtext">loading frame…</span></div><div id="toast"></div></div>
+  <div id="viewer"><canvas id="canvas" width="1920" height="1080" data-i18n-title="viewer.canvasTip"></canvas><div id="loading"><span id="loadingtext" data-i18n="status.loadingFrame">loading frame…</span></div><div id="toast"></div></div>
   <div id="controls">
-    <button class="btn" id="bstart" title="Home">⏮</button>
-    <button class="btn" id="bprev" title="previous frame (←)">◀︎|</button>
-    <button class="btn" id="bplay" title="play / pause (Space)">▶</button>
-    <button class="btn" id="bnext" title="next frame (→)">|▶︎</button>
-    <span id="time" title="click to copy">00:00.000</span>
+    <button class="btn" id="bstart" data-i18n-title="ctl.home">⏮</button>
+    <button class="btn" id="bprev" data-i18n-title="ctl.prev">◀︎|</button>
+    <button class="btn" id="bplay" data-i18n-title="ctl.play">▶</button>
+    <button class="btn" id="bnext" data-i18n-title="ctl.next">|▶︎</button>
+    <span id="time" data-i18n-title="ctl.copyTime">00:00.000</span>
     <span id="frameinfo">f0</span>
-    <span class="hint">Space play · ←/→ frame · C copy time · Ctrl+Z / Ctrl+Shift+Z undo / redo · Del delete · Ctrl+wheel zoom · edits are written to the project file</span>
+    <span class="hint" data-i18n="ctl.hint"></span>
   </div>
-  <div id="edgrip" title="drag: height of the editor (timeline, inspector, library)"></div>
+  <div id="edgrip" data-i18n-title="ctl.edgrip"></div>
   <div id="editor">
     <div id="edbar">
-      <button class="btn" id="bundo" title="undo (Ctrl+Z)" disabled>↶ Undo</button>
-      <button class="btn" id="bredo" title="redo (Ctrl+Shift+Z)" disabled>↷ Redo</button>
+      <button class="btn" id="bundo" data-i18n="bar.undo" data-i18n-title="bar.undoTip" disabled></button>
+      <button class="btn" id="bredo" data-i18n="bar.redo" data-i18n-title="bar.redoTip" disabled></button>
       <span class="sep"></span>
-      <span class="label">Zoom</span><input id="zoom" class="slider" type="range" min="0" max="1000" value="0" title="Ctrl+wheel over the timeline">
-      <button class="btn" id="bfit" title="fit the whole film">Fit</button>
+      <span class="label" data-i18n="bar.zoom"></span><input id="zoom" class="slider" type="range" min="0" max="1000" value="0" data-i18n-title="bar.zoomTip">
+      <button class="btn" id="bfit" data-i18n="bar.fit" data-i18n-title="bar.fitTip"></button>
       <span class="sep"></span>
-      <button class="btn" id="baddclip" title="add a text, color, shape or media file at the playhead">+ Clip</button>
-      <button class="btn" id="baddtrack" title="add a picture or audio track">+ Track</button>
+      <button class="btn" id="baddclip" data-i18n="bar.addClip" data-i18n-title="bar.addClipTip"></button>
+      <button class="btn" id="baddtrack" data-i18n="bar.addTrack" data-i18n-title="bar.addTrackTip"></button>
       <input type="file" id="mediafile" accept="video/*,audio/*,image/*" hidden>
       <span class="sep"></span>
-      <span class="busy-chip" id="busychip">Saving…</span>
-      <span class="monitor-chip" id="monchip" title="solo / monitor mute are listening aids: not written to the project file, the render is unaffected">Monitoring only — not saved</span>
+      <span class="busy-chip" id="busychip" data-i18n="bar.saving"></span>
+      <span class="monitor-chip" id="monchip" data-i18n="bar.monitorOnly" data-i18n-title="bar.monitorOnlyTip"></span>
       <span class="grow"></span>
-      <div class="master" title="master output after the master stage (what the render writes)">
-        <button class="btn" id="bmaster" title="loudness target, true-peak ceiling, limiter">Master</button>
+      <div class="master" data-i18n-title="bar.masterTip">
+        <button class="btn" id="bmaster" data-i18n="bar.master" data-i18n-title="bar.masterBtnTip"></button>
         <div class="meter-h" id="mmeter"><i></i></div>
-        <span class="num" id="mshort" title="short-term loudness (last 3 s) at the playhead">S —</span>
-        <span class="num" id="mint" title="integrated loudness of the whole film">I —</span>
-        <span class="lim" id="mlim" title="the master limiter is reducing peaks here">LIM</span>
+        <span class="num" id="mshort" data-i18n-title="bar.shortTip">S —</span>
+        <span class="num" id="mint" data-i18n-title="bar.intTip">I —</span>
+        <span class="lim" id="mlim" data-i18n-title="bar.limTip">LIM</span>
       </div>
     </div>
     <div id="edmain">
       <div id="tl" tabindex="0">
-        <div id="ruler"><div class="corner label">Tracks</div><canvas id="rulercv"></canvas></div>
+        <div id="ruler"><div class="corner label" data-i18n="tl.tracks"></div><canvas id="rulercv"></canvas></div>
         <div id="rows"></div>
         <div id="hscroll"><div></div></div>
         <div id="playhead"></div>
       </div>
-      <div id="side"><div id="sidegrip" title="drag: width of the panel"></div><div id="sidetabs"><button id="tabinsp" class="on">Inspector</button><button id="tablib" title="transitions and effects: drag onto the timeline">Library</button></div>
-      <aside id="insp"><h3>Mixer</h3><div class="sub">Select an audio clip or a track header to edit its sound. Drag the line on an audio clip to shape its volume; click the line to add a point, right-click a point to delete it or change its curve. Drag the top corners for fades.</div></aside>
+      <div id="side"><div id="sidegrip" data-i18n-title="side.gripTip"></div><div id="sidetabs"><button id="tabinsp" class="on" data-i18n="side.inspector"></button><button id="tablib" data-i18n="side.library" data-i18n-title="side.libraryTip"></button></div>
+      <aside id="insp"><h3 data-i18n="insp.mixer"></h3><div class="sub" data-i18n="insp.mixerHelp"></div></aside>
       <div id="lib" hidden></div></div>
     </div>
   </div>

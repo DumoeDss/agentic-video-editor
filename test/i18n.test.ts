@@ -1,0 +1,99 @@
+// Round 10A: the editor's interface language. Every text the page shows comes from src/i18n/;
+// these tests find a missing translation, a key used but not defined (or defined but unused), and
+// English text written straight into the page code instead of a catalog key.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import '../src/core/registries.ts';
+import { en } from '../src/i18n/en.ts';
+import { zhCN } from '../src/i18n/zh-CN.ts';
+import { detectLang, setLang, t, itemText, categoryText, paramText } from '../src/i18n/index.ts';
+
+const root = path.resolve(import.meta.dirname, '..');
+/** The files whose visible text must come from the catalogs. */
+export const UI_FILES = ['src/server/preview-html.ts', 'src/web/preview-entry.ts'];
+const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8');
+const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+
+test('catalogs: every key in 简体中文, nothing empty, the same {placeholders}', () => {
+  const ek = Object.keys(en).sort();
+  const zk = Object.keys(zhCN).sort();
+  assert.deepEqual(zk.filter((k) => !(k in en)), [], 'keys only in zh-CN');
+  assert.deepEqual(ek.filter((k) => !(k in zhCN)), [], 'keys missing in zh-CN');
+  for (const k of ek) {
+    const e = (en as Record<string, string>)[k];
+    const z = (zhCN as Record<string, string>)[k];
+    assert.ok(e.trim() && z.trim(), `empty text: ${k}`);
+    assert.deepEqual(placeholders(z), placeholders(e), `placeholders of ${k}: en ${e} / zh ${z}`);
+  }
+});
+
+test('keys: every key the page uses exists, every key is used', () => {
+  const used = new Set<string>();
+  const files = [...UI_FILES, ...fs.readdirSync(path.join(root, 'src', 'web')).map((f) => `src/web/${f}`)].filter((f, i, a) => a.indexOf(f) === i && f.endsWith('.ts'));
+  for (const f of files) {
+    const s = read(f);
+    for (const m of s.matchAll(/\bt\(\s*'([\w.-]+)'/g)) used.add(m[1]);
+    for (const m of s.matchAll(/data-i18n(?:-\w+)?="([\w.-]+)"/g)) used.add(m[1]);
+    for (const m of s.matchAll(/\/\/ i18n-keys: ([\w., -]+)/g)) for (const k of m[1].split(/[\s,]+/).filter(Boolean)) used.add(k);
+  }
+  assert.deepEqual([...used].filter((k) => !(k in en)).sort(), [], 'keys used in the page but not in src/i18n/en.ts');
+  assert.deepEqual(Object.keys(en).filter((k) => !used.has(k)).sort(), [], 'keys defined but used nowhere (remove them, or list dynamic ones in an "// i18n-keys: a, b" comment)');
+});
+
+/** English words in a string literal (after taking out ${…} and all-caps abbreviations). */
+const wordy = (lit: string) => /[A-Za-z]*[a-z][A-Za-z]*[a-z][A-Za-z]*[a-z]/.test(lit.replace(/\$\{[^}]*\}/g, '').replace(/\b[A-Z0-9]{2,}\b/g, ''));
+const LIT = String.raw`('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|\`(?:[^\`\\]|\\.)*\`)`;
+const RULES: Array<[string, RegExp]> = [
+  ['textContent =', new RegExp(String.raw`\btextContent\s*=\s*` + LIT, 'g')],
+  ['.title =', new RegExp(String.raw`\.title\s*=\s*` + LIT, 'g')],
+  ['.placeholder =', new RegExp(String.raw`\.placeholder\s*=\s*` + LIT, 'g')],
+  ['toast(…)', new RegExp(String.raw`\btoast\(\s*` + LIT, 'g')],
+  ['setStatus(…)', new RegExp(String.raw`\bsetStatus\(\s*` + LIT, 'g')],
+  ["el(tag, cls, text)", new RegExp(String.raw`\bel\(\s*'[\w-]+'\s*,\s*'[^']*'\s*,\s*` + LIT, 'g')],
+  ['field(label, …)', new RegExp(String.raw`\bfield\(\s*` + LIT, 'g')],
+  ['menu item', new RegExp(String.raw`\[\s*` + LIT + String.raw`\s*,\s*\(\)\s*=>`, 'g')],
+];
+
+test('no English text written straight into the page (use t(…) / data-i18n; "// i18n-ok" marks a deliberate exception)', () => {
+  const found: string[] = [];
+  for (const f of UI_FILES) {
+    const lines = read(f).split('\n');
+    if (f.endsWith('preview-html.ts')) {
+      // the page markup: text between tags and title attributes need data-i18n / data-i18n-title
+      const body = read(f).slice(read(f).indexOf('<body>'));
+      for (const m of body.matchAll(/<(\w+)([^>]*)>([^<]*)</g)) {
+        const [, tag, attrs, text] = m;
+        if (tag === 'script' || tag === 'style') continue;
+        if (wordy(text) && !/data-i18n="/.test(attrs)) found.push(`${f}: <${tag}${attrs.slice(0, 40)}> text "${text.trim().slice(0, 50)}"`);
+        if (/\stitle="/.test(attrs)) found.push(`${f}: <${tag}${attrs.slice(0, 40)}> title attribute (use data-i18n-title)`);
+      }
+      continue;
+    }
+    lines.forEach((line, i) => {
+      if (/^\s*(\/\/|\*|\/\*)/.test(line) || /i18n-ok/.test(line)) return;
+      for (const [what, re] of RULES)
+        for (const m of line.matchAll(re)) {
+          const lit = m[1].slice(1, -1);
+          if (wordy(lit)) found.push(`${f}:${i + 1}: ${what} ${m[1].slice(0, 70)}`);
+        }
+    });
+  }
+  assert.deepEqual(found, []);
+});
+
+test('language: browser languages, interpolation, fallback to the key text', () => {
+  assert.equal(detectLang(['zh-CN', 'en']), 'zh-CN');
+  assert.equal(detectLang(['zh-TW']), 'zh-CN');
+  assert.equal(detectLang(['en-GB', 'zh-CN']), 'en');
+  assert.equal(detectLang(['de-DE', 'zh']), 'zh-CN');
+  assert.equal(detectLang(['fr']), 'en');
+  setLang('zh-CN');
+  assert.equal(t('health.errors', { n: 3 }), '3 个错误');
+  setLang('en');
+  assert.equal(t('health.errors', { n: 3 }), '3 error(s)');
+  assert.equal(itemText('transition', 'pageCurl', 'the page curls').name, 'pageCurl', 'English: the id, as in the project file');
+  assert.equal(categoryText('blur'), 'blur');
+  assert.equal(paramText('radius'), 'radius');
+});

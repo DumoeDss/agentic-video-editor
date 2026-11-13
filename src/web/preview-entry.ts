@@ -13,6 +13,29 @@ import type { RClip, RProject } from '../core/types.ts';
 import { allClips } from '../core/resolve.ts';
 import { CLIENT_ID, createEditorUI } from './editor-ui.ts';
 import { collectLayout } from '../render/layout.ts';
+import { LANGS, applyI18n, initLang, lang, storeLang, storedLang, t } from '../i18n/index.ts';
+
+// the interface language first: every text below comes from the catalogs (src/i18n/, docs/i18n.md)
+initLang();
+applyI18n(document);
+{
+  const sel = document.getElementById('lang') as HTMLSelectElement | null;
+  if (sel) {
+    const stored = storedLang();
+    for (const [id, label] of [['auto', t('app.langAuto')], ...LANGS.map((l) => [l.id, l.label])] as Array<[string, string]>) {
+      const o = document.createElement('option');
+      o.value = id;
+      o.textContent = label;
+      o.selected = id === stored;
+      sel.append(o);
+    }
+    sel.onchange = () => {
+      storeLang(sel.value as any);
+      location.reload();
+    };
+    sel.dataset.current = lang();
+  }
+}
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('canvas');
@@ -67,7 +90,7 @@ function displayScale(): number {
 }
 
 function timecode(f: number) {
-  return `${formatTime(f / project!.fps)} (frame ${f})`;
+  return t('time.frame', { time: formatTime(f / project!.fps), frame: f });
 }
 
 async function copyTimecode() {
@@ -75,7 +98,7 @@ async function copyTimecode() {
   const text = timecode(frame);
   try {
     await navigator.clipboard.writeText(text);
-    toast(`copied: ${text}`);
+    toast(t('toast.copied', { text }));
   } catch {
     toast(text);
   }
@@ -112,7 +135,7 @@ function showLoading(f: number | null) {
     const r = canvas.getBoundingClientRect();
     const v = viewer.getBoundingClientRect();
     Object.assign(el.style, { left: `${r.left - v.left}px`, top: `${r.top - v.top}px`, width: `${r.width}px`, height: `${r.height}px` });
-    $('loadingtext').textContent = `extracting exact video frame for f${f}…`;
+    $('loadingtext').textContent = t('status.extracting', { frame: f });
     el.classList.add('show');
   }, 80);
 }
@@ -126,7 +149,7 @@ async function drawExact() {
   media.approximate = false;
   const ready = media.isReady(f);
   if (!ready) {
-    setStatus(`loading f${f}…`, 'warn');
+    setStatus(t('status.loadingF', { frame: f }), 'warn');
     showLoading(f);
   }
   if (needsServerFrames()) {
@@ -145,12 +168,12 @@ async function drawExact() {
       ctx.restore();
       bmp.close();
       showLoading(null);
-      setStatus('exact frame (rendered by the server: this browser has no HTML-in-Canvas)', 'ok');
+      setStatus(t('status.exactServer'), 'ok');
       (window as any).__avePreview.lastExact = f;
       return;
     } catch (e) {
       console.error(e);
-      setStatus('server frame failed: drawn here with foreignObject (may differ from the export)', 'warn');
+      setStatus(t('status.serverFrameFailed'), 'warn');
     }
   }
   try {
@@ -158,7 +181,7 @@ async function drawExact() {
   } catch (e) {
     if (seq === exactSeq) {
       showLoading(null);
-      setStatus('media error', 'err');
+      setStatus(t('status.mediaError'), 'err');
     }
     console.error(e);
     return;
@@ -167,7 +190,7 @@ async function drawExact() {
   sizeCanvas(1);
   renderFrame(rendererFor(1), ctx, f);
   showLoading(null);
-  setStatus('exact frame', 'ok');
+  setStatus(t('status.exact'), 'ok');
   (window as any).__avePreview.lastExact = f;
   schedulePrefetch(f);
 }
@@ -314,7 +337,7 @@ function startPlayback() {
   playing = true;
   showLoading(null);
   $('bplay').textContent = '❚❚';
-  setStatus('playing (approx. video frames)', 'warn');
+  setStatus(t('status.playing'), 'warn');
   media!.videoOverride = (clip, asset, time) => {
     const v = videoFor(clip, asset);
     const speed = clip.props.speed ?? 1;
@@ -454,19 +477,19 @@ function showIssues(issues: Issue[]) {
   const warnings = issues.filter((i) => i.severity === 'warning');
   const h = $('health');
   if (errors.length) {
-    h.textContent = `${errors.length} error(s)`;
+    h.textContent = t('health.errors', { n: errors.length });
     h.className = 'pill err';
   } else if (warnings.length) {
-    h.textContent = `${warnings.length} warning(s)`;
+    h.textContent = t('health.warnings', { n: warnings.length });
     h.className = 'pill warn';
   } else {
-    h.textContent = 'valid';
+    h.textContent = t('health.valid');
     h.className = 'pill ok';
   }
   box.innerHTML = '';
   if (errors.length) {
     const head = document.createElement('div');
-    head.textContent = 'Project file has errors — showing the last valid version:';
+    head.textContent = t('issues.head');
     box.appendChild(head);
   }
   for (const i of [...errors, ...warnings]) {
@@ -496,7 +519,7 @@ async function loadProject() {
   showIssues(j.issues ?? []);
   $('pfile').textContent = j.file;
   if (!j.project) {
-    setStatus('invalid project', 'err');
+    setStatus(t('status.invalid'), 'err');
     return;
   }
   const wasPlaying = playing;
@@ -508,7 +531,7 @@ async function loadProject() {
     const hf = frameFromHash();
     if (hf !== null) frame = Math.max(0, Math.min(project.frameCount - 1, hf));
   }
-  $('pname').textContent = project.name ?? 'ave editor';
+  $('pname').textContent = project.name ?? t('app.title');
   media?.dispose();
   for (const v of videos.values()) v.removeAttribute('src');
   videos.clear();
@@ -549,7 +572,7 @@ function connectEvents() {
       }
       if ((hello.build && MY_BUILD && hello.build !== MY_BUILD) || (hello.instance && serverInstance && hello.instance !== serverInstance)) {
         es.close();
-        setStatus('the preview server was updated or restarted — reloading the page', 'warn');
+        setStatus(t('status.serverRestarted'), 'warn');
         location.reload();
         return;
       }
@@ -557,7 +580,7 @@ function connectEvents() {
       delay = 1000;
       if (down) {
         down = false;
-        void loadProject().then(() => toast('reconnected to the preview server'));
+        void loadProject().then(() => toast(t('toast.reconnected')));
       }
     });
     // another tab (or this one) wrote an edit: catch up quietly when it is not ours
@@ -583,13 +606,13 @@ function connectEvents() {
       } catch {
         /* older server */
       }
-      void loadProject().then(() => toast(reason ? `reloaded: ${reason}` : 'project reloaded'));
+      void loadProject().then(() => toast(reason ? t('toast.reloadedBecause', { reason }) : t('toast.reloaded')));
     });
     es.onerror = () => {
       es.close();
       if (!down && playing) pause('server disconnected');
       down = true;
-      setStatus(`server disconnected — retrying in ${Math.round(delay / 1000)} s`, 'err');
+      setStatus(t('status.disconnected', { s: Math.round(delay / 1000) }), 'err');
       setTimeout(open, delay);
       delay = Math.min(delay * 2, 8000);
     };
