@@ -3,6 +3,8 @@
 // <command> …` without installing (run from anywhere; paths are resolved against the current folder).
 // Node >= 22.18 strips TypeScript types natively, so there is no build step.
 
+import { fileURLToPath } from 'node:url';
+
 // Plain JavaScript up to here, so that an old Node or a checkout without `npm install` gets a sentence
 // saying what to do instead of a stack trace.
 const [major, minor] = process.versions.node.split('.').map(Number);
@@ -16,9 +18,9 @@ try {
 } catch (e) {
   const m = /Cannot find (?:package|module) '([^']+)'/.exec(String(e?.message ?? e));
   if (e?.code === 'ERR_MODULE_NOT_FOUND' && m && !m[1].startsWith('.') && !/[\\/]src[\\/]/.test(m[1])) {
-    const dir = new URL('.', import.meta.url);
+    const dir = fileURLToPath(new URL('.', import.meta.url));
     console.error(`ave's npm packages are not installed (missing: ${m[1]}).`);
-    console.error(`Run "npm install" in ${decodeURIComponent(dir.pathname.replace(/^\/([A-Za-z]:)/, '$1'))} and run the command again; then "ave doctor" checks the rest (ffmpeg, Chrome/Edge, disk space).`);
+    console.error(`Run "npm install" in ${dir} and run the command again; then "ave doctor" checks the rest (ffmpeg, Chrome/Edge, disk space).`);
     process.exit(3);
   }
   throw e;

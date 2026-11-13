@@ -30,7 +30,10 @@ export interface LoadResult {
   issues: Issue[];
 }
 
-function missingFileMessage(abs: string, src: string): string {
+/** "examples/assets/…": the example media, made by a script (one hint per load is enough). */
+const isExampleMedia = (abs: string) => path.resolve(abs).toLowerCase().startsWith(path.join(TOOL_ROOT, 'examples', 'assets').toLowerCase() + path.sep);
+
+function missingFileMessage(abs: string, src: string, hint: { given: boolean }): string {
   let msg = `file not found: ${abs}`;
   if (!path.isAbsolute(src)) msg += ` (from "${src}", relative to the project file's folder)`;
   const dir = path.dirname(abs);
@@ -44,8 +47,10 @@ function missingFileMessage(abs: string, src: string): string {
     }
   } else msg += `; folder does not exist: ${dir}`;
   // the example media are made by a script, not stored in the repository
-  if (path.resolve(abs).toLowerCase().startsWith(path.join(TOOL_ROOT, 'examples', 'assets').toLowerCase() + path.sep))
+  if (isExampleMedia(abs) && !hint.given) {
+    hint.given = true;
     msg += ' — the example media are generated, not part of the checkout: run "npm run assets" once in the ave folder (ffmpeg, ~20 s)';
+  }
   return msg;
 }
 
@@ -82,11 +87,12 @@ export async function loadProject(file: string, stack: string[] = [], text?: str
   const refs = collectMediaRefs(input);
   const kindOf = new Map(refs.map((r) => [r.src, r.kind]));
   const nestedProjects = new Map<string, RProject>();
+  const assetsHint = { given: false };
   await Promise.all(
     [...new Set(refs.map((r) => r.src))].map(async (src) => {
       const p = path.resolve(dir, src);
       if (!fs.existsSync(p)) {
-        media.set(src, { abs: p, error: missingFileMessage(p, src) });
+        media.set(src, { abs: p, error: missingFileMessage(p, src, assetsHint) });
         return;
       }
       if (kindOf.get(src) === 'comp') {
