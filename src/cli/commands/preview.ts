@@ -36,7 +36,8 @@ export async function previewCmd(argv: string[]): Promise<number> {
   out('watching the project file and its media for changes; Ctrl+C to stop');
   // an editing session ends in a render: have its browsers started in the render daemon now
   if (load.project && !process.env.AVE_NO_DAEMON) {
-    const hasModules = Object.values(load.project.assets).some((a) => a.kind === 'module');
+    // (the same count as render.ts: CPU-only modules such as lyric motion clips do not count)
+    const hasModules = Object.values(load.project.assets).some((a) => a.kind === 'module' && !a.cpu);
     void prewarmBrowsers(browserNeeds(load.project), Math.max(1, Math.min(hasModules ? 2 : 4, Math.floor(os.cpus().length / 4))));
   }
   if (values.open) {
