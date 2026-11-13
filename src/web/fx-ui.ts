@@ -13,6 +13,7 @@ import type { EffectDef, TransitionDef } from '../core/plugin-types.ts';
 import type { AssetInfo, RClip, RProject, RTrack } from '../core/types.ts';
 import { createFrameRenderer, ctx2d, renderFrame, type FrameRenderer } from '../render/renderer.ts';
 import { dropInEffect } from '../plugins/effects/drop-in.ts';
+import { categoryText, itemText, paramText, t as tx, valueText } from '../i18n/index.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -76,9 +77,9 @@ export async function addComponent(host: FxHost, track: RTrack, t: number, ref: 
   try {
     const r = await fetch('/api/components/use', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ref) });
     j = await r.json();
-    if (!r.ok) return host.toast(j.error ?? `could not use the component "${ref.id}"`, true);
+    if (!r.ok) return host.toast(j.error ?? tx('lib.cannotUse', { id: ref.id }), true);
   } catch (e) {
-    return host.toast(`could not use the component "${ref.id}": ${(e as Error).message}`, true);
+    return host.toast(tx('lib.cannotUseWhy', { id: ref.id, msg: (e as Error).message }), true);
   }
   const start = r3(Math.round(Math.max(0, t) * p.fps) / p.fps);
   const clip: Record<string, unknown> = { id: host.uniqueId(ref.id), type: 'html', src: j.src, start, duration: r3(Math.max(1 / p.fps, j.duration ?? 4)) };
@@ -88,8 +89,8 @@ export async function addComponent(host: FxHost, track: RTrack, t: number, ref: 
   }
   // its script uses GSAP callbacks: rendered in time order (what a callback wrote is that of the frame before)
   if (j.sequential) clip.sequential = true;
-  await host.commit([{ op: 'insert', path: ['tracks', track.index, 'clips'], index: track.clips.length, value: clip }], `component ${ref.id}`);
-  if (j.copied) host.toast(`"${j.title ?? ref.id}" was copied into the project's components/ folder`);
+  await host.commit([{ op: 'insert', path: ['tracks', track.index, 'clips'], index: track.clips.length, value: clip }], tx('h.component', { id: ref.id }));
+  if (j.copied) host.toast(tx('lib.copied', { title: j.title ?? ref.id }));
 }
 
 /** What a new effect entry starts with: its type, plus drop-in values for the few that need them. */
@@ -202,25 +203,25 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
   root.innerHTML = '';
   const search = el('input', 'libsearch') as HTMLInputElement;
   search.type = 'search';
-  search.placeholder = 'Search transitions, effects and components…';
+  search.placeholder = tx('lib.search');
   const kinds = el('div', 'libkinds');
   const cats = el('div', 'libcats');
   const list = el('div', 'liblist');
   const hint = el(
     'div',
     'note',
-    'Drag a transition onto the cut between two clips, an effect onto a clip, a group, or empty track space (an adjustment layer), a component onto a picture track. Or select a clip / a transition and click an item. Components: ave import hyperframes (docs/hyperframes.md).',
+    tx('lib.hint'),
   );
   // search and filters stay at the top while the list scrolls; ⤢ makes the library a large panel
   const head = el('div', 'libhead');
   const row = el('div', 'librow');
   const wide = el('button', 'btn', '⤢');
-  wide.title = 'expand the library (more columns and rows; the timeline stays usable for dropping)';
+  wide.title = tx('lib.wideTip');
   wide.onclick = () => {
     const on = host.setLibraryWide?.(!wide.classList.contains('on')) ?? false;
     wide.classList.toggle('on', on);
     wide.textContent = on ? '⤡' : '⤢';
-    wide.title = on ? 'back to the side panel' : 'expand the library (more columns and rows; the timeline stays usable for dropping)';
+    wide.title = on ? tx('lib.narrowTip') : tx('lib.wideTip');
   };
   row.append(search, wide);
   head.append(row, kinds, cats);
@@ -233,10 +234,10 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     ...reg().effects.list().filter((d) => !d.custom && !d.legacy).map((def) => ({ kind: 'effect' as const, def })),
   ];
   const kindBtns: Array<[FxKind | 'all', string]> = [
-    ['all', 'All'],
-    ['transition', 'Transitions'],
-    ['effect', 'Effects'],
-    ['component', 'Components'],
+    ['all', tx('lib.all')],
+    ['transition', tx('lib.transitions')],
+    ['effect', tx('lib.effects')],
+    ['component', tx('lib.components')],
   ];
   // imported components (the project's and this machine's library), listed by the server
   let lastComps = '';
@@ -298,14 +299,17 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     step();
   };
 
+  const shownName = (it: Item) => (it.kind === 'transition' || it.kind === 'effect' ? itemText(it.kind, it.def.name, it.def.description).name : it.def.name);
+  const shownDesc = (it: Item) => (it.kind === 'transition' || it.kind === 'effect' ? itemText(it.kind, it.def.name, it.def.description).desc : it.def.description);
   function fill() {
     const q = search.value.trim().toLowerCase();
-    const visible = items.filter((it) => (kind === 'all' || it.kind === kind) && (!q || `${it.def.name} ${it.def.description} ${it.def.category ?? ''}`.toLowerCase().includes(q)));
+    // search in both languages: the id, the description, the shown name and category
+    const visible = items.filter((it) => (kind === 'all' || it.kind === kind) && (!q || `${it.def.name} ${it.def.description} ${it.def.category ?? ''} ${shownName(it)} ${shownDesc(it)} ${categoryText(it.def.category ?? 'basic')}`.toLowerCase().includes(q)));
     // category chips of what is visible
     cats.innerHTML = '';
     const catNames = [...new Set(visible.map((it) => it.def.category ?? 'basic'))].sort();
     for (const c of ['all', ...catNames]) {
-      const b = el('button', `chip small${c === cat ? ' on' : ''}`, c);
+      const b = el('button', `chip small${c === cat ? ' on' : ''}`, c === 'all' ? tx('lib.allCats') : categoryText(c));
       b.onclick = () => {
         cat = c;
         fill();
@@ -318,7 +322,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     for (const it of shown) {
       if (it.kind !== lastKind) {
         const n = shown.filter((x) => x.kind === it.kind).length;
-        list.append(el('div', 'libsec', it.kind === 'transition' ? `Transitions (${n})` : it.kind === 'effect' ? `Effects (${n})` : `Components (${n})`));
+        list.append(el('div', 'libsec', tx(it.kind === 'transition' ? 'lib.secTransitions' : it.kind === 'effect' ? 'lib.secEffects' : 'lib.secComponents', { n })));
         lastKind = it.kind;
       }
       if (it.comp) {
@@ -327,7 +331,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       }
       const card = el('div', 'fxitem');
       card.draggable = true;
-      card.title = `${it.def.name}: ${it.def.description}\n${it.kind === 'transition' ? 'drag onto a cut between two clips' : 'drag onto a clip, a group or empty track space'} · click: apply to the selection`;
+      card.title = `${shownName(it)}${shownName(it) !== it.def.name ? ` (${it.def.name})` : ''}: ${shownDesc(it)}\n${tx(it.kind === 'transition' ? 'lib.dragTransition' : 'lib.dragEffect')}`;
       card.dataset.kind = it.kind;
       card.dataset.type = it.def.name;
       const cv = el('canvas', 'thumb') as HTMLCanvasElement;
@@ -336,7 +340,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       cv.dataset.kind = it.kind;
       cv.dataset.type = it.def.name;
       io.observe(cv);
-      const name = el('div', 'fxname', it.def.name);
+      const name = el('div', 'fxname', shownName(it));
       const tag = el('span', `fxtag ${it.def.gpu ? 'gpu' : ''}`, it.def.gpu ? 'gpu' : '2d');
       name.append(tag);
       card.append(cv, name);
@@ -351,7 +355,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       card.onclick = () => void applyToSelection(host, it.kind, it.def.name);
       list.append(card);
     }
-    if (!shown.length) list.append(el('div', 'note', kind === 'component' ? 'No components yet: ave import hyperframes <name> (docs/hyperframes.md).' : 'Nothing matches.'));
+    if (!shown.length) list.append(el('div', 'note', kind === 'component' ? tx('lib.noComponents') : tx('lib.nothing')));
   }
   /** an imported component: its poster (rendered at import); drag onto a picture track, click: at the playhead */
   function componentCard(c: ComponentItem): HTMLElement {
@@ -359,13 +363,13 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     card.draggable = true;
     card.dataset.kind = 'component';
     card.dataset.type = c.id;
-    card.title = `${c.title}: ${c.description}\n${c.where === 'project' ? "in the project's components/ folder" : 'in the library (copied into the project when used)'} · ${c.duration} s${c.vars.length ? ` · vars: ${c.vars.join(', ')}` : ''}\nlicense: ${c.license}\ndrag onto a picture track · click: add at the playhead`;
+    card.title = `${c.title}: ${c.description}\n${tx(c.where === 'project' ? 'lib.inProject' : 'lib.inLibrary')} · ${c.duration} s${c.vars.length ? ` · ${tx('lib.vars', { list: c.vars.join(', ') })}` : ''}\n${tx('lib.license', { license: c.license })}\n${tx('lib.dragComponent')}`;
     const img = el('img', 'thumb') as HTMLImageElement;
     img.alt = c.title;
     img.draggable = false;
     if (c.poster) img.src = `/api/components/poster?where=${encodeURIComponent(c.where)}&id=${encodeURIComponent(c.id)}`;
     const name = el('div', 'fxname', c.title);
-    name.append(el('span', 'fxtag', c.where === 'project' ? 'project' : 'html'));
+    name.append(el('span', 'fxtag', c.where === 'project' ? tx('lib.tagProject') : 'html'));
     card.append(img, name);
     card.ondragstart = (e) => {
       e.dataTransfer!.setData(DRAG_TYPE.component, JSON.stringify({ id: c.id, where: c.where }));
@@ -374,7 +378,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     };
     card.onclick = () => {
       const t = host.topVisualTrack();
-      if (!t) return host.toast('add a picture track first', true);
+      if (!t) return host.toast(tx('ed.needPictureTrack'), true);
       void addComponent(host, t, host.playT(), { id: c.id, where: c.where });
     };
     return card;
@@ -421,11 +425,11 @@ export async function applyTransition(host: FxHost, b: RClip, type: string): Pro
   const p = host.project();
   if (!p) return;
   const a = leftNeighbour(p, b);
-  if (!a) return host.toast(`"${b.id}" has no clip ending right where it starts: a transition needs two clips back to back`, true);
+  if (!a) return host.toast(tx('lib.noNeighbour', { id: b.id }), true);
   const cur = b.props.transitionIn as Record<string, unknown> | undefined;
   const fit = r3(Math.max(1 / p.fps, Math.min(0.8, 2 * Math.min(a.duration, b.duration) * 0.9)));
   const value = cur ? { type, duration: cur.duration ?? fit, ...(cur.align ? { align: cur.align } : {}) } : { type, duration: fit };
-  await host.commit([{ op: 'set', path: [...b.jsonPath, 'transitionIn'], value }], `${type} into ${b.id}`);
+  await host.commit([{ op: 'set', path: [...b.jsonPath, 'transitionIn'], value }], tx('h.transitionInto', { type, id: b.id }));
   host.selectSeam(b);
 }
 
@@ -444,7 +448,7 @@ export async function addAdjustment(host: FxHost, track: RTrack, t: number, type
   const id = host.uniqueId('adjust');
   const start = r3(Math.round(Math.max(0, Math.min(t, p.duration - 0.5)) * p.fps) / p.fps);
   const duration = r3(Math.max(0.5, Math.min(3, p.duration - start)));
-  await host.commit([{ op: 'insert', path: ['tracks', track.index, 'clips'], index: track.clips.length, value: { id, type: 'adjustment', start, duration, filters: [newEffectEntry(type)] } }], `adjustment layer (${type})`);
+  await host.commit([{ op: 'insert', path: ['tracks', track.index, 'clips'], index: track.clips.length, value: { id, type: 'adjustment', start, duration, filters: [newEffectEntry(type)] } }], tx('h.adjustment', { type }));
 }
 
 /** Click on a library item: apply it to what is selected. */
@@ -453,13 +457,13 @@ export async function applyToSelection(host: FxHost, kind: FxKind, type: string)
   if (!p) return;
   if (kind === 'transition') {
     const b = host.selectedSeam() ?? host.selectedClip();
-    if (!b) return host.toast('select a clip (the one after the cut) or a transition first — or drag the transition onto a cut');
+    if (!b) return host.toast(tx('lib.selectFirst'));
     return applyTransition(host, b, type);
   }
   const c = host.selectedClip();
   if (c && reg().clipTypes.get(c.type)?.track === 'visual') return applyEffect(host, c, type);
   const t = host.topVisualTrack();
-  if (!t) return host.toast('add a picture track first', true);
+  if (!t) return host.toast(tx('ed.needPictureTrack'), true);
   return addAdjustment(host, t, host.playT(), type);
 }
 
@@ -469,7 +473,8 @@ function paramControl(meta: ParamMeta | undefined, value: unknown, onCommit: (v:
   if (meta?.kind === 'enum') {
     const s = el('select') as HTMLSelectElement;
     for (const o of meta.options ?? []) {
-      const op = el('option', '', o) as HTMLOptionElement;
+      const op = el('option', '', valueText(o)) as HTMLOptionElement;
+      op.value = o;
       op.selected = o === value;
       s.append(op);
     }
@@ -557,17 +562,17 @@ function paramRows(host: FxHost, def: TransitionDef | EffectDef, entry: Record<s
     const keyed = isKeyframed(cur as any);
     const shown = keyed ? evalAnim(cur as any, local) : (cur ?? meta?.default);
     const row = el('div', 'field');
-    const lbl = el('span', '', name);
-    lbl.title = meta?.description ?? '';
-    const ctl = paramControl(meta, shown, (v) => void host.commit([setAnimAt([...base, name], cur, v, local, p.fps)], `${name} of ${label}`));
+    const lbl = el('span', '', paramText(name));
+    lbl.title = `${name}${meta?.description ? ` — ${meta.description}` : ''}`;
+    const ctl = paramControl(meta, shown, (v) => void host.commit([setAnimAt([...base, name], cur, v, local, p.fps)], tx('h.propOf', { prop: paramText(name), id: label })));
     const side = el('span', 'unitkey');
     if (meta?.unit) side.append(el('span', 'num', meta.unit));
     if (meta?.animatable) {
       const btn = el('button', `btn tbtn key${keyed ? ' on' : ''}`, keyed ? '◆' : '◇');
-      btn.title = keyed ? `${(cur as any).kf.length} keyframes · click: key at the playhead` : 'animate: make a keyframe at the playhead';
+      btn.title = keyed ? tx('lib.keyedTip', { n: (cur as any).kf.length }) : tx('ed.animateTip');
       btn.onclick = () => {
         const v = shown ?? meta.default;
-        void host.commit([keyed ? setAnimAt([...base, name], cur, v, local, p.fps) : { op: 'set', path: [...base, name], value: [{ t: r3(Math.max(0, local)), v }] }], `key ${name} of ${label}`);
+        void host.commit([keyed ? setAnimAt([...base, name], cur, v, local, p.fps) : { op: 'set', path: [...base, name], value: [{ t: r3(Math.max(0, local)), v }] }], tx('h.keyOf', { prop: paramText(name), id: label }));
       };
       side.append(btn);
     }
@@ -587,9 +592,9 @@ export function htmlVarsSection(host: FxHost, c: RClip): HTMLElement {
   const sec = el('section');
   const info = c.asset ? p.assets[c.asset]?.html : undefined;
   sec.append(el('div', 'label', 'HTML'));
-  sec.append(el('div', 'note', `${c.props.src !== undefined ? String(c.props.src) : 'inline "html"'} · driver ${String(c.props.driver ?? 'auto')}${c.props.raster && c.props.raster !== 'auto' ? ` · ${c.props.raster}` : ''}`));
+  sec.append(el('div', 'note', `${c.props.src !== undefined ? String(c.props.src) : tx('lib.inlineHtml')} · ${tx('lib.driver', { d: String(c.props.driver ?? 'auto') })}${c.props.raster && c.props.raster !== 'auto' ? ` · ${c.props.raster}` : ''}`));
   if (!info?.vars.length) {
-    sec.append(el('div', 'note', 'The document declares no variables (a <script type="application/json" data-ave-vars> block makes them editable here).'));
+    sec.append(el('div', 'note', tx('lib.noVars')));
     return sec;
   }
   const local = Math.max(0, Math.min(c.duration, host.playT() - c.start));
@@ -603,7 +608,7 @@ export function htmlVarsSection(host: FxHost, c: RClip): HTMLElement {
     const commit = (v: unknown) => void host.commit([set(v)], `${d.name} of ${c.id}`);
     const row = el('div', 'field');
     const lbl = el('span', '', d.label ?? d.name);
-    lbl.title = `${d.name} (${d.type})${d.description ? ` — ${d.description}` : ''} (default ${JSON.stringify(d.default)})`;
+    lbl.title = `${d.name} (${d.type})${d.description ? ` — ${d.description}` : ''} ${tx('lib.default', { v: JSON.stringify(d.default) })}`;
     let ctl: HTMLElement;
     if (d.type === 'text' && d.options) {
       // a choice (hyperframes "enum" variables)
@@ -627,7 +632,7 @@ export function htmlVarsSection(host: FxHost, c: RClip): HTMLElement {
     } else if (d.type === 'image') {
       const i = el('input') as HTMLInputElement;
       i.value = String(shown ?? '');
-      i.placeholder = 'path relative to the project file';
+      i.placeholder = tx('lib.pathPlaceholder');
       i.dataset.fkey = `var:${c.id}:${d.name}`;
       i.onchange = () => commit(i.value);
       ctl = i;
@@ -643,18 +648,18 @@ export function htmlVarsSection(host: FxHost, c: RClip): HTMLElement {
     const side = el('span', 'unitkey');
     if (d.type === 'number' && d.animatable) {
       const btn = el('button', `btn tbtn key${keyed ? ' on' : ''}`, keyed ? '◆' : '◇');
-      btn.title = keyed ? `${(cur as any).kf.length} keyframes · click: key at the playhead` : 'animate: make a keyframe at the playhead';
+      btn.title = keyed ? tx('lib.keyedTip', { n: (cur as any).kf.length }) : tx('ed.animateTip');
       btn.onclick = () =>
         void host.commit(
           [keyed ? setAnimAt([...base, d.name], cur, shown, local, p.fps) : c.props.vars === undefined ? { op: 'set', path: base, value: { [d.name]: [{ t: r3(local), v: shown }] } } : { op: 'set', path: [...base, d.name], value: [{ t: r3(local), v: shown }] }],
-          `key ${d.name} of ${c.id}`,
+          tx('h.keyOf', { prop: d.label ?? d.name, id: c.id }),
         );
       side.append(btn);
     }
     if (cur !== undefined && !keyed) {
       const reset = el('button', 'btn tbtn', '↺');
-      reset.title = `back to the document's default (${JSON.stringify(d.default)})`;
-      reset.onclick = () => void host.commit([{ op: 'delete', path: [...base, d.name] }], `reset ${d.name} of ${c.id}`);
+      reset.title = tx('lib.resetTip', { v: JSON.stringify(d.default) });
+      reset.onclick = () => void host.commit([{ op: 'delete', path: [...base, d.name] }], tx('h.reset', { prop: d.label ?? d.name, id: c.id }));
       side.append(reset);
     }
     row.append(lbl, ctl, side);
@@ -668,9 +673,9 @@ export function effectsSection(host: FxHost, c: RClip): HTMLElement {
   const p = host.project()!;
   const sec = el('section');
   const head = el('div', 'label');
-  head.append(el('span', '', 'Effects'));
-  const add = el('button', 'btn tbtn', '+ Effect');
-  add.title = 'add an effect (or drag one from the Library)';
+  head.append(el('span', '', tx('lib.effects')));
+  const add = el('button', 'btn tbtn', tx('lib.addEffect'));
+  add.title = tx('lib.addEffectTip');
   add.onclick = (e) => {
     const names = reg()
       .effects.list()
@@ -679,7 +684,8 @@ export function effectsSection(host: FxHost, c: RClip): HTMLElement {
       .sort();
     const menu = el('div', 'menu fxmenu');
     for (const n of names) {
-      const b = el('button', '', n);
+      const b = el('button', '', itemText('effect', n, '').name);
+      b.title = n;
       b.onclick = () => {
         menu.remove();
         void applyEffect(host, c, n);
@@ -700,7 +706,7 @@ export function effectsSection(host: FxHost, c: RClip): HTMLElement {
   head.append(add);
   sec.append(head);
   const fx = (c.props.filters ?? []) as Array<Record<string, unknown>>;
-  if (!fx.length) sec.append(el('div', 'note', c.type === 'adjustment' ? 'No effects yet: drag one from the Library.' : 'None. Drag one from the Library, or + Effect.'));
+  if (!fx.length) sec.append(el('div', 'note', c.type === 'adjustment' ? tx('lib.noEffectsAdj') : tx('lib.noEffects')));
   const local = Math.max(0, Math.min(c.duration, host.playT() - c.start));
   fx.forEach((f, i) => {
     const def = reg().effects.get(String(f.type));
@@ -709,16 +715,16 @@ export function effectsSection(host: FxHost, c: RClip): HTMLElement {
     const on = el('input') as HTMLInputElement;
     on.type = 'checkbox';
     on.checked = f.enabled !== false;
-    on.title = 'on / off (kept in the file)';
+    on.title = tx('lib.onOffTip');
     on.onchange = () =>
-      void host.commit([on.checked ? { op: 'delete', path: [...c.jsonPath, 'filters', i, 'enabled'] } : { op: 'set', path: [...c.jsonPath, 'filters', i, 'enabled'], value: false }], `${on.checked ? 'enable' : 'disable'} ${f.type} on ${c.id}`);
-    const name = el('span', 'fxtitle', String(f.type));
-    name.title = def?.description ?? '';
+      void host.commit([on.checked ? { op: 'delete', path: [...c.jsonPath, 'filters', i, 'enabled'] } : { op: 'set', path: [...c.jsonPath, 'filters', i, 'enabled'], value: false }], tx(on.checked ? 'h.enable' : 'h.disable', { type: String(f.type), id: c.id }));
+    const name = el('span', 'fxtitle', itemText('effect', String(f.type), def?.description ?? '').name);
+    name.title = `${String(f.type)}: ${itemText('effect', String(f.type), def?.description ?? '').desc}`;
     const up = el('button', 'btn tbtn', '↑');
-    up.title = 'earlier in the chain';
+    up.title = tx('lib.earlier');
     up.disabled = i === 0;
     const down = el('button', 'btn tbtn', '↓');
-    down.title = 'later in the chain';
+    down.title = tx('lib.later');
     down.disabled = i === fx.length - 1;
     const move = (to: number) =>
       void (async () => {
@@ -728,18 +734,18 @@ export function effectsSection(host: FxHost, c: RClip): HTMLElement {
             { op: 'remove', path: [...c.jsonPath, 'filters'], index: i },
             { op: 'insert', path: [...c.jsonPath, 'filters'], index: to, value: src.value },
           ],
-          `move ${f.type} on ${c.id}`,
+          tx('h.moveFx', { type: String(f.type), id: c.id }),
         );
       })();
     up.onclick = () => move(i - 1);
     down.onclick = () => move(i + 1);
     const del = el('button', 'btn tbtn', '✕');
-    del.title = 'remove this effect';
-    del.onclick = () => void host.commit([fx.length === 1 ? { op: 'delete', path: [...c.jsonPath, 'filters'] } : { op: 'remove', path: [...c.jsonPath, 'filters'], index: i }], `remove ${f.type} from ${c.id}`);
+    del.title = tx('lib.removeEffect');
+    del.onclick = () => void host.commit([fx.length === 1 ? { op: 'delete', path: [...c.jsonPath, 'filters'] } : { op: 'remove', path: [...c.jsonPath, 'filters'], index: i }], tx('h.removeFx', { type: String(f.type), id: c.id }));
     top.append(on, name, el('span', 'grow'), up, down, del);
     box.append(top);
-    if (def && f.enabled !== false) for (const row of paramRows(host, def, f, [...c.jsonPath, 'filters', i], local, `${f.type} on ${c.id}`)) box.append(row);
-    if (!def) box.append(el('div', 'note', 'unknown effect'));
+    if (def && f.enabled !== false) for (const row of paramRows(host, def, f, [...c.jsonPath, 'filters', i], local, `${itemText('effect', String(f.type), '').name} · ${c.id}`)) box.append(row);
+    if (!def) box.append(el('div', 'note', tx('lib.unknownEffect')));
     sec.append(box);
   });
   void p;
@@ -752,9 +758,9 @@ export function transitionSection(host: FxHost, b: RClip): HTMLElement {
   const tin = b.props.transitionIn as Record<string, unknown> | undefined;
   const sec = el('div');
   const a = leftNeighbour(p, b);
-  sec.append(el('h3', '', 'Transition'), el('div', 'sub', `${a?.id ?? '?'} → ${b.id}`));
+  sec.append(el('h3', '', tx('lib.transition')), el('div', 'sub', `${a?.id ?? '?'} → ${b.id}`));
   if (!tin) {
-    sec.append(el('div', 'note', 'No transition on this cut. Drag one from the Library.'));
+    sec.append(el('div', 'note', tx('lib.noTransition')));
     return sec;
   }
   const def = reg().transitions.get(String(tin.type));
@@ -765,57 +771,60 @@ export function transitionSection(host: FxHost, b: RClip): HTMLElement {
     .transitions.list()
     .filter((x) => !x.custom && (!x.legacy || x.name === tin.type))
     .sort((x, y) => x.name.localeCompare(y.name))) {
-    const o = el('option', '', d.name) as HTMLOptionElement;
+    const o = el('option', '', itemText('transition', d.name, d.description).name) as HTMLOptionElement;
+    o.value = d.name;
     o.selected = d.name === tin.type;
     type.append(o);
   }
-  type.onchange = () => void host.commit([{ op: 'set', path: base, value: { type: type.value, duration: tin.duration, ...(tin.align ? { align: tin.align } : {}), ...(tin.ease ? { ease: tin.ease } : {}) } }], `${type.value} into ${b.id}`);
+  type.onchange = () => void host.commit([{ op: 'set', path: base, value: { type: type.value, duration: tin.duration, ...(tin.align ? { align: tin.align } : {}), ...(tin.ease ? { ease: tin.ease } : {}) } }], tx('h.transitionInto', { type: type.value, id: b.id }));
   const row = (lbl: string, ctl: HTMLElement, unit = '') => {
     const r = el('div', 'field');
     r.append(el('span', '', lbl), ctl, el('span', 'num', unit));
     return r;
   };
-  s1.append(row('Type', type));
+  s1.append(row(tx('lib.type'), type));
   const dur = el('input') as HTMLInputElement;
   dur.type = 'number';
   dur.step = String(1 / p.fps);
   dur.value = String(tin.duration);
   dur.onchange = () => {
     const v = parseFloat(dur.value);
-    if (v > 0) void host.commit([{ op: 'set', path: [...base, 'duration'], value: r3(v) }], `length of the transition into ${b.id}`);
+    if (v > 0) void host.commit([{ op: 'set', path: [...base, 'duration'], value: r3(v) }], tx('h.tinLength', { id: b.id }));
   };
-  s1.append(row('Duration', dur, 's'));
+  s1.append(row(tx('f.duration'), dur, 's'));
   const align = el('select') as HTMLSelectElement;
   for (const v of ['center', 'start', 'end']) {
-    const o = el('option', '', v) as HTMLOptionElement;
+    const o = el('option', '', valueText(v)) as HTMLOptionElement;
+    o.value = v;
     o.selected = (tin.align ?? 'center') === v;
     align.append(o);
   }
-  align.title = 'center: on the cut · start: begins at the cut (A runs on) · end: ends at the cut (B starts early)';
-  align.onchange = () => void host.commit([align.value === 'center' ? { op: 'delete', path: [...base, 'align'] } : { op: 'set', path: [...base, 'align'], value: align.value }], `align the transition into ${b.id}`);
-  s1.append(row('Align', align));
+  align.title = tx('lib.alignTip');
+  align.onchange = () => void host.commit([align.value === 'center' ? { op: 'delete', path: [...base, 'align'] } : { op: 'set', path: [...base, 'align'], value: align.value }], tx('h.tinAlign', { id: b.id }));
+  s1.append(row(tx('lib.align'), align));
   const ease = el('select') as HTMLSelectElement;
   for (const v of ['(default)', 'linear', 'easeIn', 'easeOut', 'easeInOut', 'easeInOutSine', 'easeInOutCubic', 'easeInOutQuart', 'easeOutExpo']) {
-    const o = el('option', '', v) as HTMLOptionElement;
+    const o = el('option', '', v === '(default)' ? tx('lib.defaultEase') : v) as HTMLOptionElement;
+    o.value = v;
     o.selected = (tin.ease ?? '(default)') === v;
     ease.append(o);
   }
-  ease.onchange = () => void host.commit([ease.value === '(default)' ? { op: 'delete', path: [...base, 'ease'] } : { op: 'set', path: [...base, 'ease'], value: ease.value }], `ease of the transition into ${b.id}`);
-  s1.append(row('Ease', ease));
+  ease.onchange = () => void host.commit([ease.value === '(default)' ? { op: 'delete', path: [...base, 'ease'] } : { op: 'set', path: [...base, 'ease'], value: ease.value }], tx('h.tinEase', { id: b.id }));
+  s1.append(row(tx('lib.ease'), ease));
   sec.append(s1);
   if (def && Object.keys(def.params).length) {
     const s2 = el('section');
-    s2.append(el('div', 'label', 'Parameters'));
+    s2.append(el('div', 'label', tx('lib.params')));
     const rt = b.transitionIn;
     const local = rt ? Math.max(0, Math.min(rt.durationFrames / p.fps, host.playT() - rt.startFrame / p.fps)) : 0;
-    for (const r of paramRows(host, def, tin, base, local, `the transition into ${b.id}`)) s2.append(r);
-    if (def.gpu) s2.append(el('div', 'note', 'Keyframe times of a GPU transition count from the start of the transition.'));
+    for (const r of paramRows(host, def, tin, base, local, tx('lib.transitionInto', { id: b.id }))) s2.append(r);
+    if (def.gpu) s2.append(el('div', 'note', tx('lib.gpuKeyTimes')));
     sec.append(s2);
   }
-  const del = el('button', 'btn danger', 'Remove transition (hard cut)');
+  const del = el('button', 'btn danger', tx('lib.removeTransition'));
   del.onclick = () => {
     host.selectSeam(null);
-    void host.commit([{ op: 'delete', path: base }], `remove the transition into ${b.id}`);
+    void host.commit([{ op: 'delete', path: base }], tx('h.removeTransition', { id: b.id }));
   };
   sec.append(el('section'), del);
   return sec;

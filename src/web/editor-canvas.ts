@@ -2,6 +2,7 @@
 // corner handles to scale, the top handle to rotate, double-click a text to edit it in place.
 // Every change is one file edit (position / scale / rotation / text), sent through `commit`.
 import { evalAnim, isKeyframed } from '../core/anim.ts';
+import { t as tx } from '../i18n/index.ts';
 import type { LayoutItem } from '../core/layout-check.ts';
 import type { RClip, RProject } from '../core/types.ts';
 
@@ -194,7 +195,7 @@ export function attachCanvasEditing(canvas: HTMLCanvasElement, host: CanvasHost)
     if (!it || it.type !== 'text') return;
     const c = host.clipById(it.id);
     if (!c) return;
-    if (typeof c.props.text !== 'string') return host.toast('rich text (runs): edit its runs in the project file', true);
+    if (typeof c.props.text !== 'string') return host.toast(tx('ed.richTextCanvas'), true);
     const s = scale();
     const r = canvas.getBoundingClientRect();
     const pr = canvas.parentElement!.getBoundingClientRect();
@@ -217,7 +218,7 @@ export function attachCanvasEditing(canvas: HTMLCanvasElement, host: CanvasHost)
       if (!ta.isConnected) return;
       const v = ta.value;
       ta.remove();
-      if (save && v !== c.props.text) void host.commit([{ op: 'set', path: [...c.jsonPath, 'text'], value: v }], `text of ${c.id}`);
+      if (save && v !== c.props.text) void host.commit([{ op: 'set', path: [...c.jsonPath, 'text'], value: v }], tx('h.propOf', { prop: tx('f.text'), id: c.id }));
     };
     ta.addEventListener('keydown', (ev) => {
       ev.stopPropagation();

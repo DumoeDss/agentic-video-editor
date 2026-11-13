@@ -113,3 +113,9 @@ export function paramText(key: string): string {
   if (current === 'zh-CN') return (fxZhCN.param as Record<string, string>)[key] ?? key;
   return key;
 }
+
+/** A choice value of a parameter ("left", "center" …) in the current language (the value itself in English). */
+export function valueText(v: string): string {
+  if (current === 'zh-CN') return (fxZhCN.value as Record<string, string>)[v] ?? v;
+  return v;
+}

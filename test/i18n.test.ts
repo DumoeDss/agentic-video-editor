@@ -12,7 +12,7 @@ import { detectLang, setLang, t, itemText, categoryText, paramText } from '../sr
 
 const root = path.resolve(import.meta.dirname, '..');
 /** The files whose visible text must come from the catalogs. */
-export const UI_FILES = ['src/server/preview-html.ts', 'src/web/preview-entry.ts'];
+export const UI_FILES = ['src/server/preview-html.ts', 'src/web/preview-entry.ts', 'src/web/editor-ui.ts', 'src/web/fx-ui.ts', 'src/web/editor-canvas.ts'];
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8');
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
@@ -34,7 +34,9 @@ test('keys: every key the page uses exists, every key is used', () => {
   const files = [...UI_FILES, ...fs.readdirSync(path.join(root, 'src', 'web')).map((f) => `src/web/${f}`)].filter((f, i, a) => a.indexOf(f) === i && f.endsWith('.ts'));
   for (const f of files) {
     const s = read(f);
-    for (const m of s.matchAll(/\bt\(\s*'([\w.-]+)'/g)) used.add(m[1]);
+    for (const m of s.matchAll(/\btx?\(\s*'([\w.-]+)'/g)) used.add(m[1]);
+    // keys picked at run time (tx(cond ? 'a.b' : 'a.c')): any quoted key counts as used
+    for (const k of Object.keys(en)) if (s.includes(`'${k}'`)) used.add(k);
     for (const m of s.matchAll(/data-i18n(?:-\w+)?="([\w.-]+)"/g)) used.add(m[1]);
     for (const m of s.matchAll(/\/\/ i18n-keys: ([\w., -]+)/g)) for (const k of m[1].split(/[\s,]+/).filter(Boolean)) used.add(k);
   }
@@ -43,7 +45,8 @@ test('keys: every key the page uses exists, every key is used', () => {
 });
 
 /** English words in a string literal (after taking out ${…} and all-caps abbreviations). */
-const wordy = (lit: string) => /[A-Za-z]*[a-z][A-Za-z]*[a-z][A-Za-z]*[a-z]/.test(lit.replace(/\$\{[^}]*\}/g, '').replace(/\b[A-Z0-9]{2,}\b/g, ''));
+// (a nested template literal ends the match early: an unclosed ${… runs to the end and is code)
+const wordy = (lit: string) => /[A-Za-z]*[a-z][A-Za-z]*[a-z][A-Za-z]*[a-z]/.test(lit.replace(/\$\{[^}]*(\}|$)/g, '').replace(/\b[A-Z0-9]{2,}\b/g, ''));
 const LIT = String.raw`('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|\`(?:[^\`\\]|\\.)*\`)`;
 const RULES: Array<[string, RegExp]> = [
   ['textContent =', new RegExp(String.raw`\btextContent\s*=\s*` + LIT, 'g')],

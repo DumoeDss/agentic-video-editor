@@ -3,6 +3,7 @@
 export const fxZhCN = {
   category: {} as Record<string, string>,
   param: {} as Record<string, string>,
+  value: {} as Record<string, string>,
   transition: {} as Record<string, [string, string]>,
   effect: {} as Record<string, [string, string]>,
   textAnimation: {} as Record<string, [string, string]>,

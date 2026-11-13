@@ -10,6 +10,7 @@ import type { LayoutItem } from '../core/layout-check.ts';
 import type { AnimV, Key, RClip, RProject, RTrack } from '../core/types.ts';
 import { attachCanvasEditing, setAnimOp } from './editor-canvas.ts';
 import { reg } from '../core/hub.ts';
+import { t as tx } from '../i18n/index.ts';
 import { addAdjustment, addComponent, applyEffect, applyTransition, createLibrary, DRAG_TYPE, effectsSection, htmlVarsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
 
 type Path = Array<string | number>;
@@ -57,6 +58,10 @@ const EASES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'easeInOutSine', 'hol
 const HEAD = 224;
 
 /** This page's id: sent with every write, echoed in the server's 'edited' event (own writes are not reloaded). */
+/** the media fit values and their labels */
+const EQ_KEYS = { highpass: 'eq.highpass', lowpass: 'eq.lowpass', lowshelf: 'eq.lowshelf', highshelf: 'eq.highshelf', peak: 'eq.peak' } as const;
+const FIT_KEYS = { cover: 'fit.cover', contain: 'fit.contain', fill: 'fit.fill', none: 'fit.none' } as const;
+
 export const CLIENT_ID = Math.random().toString(36).slice(2, 12);
 
 /**
@@ -183,7 +188,7 @@ export function createEditorUI(host: EditorHost) {
         else draftView.clear(), redrawAll();
       } catch (e: any) {
         draftView.clear();
-        host.toast(e.status === 409 ? `${e.message} — reloaded` : `not saved: ${e.message}`, true);
+        host.toast(e.status === 409 ? tx('ed.reloadedAfter', { msg: e.message }) : tx('ed.notSaved', { msg: e.message }), true);
         if (e.status === 409) await host.reloadProject();
         else redrawAll(), void refreshMix();
       } finally {
@@ -213,8 +218,8 @@ export function createEditorUI(host: EditorHost) {
     const r = $<HTMLButtonElement>('bredo');
     u.disabled = !h.undo;
     r.disabled = !h.redo;
-    u.title = h.undo ? `undo “${h.undo}” (Ctrl+Z)` : 'nothing to undo';
-    r.title = h.redo ? `redo “${h.redo}” (Ctrl+Shift+Z)` : 'nothing to redo';
+    u.title = h.undo ? tx('ed.undoWhat', { what: h.undo }) : tx('ed.nothingToUndo');
+    r.title = h.redo ? tx('ed.redoWhat', { what: h.redo }) : tx('ed.nothingToRedo');
   }
   /** Undo / redo, queued behind edits still being saved (Ctrl+Z right after a drag undoes that drag). */
   function history(dir: 'undo' | 'redo'): Promise<void> {
@@ -223,7 +228,7 @@ export function createEditorUI(host: EditorHost) {
       try {
         const j = await post(`/api/${dir}`, {});
         setHistory(j.history);
-        host.toast(`${dir === 'undo' ? 'undone' : 'redone'}: ${j.label}`);
+        host.toast(tx(dir === 'undo' ? 'ed.undone' : 'ed.redone', { what: j.label }));
         if (j.project) await adopt(j.project, j.rev);
       } catch (e: any) {
         host.toast(e.message, true);
@@ -392,19 +397,19 @@ export function createEditorUI(host: EditorHost) {
     const head = el('div', 'head');
     const name = el('div', 'tname');
     name.append(el('i', '', audioRow ? '♪' : '▭'), el('span', '', t.id));
-    name.title = `track ${t.index} "${t.id}" (${t.type})`;
+    name.title = tx('ed.trackTip', { index: t.index, id: t.id, type: t.type });
     const btns = el('div', 'tbtns');
     const entry: Row = { track: t, row, lane: el('div', 'lane'), cv: el('canvas'), sig };
     if (hasAudio(t)) {
       const m = el('button', `btn tbtn mute${t.muted ? ' on' : ''}`, 'M');
-      m.title = t.muted ? 'muted in the project file — the render is silent; click to unmute (written to the file)' : 'mute in the project file (the render will be silent; written to the file)';
+      m.title = t.muted ? tx('ed.mutedTip') : tx('ed.muteTip');
       m.onclick = (e) => {
         e.stopPropagation();
         const tr = entry.track;
         void commit([tr.muted ? { op: 'delete', path: ['tracks', tr.index, 'muted'] } : { op: 'set', path: ['tracks', tr.index, 'muted'], value: true }], `${tr.muted ? 'unmute' : 'mute'} ${tr.id}`);
       };
       const s = el('button', `btn tbtn solo${solo.has(t.id) ? ' on' : ''}`, 'S');
-      s.title = 'solo — monitoring only: not saved, the render is unaffected';
+      s.title = tx('ed.soloTip');
       s.onclick = (e) => {
         e.stopPropagation();
         solo.has(t.id) ? solo.delete(t.id) : solo.add(t.id);
@@ -412,7 +417,7 @@ export function createEditorUI(host: EditorHost) {
         monitorChanged();
       };
       const mm = el('button', `btn tbtn mon${monMute.has(t.id) ? ' on' : ''}`, '◌');
-      mm.title = 'silence while listening — monitoring only: not saved, the render is unaffected';
+      mm.title = tx('ed.monMuteTip');
       mm.onclick = (e) => {
         e.stopPropagation();
         monMute.has(t.id) ? monMute.delete(t.id) : monMute.add(t.id);
@@ -420,13 +425,13 @@ export function createEditorUI(host: EditorHost) {
         monitorChanged();
       };
       const fx = el('button', `btn tbtn fx${t.mix?.eq?.length || t.mix?.compressor || t.mix?.duck ? ' on' : ''}`, 'fx');
-      fx.title = 'EQ, compressor, ducking of this track';
+      fx.title = tx('ed.trackFxTip');
       fx.onclick = (e) => {
         e.stopPropagation();
         selectTrack(entry.track.index);
       };
       const au = el('button', `btn tbtn${showAuto.has(t.id) ? ' on' : ''}`, '∿');
-      au.title = 'show the track volume curve (automation, project time)';
+      au.title = tx('ed.autoTip');
       au.onclick = (e) => {
         e.stopPropagation();
         showAuto.has(t.id) ? showAuto.delete(t.id) : showAuto.add(t.id);
@@ -441,11 +446,11 @@ export function createEditorUI(host: EditorHost) {
       fader.max = '1000';
       const automated = isKeyframed(t.volume);
       fader.disabled = automated;
-      fader.title = automated ? 'the track volume is automated: edit its curve (∿)' : 'track volume — double-click: 0 dB';
+      fader.title = automated ? tx('ed.faderAutoTip') : tx('ed.faderTip');
       const v0 = automated ? 1 : (t.volume as number);
       fader.value = String(Math.round((1 - gainToFrac(v0)) * 1000));
       const db = el('span', 'db', automated ? 'auto' : fmtDb(v0));
-      db.title = 'double-click to type a level in dB';
+      db.title = tx('ed.dbTip');
       const gainFromFader = () => r3(fracToGain(1 - parseInt(fader.value, 10) / 1000));
       fader.oninput = () => {
         const g = gainFromFader();
@@ -453,12 +458,12 @@ export function createEditorUI(host: EditorHost) {
         draftOps = [{ op: 'set', path: ['tracks', entry.track.index, 'volume'], value: g }];
         void refreshMix(150);
       };
-      fader.onchange = () => void commit([{ op: 'set', path: ['tracks', entry.track.index, 'volume'], value: gainFromFader() }], `volume of ${entry.track.id}`);
-      fader.ondblclick = () => void commit([{ op: 'set', path: ['tracks', entry.track.index, 'volume'], value: 1 }], `reset volume of ${entry.track.id}`);
+      fader.onchange = () => void commit([{ op: 'set', path: ['tracks', entry.track.index, 'volume'], value: gainFromFader() }], tx('h.volume', { id: entry.track.id }));
+      fader.ondblclick = () => void commit([{ op: 'set', path: ['tracks', entry.track.index, 'volume'], value: 1 }], tx('h.resetVolume', { id: entry.track.id }));
       db.ondblclick = (e) => {
         e.stopPropagation();
         if (automated) return;
-        inlineNumber(db, dbOf(entry.track.volume as number), 'dB', (v) => commit([{ op: 'set', path: ['tracks', entry.track.index, 'volume'], value: r3(Math.pow(10, v / 20)) }], `volume of ${entry.track.id}`));
+        inlineNumber(db, dbOf(entry.track.volume as number), 'dB', (v) => commit([{ op: 'set', path: ['tracks', entry.track.index, 'volume'], value: r3(Math.pow(10, v / 20)) }], tx('h.volume', { id: entry.track.id })));
       };
       const pan = el('input', 'slider pan') as HTMLInputElement;
       pan.type = 'range';
@@ -467,9 +472,9 @@ export function createEditorUI(host: EditorHost) {
       const panAuto = t.mix?.pan !== undefined && isKeyframed(t.mix.pan);
       pan.disabled = panAuto;
       pan.value = String(Math.round(((t.mix?.pan !== undefined && !panAuto ? (t.mix.pan as number) : 0) as number) * 100));
-      pan.title = `pan ${pan.value} (double-click: center)`;
-      pan.onchange = () => void commit([{ op: 'set', path: ['tracks', entry.track.index, 'pan'], value: parseInt(pan.value, 10) / 100 }], `pan of ${entry.track.id}`);
-      pan.ondblclick = () => void commit([{ op: 'delete', path: ['tracks', entry.track.index, 'pan'] }], `center ${entry.track.id}`);
+      pan.title = tx('ed.panTip', { v: pan.value });
+      pan.onchange = () => void commit([{ op: 'set', path: ['tracks', entry.track.index, 'pan'], value: parseInt(pan.value, 10) / 100 }], tx('h.pan', { id: entry.track.id }));
+      pan.ondblclick = () => void commit([{ op: 'delete', path: ['tracks', entry.track.index, 'pan'] }], tx('h.center', { id: entry.track.id }));
       const meter = el('div', 'meter');
       meter.append(el('i'));
       strip.append(fader, pan, meter);
@@ -481,12 +486,12 @@ export function createEditorUI(host: EditorHost) {
     head.oncontextmenu = (e) => {
       e.preventDefault();
       showMenu(e.clientX, e.clientY, [
-        [`Delete track “${entry.track.id}”${entry.track.clips.length ? ` and its ${entry.track.clips.length} clip(s)` : ''}`, () => void commit([{ op: 'remove', path: ['tracks'], index: entry.track.index }], `delete track ${entry.track.id}`)],
+        [entry.track.clips.length ? tx('ed.deleteTrackClips', { id: entry.track.id, n: entry.track.clips.length }) : tx('ed.deleteTrack', { id: entry.track.id }), () => void commit([{ op: 'remove', path: ['tracks'], index: entry.track.index }], tx('h.deleteTrack', { id: entry.track.id }))],
       ]);
     };
     // drag the bottom edge to change the height
     const grip = el('div', 'rowgrip');
-    grip.title = 'drag to change the track height';
+    grip.title = tx('ed.gripTip');
     grip.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       grip.setPointerCapture(e.pointerId);
@@ -542,7 +547,7 @@ export function createEditorUI(host: EditorHost) {
     const active = solo.size + monMute.size > 0;
     const chip = $('monchip');
     chip.classList.toggle('show', active);
-    chip.textContent = active ? `Monitoring: ${[...solo].map((s) => `solo ${s}`).concat([...monMute].map((m) => `silence ${m}`)).join(', ')} — not saved, render unaffected` : '';
+    chip.textContent = active ? tx('ed.monitoring', { list: [...solo].map((s) => tx('ed.soloOf', { id: s })).concat([...monMute].map((m) => tx('ed.silenceOf', { id: m }))).join(tx('ed.listSep')) }) : '';
     void refreshMix();
   }
 
@@ -726,7 +731,7 @@ export function createEditorUI(host: EditorHost) {
       g.fillRect(0, b.autoTop - 3, W, 40);
       g.fillStyle = '#6b7383';
       g.font = '10px "Segoe UI", system-ui, sans-serif';
-      g.fillText('track volume', 6, b.autoTop + 9);
+      g.fillText(tx('ed.trackVolume'), 6, b.autoTop + 9);
       const tv = (draftView.get(`track:${t.index}`)?.volume ?? t.volume) as AnimV<number>;
       drawEnvelope(g, tv, (pt) => xOf(pt), p.duration, b.autoTop, 34, '#e3a23b', true, `track:${t.index}`);
     }
@@ -906,16 +911,16 @@ export function createEditorUI(host: EditorHost) {
     $('mint').textContent = `I ${mix.integrated !== null ? mix.integrated.toFixed(1) : '—'} LUFS`;
     const lim = mix.master.limiterDb[w] ?? 0;
     $('mlim').classList.toggle('on', lim > 0.1);
-    $('mlim').title = lim > 0.1 ? `the master limiter reduces peaks by ${lim.toFixed(1)} dB here` : 'the master limiter is not working here';
+    $('mlim').title = lim > 0.1 ? tx('ed.limReduces', { db: lim.toFixed(1) }) : tx('ed.limIdle');
   }
 
   // ------------------------------------------------------------------ hit testing
   let hover: { key: string; index: number } | null = null;
   function envTargets(r: Row): EnvTarget[] {
     const b = bands(r);
-    const out: EnvTarget[] = audioIn(r.track).map((c) => ({ path: [...c.jsonPath, 'volume'], key: c.id, clip: c, t0: startOf(c), dur: c.duration, top: b.audTop, h: b.audH, value: volumeOf(c), label: `volume of ${c.id}` }));
+    const out: EnvTarget[] = audioIn(r.track).map((c) => ({ path: [...c.jsonPath, 'volume'], key: c.id, clip: c, t0: startOf(c), dur: c.duration, top: b.audTop, h: b.audH, value: volumeOf(c), label: tx('h.volume', { id: c.id }) }));
     if (showAuto.has(r.track.id))
-      out.push({ path: ['tracks', r.track.index, 'volume'], key: `track:${r.track.index}`, t0: 0, dur: p!.duration, top: b.autoTop, h: 34, value: (draftView.get(`track:${r.track.index}`)?.volume ?? r.track.volume) as AnimV<number>, label: `track volume of ${r.track.id}` });
+      out.push({ path: ['tracks', r.track.index, 'volume'], key: `track:${r.track.index}`, t0: 0, dur: p!.duration, top: b.autoTop, h: 34, value: (draftView.get(`track:${r.track.index}`)?.volume ?? r.track.volume) as AnimV<number>, label: tx('h.trackVolume', { id: r.track.id }) });
     return out;
   }
   function hitPoint(r: Row, x: number, y: number): { target: EnvTarget; index: number } | null {
@@ -1162,22 +1167,22 @@ export function createEditorUI(host: EditorHost) {
       if (tr) {
         const atEdge = Math.abs(x - tr.x0) <= 5 || Math.abs(x - tr.x1) <= 5;
         cv.style.cursor = atEdge ? 'ew-resize' : 'grab';
-        cv.title = `${(tr.b.props.transitionIn as any).type}: click to edit · drag an edge: length · drag it: align (before / on / after the cut)`;
+        cv.title = tx('ed.tinTip', { type: (tr.b.props.transitionIn as any).type });
         return;
       }
       cv.style.cursor = pt ? 'grab' : fade || xf ? 'ew-resize' : edge ? 'col-resize' : hitLine(r, x, y) ? 'cell' : c ? 'pointer' : 'default';
       cv.title = pt
-        ? 'drag: level and time (Shift fine · Alt keep time · Ctrl keep level) · double-click: type · right-click: curve / delete'
+        ? tx('ed.pointTip')
         : hitLine(r, x, y)
-          ? 'double-click (or Ctrl+click) to add a volume point'
+          ? tx('ed.lineTip')
           : fade
-            ? 'drag to change the fade'
+            ? tx('ed.fadeTip')
             : xf
-              ? 'drag to set the crossfade'
+              ? tx('ed.xfadeTip')
               : edge
-                ? 'drag to trim'
+                ? tx('ed.trimTip')
                 : c
-                  ? 'click to select · drag to move (snaps; Alt: no snap)'
+                  ? tx('ed.clipTip')
                   : '';
     });
     cv.addEventListener('pointerleave', () => {
@@ -1315,7 +1320,7 @@ export function createEditorUI(host: EditorHost) {
       const c = clipAt(r, x, y);
       if (c) {
         if (!sel.has(c.id)) selectClips([c.id]);
-        showMenu(e.clientX, e.clientY, [[`Delete ${sel.size > 1 ? `${sel.size} clips` : `“${c.id}”`}`, () => void deleteSelected()]]);
+        showMenu(e.clientX, e.clientY, [[sel.size > 1 ? tx('ed.deleteN', { n: sel.size }) : tx('ed.deleteOne', { id: c.id }), () => void deleteSelected()]]);
       }
     });
   }
@@ -1369,7 +1374,7 @@ export function createEditorUI(host: EditorHost) {
       selPoint = { key: tg.key, index: 1 };
     }
     const d = { kind: 'point', target: tg, keys, src, loc: s.loc } as any;
-    await commit(pointOps(d), `add a point to ${tg.label}`);
+    await commit(pointOps(d), tx('h.addPoint', { what: tg.label }));
   }
 
   async function editPointValue(target: EnvTarget, index: number, cx: number, cy: number) {
@@ -1385,9 +1390,9 @@ export function createEditorUI(host: EditorHost) {
     tt.step = String(1 / (p?.fps ?? 30));
     tt.value = String(r3(keys[index].t));
     const row1 = el('label', 'popfield');
-    row1.append(el('span', '', 'Level'), db, el('span', 'num', 'dB'));
+    row1.append(el('span', '', tx('ed.level')), db, el('span', 'num', 'dB'));
     const row2 = el('label', 'popfield');
-    row2.append(el('span', '', 'Time'), tt, el('span', 'num', 's in clip'));
+    row2.append(el('span', '', tx('ed.time')), tt, el('span', 'num', tx('ed.sInClip')));
     pop.append(row1, row2);
     document.body.append(pop);
     pop.style.left = `${Math.min(cx, innerWidth - 240)}px`;
@@ -1401,7 +1406,7 @@ export function createEditorUI(host: EditorHost) {
         const hi = index < keys.length - 1 ? keys[index + 1].t : target.dur;
         keys[index] = { ...keys[index], v: r3(Math.pow(10, parseFloat(db.value) / 20)), t: Math.max(lo, Math.min(hi, r3(parseFloat(tt.value)))) };
         const s = await pointSource(target);
-        await commit(pointOps({ kind: 'point', target, keys, src: s.src, loc: s.loc } as any), `${target.label}: set a point`);
+        await commit(pointOps({ kind: 'point', target, keys, src: s.src, loc: s.loc } as any), tx('h.setPoint', { what: target.label }));
       });
     for (const i of [db, tt])
       i.addEventListener('keydown', (e) => {
@@ -1434,7 +1439,7 @@ export function createEditorUI(host: EditorHost) {
       const pos = shift + dt / Math.max(w.dur, 1 / p.fps);
       d.align = pos < -0.25 ? 'end' : pos > 0.25 ? 'start' : 'center';
       draftView.set(`tin:${d.b.id}`, { duration: w.dur, align: d.align });
-      showTip(e.clientX, e.clientY, d.align === 'end' ? 'before the cut (end)' : d.align === 'start' ? 'after the cut (start)' : 'on the cut (center)');
+      showTip(e.clientX, e.clientY, d.align === 'end' ? tx('ed.alignEnd') : d.align === 'start' ? tx('ed.alignStart') : tx('ed.alignCenter'));
       return drawLane(d.r);
     }
     if (d.kind === 'marquee') {
@@ -1467,7 +1472,7 @@ export function createEditorUI(host: EditorHost) {
       draftView.set(d.clip.id, { ...(draftView.get(d.clip.id) ?? {}), crossfade: len });
       draftOps = len > 0 ? [{ op: 'set', path: [...d.clip.jsonPath, 'crossfade'], value: len }] : [{ op: 'delete', path: [...d.clip.jsonPath, 'crossfade'] }];
       drawLane(d.r);
-      showTip(e.clientX, e.clientY, len > 0 ? `crossfade ${len.toFixed(3)} s` : 'no crossfade');
+      showTip(e.clientX, e.clientY, len > 0 ? tx('ed.xfadeLen', { s: len.toFixed(3) }) : tx('ed.noXfade'));
       void refreshMix(150);
       return;
     }
@@ -1488,7 +1493,7 @@ export function createEditorUI(host: EditorHost) {
       for (const c of d.clips) draftView.set(c.id, { ...(draftView.get(c.id) ?? {}), dt: delta });
       showSnap(s.at);
       redrawAll();
-      showTip(e.clientX, e.clientY, `${d.clips.length > 1 ? `${d.clips.length} clips` : lead.id} → ${r3(lead.start + delta)} s (${delta >= 0 ? '+' : ''}${delta.toFixed(3)} s)${s.at !== null ? ' · snapped' : ''}`);
+      showTip(e.clientX, e.clientY, tx(s.at !== null ? 'ed.moveTipSnapped' : 'ed.moveTip', { what: d.clips.length > 1 ? tx('ed.nClips', { n: d.clips.length }) : lead.id, s: r3(lead.start + delta), d: `${delta >= 0 ? '+' : ''}${delta.toFixed(3)}` }));
       return;
     }
     if (d.kind === 'trim') {
@@ -1498,12 +1503,12 @@ export function createEditorUI(host: EditorHost) {
         const delta = Math.max(1 / p.fps - c.duration, r3(s.t - c.end));
         d.delta = delta;
         draftView.set(c.id, { ...(draftView.get(c.id) ?? {}), dEnd: delta });
-        showTip(e.clientX, e.clientY, `${c.id}: ends at ${r3(c.end + delta)} s, ${r3(c.duration + delta)} s long`);
+        showTip(e.clientX, e.clientY, tx('ed.trimEnd', { id: c.id, end: r3(c.end + delta), len: r3(c.duration + delta) }));
       } else {
         const delta = Math.min(c.duration - 1 / p.fps, Math.max(-c.start, r3(s.t - c.start)));
         d.delta = delta;
         draftView.set(c.id, { ...(draftView.get(c.id) ?? {}), dStart: delta });
-        showTip(e.clientX, e.clientY, `${c.id}: starts at ${r3(c.start + delta)} s, ${r3(c.duration - delta)} s long`);
+        showTip(e.clientX, e.clientY, tx('ed.trimStart', { id: c.id, start: r3(c.start + delta), len: r3(c.duration - delta) }));
       }
       showSnap(s.at);
       redrawAll();
@@ -1533,7 +1538,7 @@ export function createEditorUI(host: EditorHost) {
     draftView.set(d.target.key, { ...(draftView.get(d.target.key) ?? {}), volume: { kf: keys } });
     draftOps = pointOps(d);
     drawLane(d.r);
-    const film = d.target.clip ? ` · ${r3(d.target.t0 + t)} s in the film` : '';
+    const film = d.target.clip ? tx('ed.inFilm', { s: r3(d.target.t0 + t) }) : '';
     showTip(e.clientX, e.clientY, `${fmtDb(v)} dB · ${r3(t)} s${d.target.clip ? ' in clip' : ''}${film}${e.shiftKey ? ' · fine' : ''}${e.altKey ? ' · time kept' : ''}${e.ctrlKey ? ' · level kept' : ''}`);
     void refreshMix(150);
   }
@@ -1550,10 +1555,10 @@ export function createEditorUI(host: EditorHost) {
         const base = [...d.b.jsonPath, 'transitionIn'];
         if (d.kind === 'tdur') {
           if (Math.abs(d.dur - d.dur0) < 1e-6) return void draftView.delete(`tin:${d.b.id}`);
-          return await commit([{ op: 'set', path: [...base, 'duration'], value: r3(d.dur) }], `length of the transition into ${d.b.id}`);
+          return await commit([{ op: 'set', path: [...base, 'duration'], value: r3(d.dur) }], tx('h.tinLength', { id: d.b.id }));
         }
         if (!d.moved || d.align === d.align0) return void draftView.delete(`tin:${d.b.id}`);
-        return await commit([d.align === 'center' ? { op: 'delete', path: [...base, 'align'] } : { op: 'set', path: [...base, 'align'], value: d.align }], `align the transition into ${d.b.id}`);
+        return await commit([d.align === 'center' ? { op: 'delete', path: [...base, 'align'] } : { op: 'set', path: [...base, 'align'], value: d.align }], tx('h.tinAlign', { id: d.b.id }));
       }
       if (d.kind === 'marquee') {
         if (!d.moved) {
@@ -1590,7 +1595,7 @@ export function createEditorUI(host: EditorHost) {
       if (d.kind === 'xfade') {
         const len = draftView.get(d.clip.id)?.crossfade;
         if (len === undefined) return;
-        return await commit([len > 0 ? { op: 'set', path: [...d.clip.jsonPath, 'crossfade'], value: len } : { op: 'delete', path: [...d.clip.jsonPath, 'crossfade'] }], `crossfade into ${d.clip.id}`);
+        return await commit([len > 0 ? { op: 'set', path: [...d.clip.jsonPath, 'crossfade'], value: len } : { op: 'delete', path: [...d.clip.jsonPath, 'crossfade'] }], tx('h.xfade', { id: d.clip.id }));
       }
       if (d.kind === 'move') {
         if (!d.moved || !d.delta) {
@@ -1599,7 +1604,7 @@ export function createEditorUI(host: EditorHost) {
         }
         return await commit(
           d.clips.map((c) => ({ op: 'shiftTime', path: [...c.jsonPath, 'start'], delta: d.delta })),
-          `move ${d.clips.length > 1 ? `${d.clips.length} clips` : d.clips[0].id}`,
+          tx('h.move', { what: d.clips.length > 1 ? tx('ed.nClips', { n: d.clips.length }) : d.clips[0].id }),
         );
       }
       if (d.kind === 'trim') {
@@ -1615,7 +1620,7 @@ export function createEditorUI(host: EditorHost) {
           if (lenPath === 'duration') ops.push(d.src.duration !== undefined ? { op: 'shiftTime', path: [...c.jsonPath, 'duration'], delta: -d.delta } : { op: 'set', path: [...c.jsonPath, 'duration'], value: r3(c.duration - d.delta) });
           if (c.type === 'video' || c.type === 'audio' || c.type === 'comp') ops.push({ op: 'set', path: [...c.jsonPath, 'in'], value: r3(Math.max(0, ((d.src.in as number) ?? 0) + d.delta * (c.props.speed ?? 1))) });
         }
-        return await commit(ops, `trim ${c.id}`);
+        return await commit(ops, tx('h.trim', { id: c.id }));
       }
     } finally {
       // a project held back during the drag, unless the commit above already brought a newer one
@@ -1632,9 +1637,9 @@ export function createEditorUI(host: EditorHost) {
     const keys = target.value.kf.map((k) => ({ ...k }));
     const items: Array<[string, () => void, boolean?]> = [];
     if (!segment) {
-      items.push(['Set level / time…', () => void editPointValue(target, index, e.clientX, e.clientY)]);
+      items.push([tx('ed.setPoint'), () => void editPointValue(target, index, e.clientX, e.clientY)]);
       items.push([
-        'Delete point',
+        tx('ed.deletePoint'),
         () =>
           void saving(async () => {
             const s = await pointSource(target);
@@ -1642,13 +1647,13 @@ export function createEditorUI(host: EditorHost) {
             s.src?.splice(index, 1);
             const value = keys.length <= 1 ? r3(keys[0]?.v ?? 1) : writtenKeys(keys, s.src, target.dur);
             selPoint = null;
-            await commit([{ op: 'set', path: target.path, value, ...(s.loc && s.loc.kind !== 'direct' && s.loc.kind !== 'repeat' ? { mode: 'override' } : {}) }], `delete a point of ${target.label}`);
+            await commit([{ op: 'set', path: target.path, value, ...(s.loc && s.loc.kind !== 'direct' && s.loc.kind !== 'repeat' ? { mode: 'override' } : {}) }], tx('h.deletePoint', { what: target.label }));
           }),
       ]);
       items.push(['—', () => {}]);
     }
     for (const ez of EASES)
-      items.push([`Curve: ${ez}`, () => void commit([ez === 'linear' ? { op: 'delete', path: [...target.path, index, 'ease'] } : { op: 'set', path: [...target.path, index, 'ease'], value: ez }], `curve of ${target.label}`), (keys[index].ease ?? 'linear') === ez]);
+      items.push([tx('ed.curve', { ease: ez }), () => void commit([ez === 'linear' ? { op: 'delete', path: [...target.path, index, 'ease'] } : { op: 'set', path: [...target.path, index, 'ease'], value: ez }], tx('h.curve', { what: target.label })), (keys[index].ease ?? 'linear') === ez]);
     showMenu(e.clientX, e.clientY, items);
   }
 
@@ -1717,7 +1722,7 @@ export function createEditorUI(host: EditorHost) {
           keys.splice(index, 1);
           s.src?.splice(index, 1);
           const mode = s.loc && s.loc.kind !== 'direct' && s.loc.kind !== 'repeat' ? { mode: 'override' as const } : {};
-          await commit([{ op: 'set', path: tg.path, value: keys.length <= 1 ? r3(keys[0]?.v ?? 1) : writtenKeys(keys, s.src, tg.dur), ...mode }], `delete a point of ${tg.label}`);
+          await commit([{ op: 'set', path: tg.path, value: keys.length <= 1 ? r3(keys[0]?.v ?? 1) : writtenKeys(keys, s.src, tg.dur), ...mode }], tx('h.deletePoint', { what: tg.label }));
         });
       }
     }
@@ -1728,7 +1733,7 @@ export function createEditorUI(host: EditorHost) {
     sel.clear();
     await commit(
       cs.map((c) => ({ op: 'remove', path: c.jsonPath.slice(0, -1), index: c.jsonPath.at(-1) as number })),
-      `delete ${cs.length > 1 ? `${cs.length} clips` : cs[0].id}`,
+      tx('h.delete', { what: cs.length > 1 ? tx('ed.nClips', { n: cs.length }) : cs[0].id }),
     );
   }
 
@@ -1746,18 +1751,18 @@ export function createEditorUI(host: EditorHost) {
   async function addClip(kind: 'text' | 'color' | 'shape') {
     if (!p) return;
     const t = targetTrack('visual');
-    if (!t) return host.toast('add a picture track first', true);
+    if (!t) return host.toast(tx('ed.needPictureTrack'), true);
     const id = uniqueId(kind);
     const base = { id, type: kind, start: playT(), duration: 3 };
     const value =
-      kind === 'text' ? { ...base, text: 'New text', fontSize: 72, fontWeight: 700 } : kind === 'color' ? { ...base, color: '#1e293b' } : { ...base, size: [480, 270], fill: '#3bb3a3', radius: 16 };
-    await commit([{ op: 'insert', path: ['tracks', t.index, 'clips'], index: t.clips.length, value }], `add ${kind} ${id}`);
+      kind === 'text' ? { ...base, text: tx('ed.newText'), fontSize: 72, fontWeight: 700 } : kind === 'color' ? { ...base, color: '#1e293b' } : { ...base, size: [480, 270], fill: '#3bb3a3', radius: 16 };
+    await commit([{ op: 'insert', path: ['tracks', t.index, 'clips'], index: t.clips.length, value }], tx('h.add', { what: id }));
     selectClips([id]);
   }
   async function addTrack(type: 'visual' | 'audio') {
     if (!p) return;
     const id = uniqueId(type === 'visual' ? 'picture' : 'audio');
-    await commit([{ op: 'insert', path: ['tracks'], index: p.tracks.length, value: { id, type, clips: [] } }], `add track ${id}`);
+    await commit([{ op: 'insert', path: ['tracks'], index: p.tracks.length, value: { id, type, clips: [] } }], tx('h.addTrack', { id }));
   }
   async function addMedia(file: File) {
     if (!p) return;
@@ -1770,13 +1775,13 @@ export function createEditorUI(host: EditorHost) {
       const t = targetTrack(kind === 'audio' ? 'audio' : 'visual');
       if (!t) {
         await addTrack(kind === 'audio' ? 'audio' : 'visual');
-        return host.toast(`saved ${j.src}; a track was added — add the file again to place it`);
+        return host.toast(tx('ed.savedAddAgain', { src: j.src }));
       }
       const id = uniqueId(kind === 'audio' ? 'sound' : kind);
-      await commit([{ op: 'insert', path: ['tracks', t.index, 'clips'], index: t.clips.length, value: { id, type: kind, src: j.src, start: playT(), ...(kind === 'image' ? { duration: 3 } : {}) } }], `add ${j.src}`);
+      await commit([{ op: 'insert', path: ['tracks', t.index, 'clips'], index: t.clips.length, value: { id, type: kind, src: j.src, start: playT(), ...(kind === 'image' ? { duration: 3 } : {}) } }], tx('h.add', { what: j.src }));
       selectClips([id]);
     } catch (e) {
-      host.toast(`could not add ${file.name}: ${(e as Error).message}`, true);
+      host.toast(tx('ed.couldNotAdd', { name: file.name, msg: (e as Error).message }), true);
     } finally {
       setBusy(-1);
     }
@@ -1784,18 +1789,18 @@ export function createEditorUI(host: EditorHost) {
   $('baddclip').onclick = (e) => {
     const b = (e.target as HTMLElement).getBoundingClientRect();
     showMenu(b.left, b.bottom + 4, [
-      ['Text', () => void addClip('text')],
-      ['Color', () => void addClip('color')],
-      ['Shape', () => void addClip('shape')],
+      [tx('f.text'), () => void addClip('text')],
+      [tx('ed.colorClip'), () => void addClip('color')],
+      [tx('f.shape'), () => void addClip('shape')],
       ['—', () => {}],
-      ['Media from disk…', () => $<HTMLInputElement>('mediafile').click()],
+      [tx('ed.mediaFromDisk'), () => $<HTMLInputElement>('mediafile').click()],
     ]);
   };
   $('baddtrack').onclick = (e) => {
     const b = (e.target as HTMLElement).getBoundingClientRect();
     showMenu(b.left, b.bottom + 4, [
-      ['Picture track', () => void addTrack('visual')],
-      ['Audio track', () => void addTrack('audio')],
+      [tx('ed.pictureTrack'), () => void addTrack('visual')],
+      [tx('ed.audioTrack'), () => void addTrack('audio')],
     ]);
   };
   $<HTMLInputElement>('mediafile').onchange = (e) => {
@@ -1995,11 +2000,11 @@ export function createEditorUI(host: EditorHost) {
     }
     if (selTrack !== null && p.tracks[selTrack]) return trackInspector(p.tracks[selTrack]);
     insp.append(
-      el('h3', '', 'Inspector'),
+      el('h3', '', tx('side.inspector')),
       el(
         'div',
         'sub',
-        'Click a clip (here or on the picture) to edit it; drag it to move, drag its edges to trim. Volume: drag a point (Shift fine, Alt keep time, Ctrl keep level), double-click the line to add one, double-click a point to type. Drag across empty space to select several.',
+        tx('ed.inspectorHelp'),
       ),
     );
   }
@@ -2018,19 +2023,19 @@ export function createEditorUI(host: EditorHost) {
     const v = c.props[name];
     const keyed = isKeyframed(v);
     const cur = v === undefined ? def : (evalAnim(v, Math.max(0, Math.min(c.duration, local))) as number);
-    const input = numInput(toView(cur), step, (nv) => nv !== undefined && void commit([setAnimOp(c, name, r3(fromView(nv)), host.frame(), p!.fps)], `${lbl} of ${c.id}`));
+    const input = numInput(toView(cur), step, (nv) => nv !== undefined && void commit([setAnimOp(c, name, r3(fromView(nv)), host.frame(), p!.fps)], tx('h.propOf', { prop: lbl, id: c.id })));
     const btn = el('button', `btn tbtn key${keyed ? ' on' : ''}`, keyed ? '◆' : '◇');
-    btn.title = keyed ? `${v.kf.length} keyframes · click: key at the playhead / right-click: remove it` : 'animate: make a keyframe at the playhead';
+    btn.title = keyed ? tx('ed.keyedTip', { n: v.kf.length }) : tx('ed.animateTip');
     btn.onclick = () => {
-      if (keyed) void commit([setAnimOp(c, name, r3(cur), host.frame(), p!.fps)], `key ${lbl} of ${c.id}`);
-      else void commit([{ op: 'set', path: [...c.jsonPath, name], value: [{ t: r3(Math.max(0, local)), v: r3(cur) }] }], `animate ${lbl} of ${c.id}`);
+      if (keyed) void commit([setAnimOp(c, name, r3(cur), host.frame(), p!.fps)], tx('h.keyOf', { prop: lbl, id: c.id }));
+      else void commit([{ op: 'set', path: [...c.jsonPath, name], value: [{ t: r3(Math.max(0, local)), v: r3(cur) }] }], tx('h.animateOf', { prop: lbl, id: c.id }));
     };
     btn.oncontextmenu = (e) => {
       e.preventDefault();
       if (!keyed) return;
       const i = v.kf.findIndex((k: Key) => Math.abs(k.t - local) < 0.5 / p!.fps);
-      if (i < 0) return host.toast('no keyframe at the playhead');
-      void commit([v.kf.length <= 1 ? { op: 'set', path: [...c.jsonPath, name], value: r3(cur) } : { op: 'remove', path: [...c.jsonPath, name], index: i }], `remove a key of ${lbl}`);
+      if (i < 0) return host.toast(tx('ed.noKeyHere'));
+      void commit([v.kf.length <= 1 ? { op: 'set', path: [...c.jsonPath, name], value: r3(cur) } : { op: 'remove', path: [...c.jsonPath, name], index: i }], tx('h.removeKey', { prop: lbl }));
     };
     return field(lbl, input, '', (() => {
       const w = el('span', 'unitkey');
@@ -2041,19 +2046,19 @@ export function createEditorUI(host: EditorHost) {
 
   function clipInspector(c: RClip) {
     const base = c.jsonPath;
-    insp.append(el('h3', '', c.id), el('div', 'sub', `${c.type} · ${c.start.toFixed(2)}–${c.end.toFixed(2)} s${c.parent ? ` · in group ${c.parent}` : ''}`));
+    insp.append(el('h3', '', c.id), el('div', 'sub', `${c.type} · ${c.start.toFixed(2)}–${c.end.toFixed(2)} s${c.parent ? tx('ed.inGroup', { id: c.parent }) : ''}`));
     // timing
     const st = el('section');
-    st.append(el('div', 'label', 'Timing'));
-    st.append(field('Start', numInput(c.start, 1 / p!.fps, (v) => v !== undefined && void commit([{ op: 'shiftTime', path: [...base, 'start'], delta: r3(v - c.start) }], `move ${c.id}`)), 's'));
+    st.append(el('div', 'label', tx('f.timing')));
+    st.append(field(tx('f.start'), numInput(c.start, 1 / p!.fps, (v) => v !== undefined && void commit([{ op: 'shiftTime', path: [...base, 'start'], delta: r3(v - c.start) }], tx('h.move', { what: c.id }))), 's'));
     st.append(
       field(
-        'Duration',
+        tx('f.duration'),
         numInput(c.duration, 1 / p!.fps, (v) => {
           if (v === undefined) return;
           void saving(async () => {
             const s = await sourceOf([...base, 'end']).catch(() => ({ value: undefined }));
-            await commit([s.value !== undefined ? { op: 'shiftTime', path: [...base, 'end'], delta: r3(v - c.duration) } : { op: 'set', path: [...base, 'duration'], value: r3(v) }], `length of ${c.id}`);
+            await commit([s.value !== undefined ? { op: 'shiftTime', path: [...base, 'end'], delta: r3(v - c.duration) } : { op: 'set', path: [...base, 'duration'], value: r3(v) }], tx('h.length', { id: c.id }));
           });
         }),
         's',
@@ -2062,77 +2067,78 @@ export function createEditorUI(host: EditorHost) {
     insp.append(st);
     if (c.props.transitionIn) {
       const tin = c.props.transitionIn as Record<string, unknown>;
-      const b2 = el('button', 'btn', `Transition in: ${tin.type} · ${tin.duration} s — edit`);
+      const b2 = el('button', 'btn', tx('ed.tinButton', { type: String(tin.type), s: String(tin.duration) }));
       b2.onclick = () => selectSeam(c);
       insp.append(b2);
     }
     if (c.type === 'adjustment') {
       const ad = el('section');
-      ad.append(el('div', 'label', 'Adjustment layer'), el('div', 'note', 'Its effects act on everything below it (lower tracks, earlier clips of this track).'));
-      ad.append(animField(c, 'opacity', 'Opacity', '%', 1, 1, (v) => v * 100, (v) => Math.max(0, Math.min(1, v / 100))));
+      ad.append(el('div', 'label', tx('f.adjustment')), el('div', 'note', tx('ed.adjustmentHelp')));
+      ad.append(animField(c, 'opacity', tx('f.opacity'), '%', 1, 1, (v) => v * 100, (v) => Math.max(0, Math.min(1, v / 100))));
       insp.append(ad);
     }
     if (c.type !== 'audio' && c.type !== 'adjustment') {
       const tr = el('section');
-      tr.append(el('div', 'label', 'Transform (at the playhead)'));
+      tr.append(el('div', 'label', tx('f.transform')));
       const pos = (c.props.position === undefined ? [p!.width / 2, p!.height / 2] : evalAnim(c.props.position, Math.max(0, playT() - c.start))) as number[];
       const posSet = (i: number) => (v: number | undefined) => {
         if (v === undefined) return;
         const nv = [...pos];
         nv[i] = Math.round(v);
-        void commit([setAnimOp(c, 'position', nv, host.frame(), p!.fps)], `position of ${c.id}`);
+        void commit([setAnimOp(c, 'position', nv, host.frame(), p!.fps)], tx('h.propOf', { prop: tx('f.position'), id: c.id }));
       };
       const xy = el('span', 'pair');
       xy.append(numInput(pos[0], 1, posSet(0)), numInput(pos[1], 1, posSet(1)));
-      tr.append(field('Position', xy, 'px'));
-      if (typeof (c.props.scale ?? 1) === 'number' || isKeyframed(c.props.scale)) tr.append(animField(c, 'scale', 'Scale', '×', 0.01, 1));
-      tr.append(animField(c, 'rotation', 'Rotation', '°', 1, 0));
-      tr.append(animField(c, 'opacity', 'Opacity', '%', 1, 1, (v) => v * 100, (v) => Math.max(0, Math.min(1, v / 100))));
+      tr.append(field(tx('f.position'), xy, 'px'));
+      if (typeof (c.props.scale ?? 1) === 'number' || isKeyframed(c.props.scale)) tr.append(animField(c, 'scale', tx('f.scale'), '×', 0.01, 1));
+      tr.append(animField(c, 'rotation', tx('f.rotation'), '°', 1, 0));
+      tr.append(animField(c, 'opacity', tx('f.opacity'), '%', 1, 1, (v) => v * 100, (v) => Math.max(0, Math.min(1, v / 100))));
       insp.append(tr);
     }
     const ty = el('section');
     if (c.type === 'text') {
-      ty.append(el('div', 'label', 'Text'));
-      if (typeof c.props.text === 'string') ty.append(field('Text', textInput(c.props.text, (v) => void commit([{ op: 'set', path: [...base, 'text'], value: v }], `text of ${c.id}`), true) as HTMLElement));
-      else ty.append(el('div', 'note', 'Rich text (runs): edit the runs in the file.'));
-      ty.append(field('Size', numInput(c.props.fontSize ?? 64, 1, (v) => v && void commit([{ op: 'set', path: [...base, 'fontSize'], value: v }], `font size of ${c.id}`)), 'px'));
-      ty.append(field('Weight', numInput(typeof c.props.fontWeight === 'number' ? c.props.fontWeight : 600, 100, (v) => v && void commit([{ op: 'set', path: [...base, 'fontWeight'], value: v }], `weight of ${c.id}`)), ''));
-      if (typeof c.props.color === 'string' || c.props.color === undefined) ty.append(field('Color', colorInput(c.props.color ?? '#ffffff', (v) => void commit([{ op: 'set', path: [...base, 'color'], value: v }], `color of ${c.id}`)), ''));
+      ty.append(el('div', 'label', tx('f.text')));
+      if (typeof c.props.text === 'string') ty.append(field(tx('f.text'), textInput(c.props.text, (v) => void commit([{ op: 'set', path: [...base, 'text'], value: v }], tx('h.propOf', { prop: tx('f.text'), id: c.id })), true) as HTMLElement));
+      else ty.append(el('div', 'note', tx('ed.richText')));
+      ty.append(field(tx('f.fontSize'), numInput(c.props.fontSize ?? 64, 1, (v) => v && void commit([{ op: 'set', path: [...base, 'fontSize'], value: v }], tx('h.propOf', { prop: tx('f.fontSize'), id: c.id }))), 'px'));
+      ty.append(field(tx('f.weight'), numInput(typeof c.props.fontWeight === 'number' ? c.props.fontWeight : 600, 100, (v) => v && void commit([{ op: 'set', path: [...base, 'fontWeight'], value: v }], tx('h.propOf', { prop: tx('f.weight'), id: c.id }))), ''));
+      if (typeof c.props.color === 'string' || c.props.color === undefined) ty.append(field(tx('f.color'), colorInput(c.props.color ?? '#ffffff', (v) => void commit([{ op: 'set', path: [...base, 'color'], value: v }], tx('h.propOf', { prop: tx('f.color'), id: c.id }))), ''));
     } else if (c.type === 'color' && typeof c.props.color === 'string') {
-      ty.append(el('div', 'label', 'Color'), field('Color', colorInput(c.props.color, (v) => void commit([{ op: 'set', path: [...base, 'color'], value: v }], `color of ${c.id}`)), ''));
+      ty.append(el('div', 'label', tx('f.color')), field(tx('f.color'), colorInput(c.props.color, (v) => void commit([{ op: 'set', path: [...base, 'color'], value: v }], tx('h.propOf', { prop: tx('f.color'), id: c.id }))), ''));
     } else if (c.type === 'shape') {
-      ty.append(el('div', 'label', 'Shape'));
-      if (typeof c.props.fill === 'string') ty.append(field('Fill', colorInput(c.props.fill, (v) => void commit([{ op: 'set', path: [...base, 'fill'], value: v }], `fill of ${c.id}`)), ''));
+      ty.append(el('div', 'label', tx('f.shape')));
+      if (typeof c.props.fill === 'string') ty.append(field(tx('f.fill'), colorInput(c.props.fill, (v) => void commit([{ op: 'set', path: [...base, 'fill'], value: v }], tx('h.propOf', { prop: tx('f.fill'), id: c.id }))), ''));
       const sz = el('span', 'pair');
       const size = c.size ?? [100, 100];
       sz.append(
-        numInput(size[0], 1, (v) => v && void commit([{ op: 'set', path: [...base, 'size'], value: [v, size[1]] }], `size of ${c.id}`)),
-        numInput(size[1], 1, (v) => v && void commit([{ op: 'set', path: [...base, 'size'], value: [size[0], v] }], `size of ${c.id}`)),
+        numInput(size[0], 1, (v) => v && void commit([{ op: 'set', path: [...base, 'size'], value: [v, size[1]] }], tx('h.propOf', { prop: tx('f.size'), id: c.id }))),
+        numInput(size[1], 1, (v) => v && void commit([{ op: 'set', path: [...base, 'size'], value: [size[0], v] }], tx('h.propOf', { prop: tx('f.size'), id: c.id }))),
       );
-      ty.append(field('Size', sz, 'px'));
+      ty.append(field(tx('f.size'), sz, 'px'));
     } else if (c.type === 'video' || c.type === 'image' || c.type === 'comp') {
-      ty.append(el('div', 'label', 'Media'), el('div', 'note', String(c.props.src ?? '')));
+      ty.append(el('div', 'label', tx('f.media')), el('div', 'note', String(c.props.src ?? '')));
       const fit = el('select') as HTMLSelectElement;
-      for (const f of ['cover', 'contain', 'fill', 'none']) {
-        const o = el('option', '', f) as HTMLOptionElement;
+      for (const f of ['cover', 'contain', 'fill', 'none'] as const) {
+        const o = el('option', '', tx(FIT_KEYS[f])) as HTMLOptionElement;
+        o.value = f;
         o.selected = (c.props.fit ?? 'cover') === f;
         fit.append(o);
       }
-      fit.onchange = () => void commit([{ op: 'set', path: [...base, 'fit'], value: fit.value }], `fit of ${c.id}`);
-      ty.append(field('Fit', fit, ''));
+      fit.onchange = () => void commit([{ op: 'set', path: [...base, 'fit'], value: fit.value }], tx('h.propOf', { prop: tx('f.fit'), id: c.id }));
+      ty.append(field(tx('f.fit'), fit, ''));
     } else if (c.type === 'module') {
-      ty.append(el('div', 'label', 'Module parameters'));
+      ty.append(el('div', 'label', tx('f.moduleParams')));
       for (const [k, v] of Object.entries((c.props.params ?? {}) as Record<string, unknown>)) {
-        if (typeof v === 'number') ty.append(field(k, numInput(v, 0.1, (nv) => nv !== undefined && void commit([{ op: 'set', path: [...base, 'params', k], value: nv }], `${k} of ${c.id}`)), ''));
-        else if (typeof v === 'string') ty.append(field(k, (/^#[0-9a-f]{3,8}$/i.test(v) ? colorInput(v, (nv) => void commit([{ op: 'set', path: [...base, 'params', k], value: nv }], `${k} of ${c.id}`)) : textInput(v, (nv) => void commit([{ op: 'set', path: [...base, 'params', k], value: nv }], `${k} of ${c.id}`))) as HTMLElement, ''));
-        else ty.append(field(k, el('span', 'num', isKeyframed(v as any) ? 'animated' : JSON.stringify(v).slice(0, 24)), ''));
+        if (typeof v === 'number') ty.append(field(k, numInput(v, 0.1, (nv) => nv !== undefined && void commit([{ op: 'set', path: [...base, 'params', k], value: nv }], tx('h.propOf', { prop: k, id: c.id }))), ''));
+        else if (typeof v === 'string') ty.append(field(k, (/^#[0-9a-f]{3,8}$/i.test(v) ? colorInput(v, (nv) => void commit([{ op: 'set', path: [...base, 'params', k], value: nv }], tx('h.propOf', { prop: k, id: c.id }))) : textInput(v, (nv) => void commit([{ op: 'set', path: [...base, 'params', k], value: nv }], tx('h.propOf', { prop: k, id: c.id })))) as HTMLElement, ''));
+        else ty.append(field(k, el('span', 'num', isKeyframed(v as any) ? tx('ed.animated') : JSON.stringify(v).slice(0, 24)), ''));
       }
     }
     if (ty.childNodes.length) insp.append(ty);
     if (c.type === 'html') insp.append(htmlVarsSection(fxHost, c));
     if (reg().clipTypes.get(c.type)?.track === 'visual') insp.append(effectsSection(fxHost, c));
     if (audible(c)) audioSections(c);
-    const del = el('button', 'btn danger', 'Delete clip');
+    const del = el('button', 'btn danger', tx('ed.deleteClip'));
     del.onclick = () => void deleteSelected();
     insp.append(el('section'), del);
   }
@@ -2153,24 +2159,24 @@ export function createEditorUI(host: EditorHost) {
   function audioSections(c: RClip) {
     const base = c.jsonPath;
     const s1 = el('section');
-    s1.append(el('div', 'label', 'Sound'));
+    s1.append(el('div', 'label', tx('f.sound')));
     const vol = c.props.volume ?? 1;
-    if (isKeyframed(vol)) s1.append(field('Volume', el('span', 'num', `curve, ${vol.kf.length} points`)), el('div', 'note', 'Shape it on the clip: drag points, double-click the line to add one, double-click a point to type its level.'));
-    else s1.append(field('Volume', numInput(r3(dbOf(vol as number)), 0.5, (v) => void commit([{ op: 'set', path: [...base, 'volume'], value: r3(Math.pow(10, (v ?? 0) / 20)) }], `volume of ${c.id}`)), 'dB'));
+    if (isKeyframed(vol)) s1.append(field(tx('f.volume'), el('span', 'num', tx('ed.curvePoints', { n: vol.kf.length }))), el('div', 'note', tx('ed.shapeOnClip')));
+    else s1.append(field(tx('f.volume'), numInput(r3(dbOf(vol as number)), 0.5, (v) => void commit([{ op: 'set', path: [...base, 'volume'], value: r3(Math.pow(10, (v ?? 0) / 20)) }], tx('h.volume', { id: c.id }))), 'dB'));
     const pan = c.props.pan;
-    s1.append(field('Pan', numInput(pan === undefined || isKeyframed(pan) ? undefined : pan, 0.05, (v) => void commit([setOrDelete([...base, 'pan'], v === 0 ? undefined : v)], `pan of ${c.id}`), '0 = center'), '−1…1'));
-    s1.append(field('Fade in', numInput(c.props.fadeIn, 0.05, (v) => void commit([setOrDelete([...base, 'fadeIn'], v || undefined)], `fade in of ${c.id}`), '0'), 's'));
-    s1.append(field('Fade out', numInput(c.props.fadeOut, 0.05, (v) => void commit([setOrDelete([...base, 'fadeOut'], v || undefined)], `fade out of ${c.id}`), '0'), 's'));
-    if (c.type === 'audio') s1.append(field('Crossfade', numInput(c.props.crossfade, 0.05, (v) => void commit([setOrDelete([...base, 'crossfade'], v || undefined)], `crossfade into ${c.id}`), 'none'), 's'));
+    s1.append(field(tx('f.pan'), numInput(pan === undefined || isKeyframed(pan) ? undefined : pan, 0.05, (v) => void commit([setOrDelete([...base, 'pan'], v === 0 ? undefined : v)], tx('h.pan', { id: c.id })), tx('ed.panCenter')), '−1…1'));
+    s1.append(field(tx('f.fadeIn'), numInput(c.props.fadeIn, 0.05, (v) => void commit([setOrDelete([...base, 'fadeIn'], v || undefined)], tx('h.propOf', { prop: tx('f.fadeIn'), id: c.id })), '0'), 's'));
+    s1.append(field(tx('f.fadeOut'), numInput(c.props.fadeOut, 0.05, (v) => void commit([setOrDelete([...base, 'fadeOut'], v || undefined)], tx('h.propOf', { prop: tx('f.fadeOut'), id: c.id })), '0'), 's'));
+    if (c.type === 'audio') s1.append(field(tx('f.crossfade'), numInput(c.props.crossfade, 0.05, (v) => void commit([setOrDelete([...base, 'crossfade'], v || undefined)], tx('h.xfade', { id: c.id })), tx('ed.none')), 's'));
     noteFor([...base, 'volume'], s1);
-    insp.append(s1, eqSection((c.props.eq ?? []) as EqBand[], [...base, 'eq'], `EQ of ${c.id}`));
+    insp.append(s1, eqSection((c.props.eq ?? []) as EqBand[], [...base, 'eq'], tx('h.eq', { id: c.id })));
   }
 
   function multiInspector() {
     const cs = [...sel].map(clipById).filter((c): c is RClip => !!c);
-    insp.append(el('h3', '', `${cs.length} clips`), el('div', 'sub', cs.slice(0, 8).map((c) => c.id).join(', ') + (cs.length > 8 ? ', …' : '')));
+    insp.append(el('h3', '', tx('ed.nClips', { n: cs.length })), el('div', 'sub', cs.slice(0, 8).map((c) => c.id).join(', ') + (cs.length > 8 ? ', …' : '')));
     const s = el('section');
-    s.append(el('div', 'label', 'Together'));
+    s.append(el('div', 'label', tx('f.together')));
     const sounds = cs.filter(audible);
     if (sounds.length) {
       const g = numInput(undefined, 0.5, (v) => {
@@ -2182,23 +2188,23 @@ export function createEditorUI(host: EditorHost) {
             const value = isKeyframed(vol) ? null : r3((vol as number) * k);
             return value !== null ? { op: 'set', path: [...c.jsonPath, 'volume'], value } : { op: 'set', path: [...c.jsonPath, 'volume'], value: vol.kf.map((q: Key<number>) => ({ t: r3(q.t), v: r3(q.v * k), ...(q.ease !== 'linear' ? { ease: q.ease } : {}) })) };
           }),
-          `gain ${v > 0 ? '+' : ''}${v} dB on ${sounds.length} clips`,
+          tx('h.gainOn', { db: `${v > 0 ? '+' : ''}${v}`, n: sounds.length }),
         );
       }, '+/− dB');
-      s.append(field('Gain', g, 'dB'), el('div', 'note', `changes the level of the ${sounds.length} sound clip(s) by the same amount (curves keep their shape)`));
+      s.append(field(tx('f.gain'), g, 'dB'), el('div', 'note', tx('ed.gainHelp', { n: sounds.length })));
     }
-    s.append(field('Move by', numInput(undefined, 1 / p!.fps, (v) => v && void commit(cs.map((c) => ({ op: 'shiftTime', path: [...c.jsonPath, 'start'], delta: v })), `move ${cs.length} clips`), '± s'), 's'));
-    const del = el('button', 'btn danger', `Delete ${cs.length} clips`);
+    s.append(field(tx('f.moveBy'), numInput(undefined, 1 / p!.fps, (v) => v && void commit(cs.map((c) => ({ op: 'shiftTime', path: [...c.jsonPath, 'start'], delta: v })), tx('h.move', { what: tx('ed.nClips', { n: cs.length }) })), '± s'), 's'));
+    const del = el('button', 'btn danger', tx('ed.deleteN', { n: cs.length }));
     del.onclick = () => void deleteSelected();
     insp.append(s, del);
   }
 
   function masterInspector() {
-    insp.append(el('h3', '', 'Master output'), el('div', 'sub', 'Normalization and limiter after all tracks — what the render writes.'));
+    insp.append(el('h3', '', tx('f.masterOutput')), el('div', 'sub', tx('ed.masterHelp')));
     const m = (p as any).master ?? {};
     const s = el('section');
     const sel2 = el('select') as HTMLSelectElement;
-    const opts: Array<[string, number | null]> = [['off (no normalization)', null], ['−14 LUFS — online video', -14], ['−16 LUFS — podcasts', -16], ['−23 LUFS — broadcast (EBU R128)', -23]];
+    const opts: Array<[string, number | null]> = [[tx('ed.loudOff'), null], [tx('ed.loud14'), -14], [tx('ed.loud16'), -16], [tx('ed.loud23'), -23]];
     for (const [lbl, v] of opts) {
       const o = el('option', '', lbl) as HTMLOptionElement;
       o.value = String(v);
@@ -2211,26 +2217,26 @@ export function createEditorUI(host: EditorHost) {
       o.selected = true;
       sel2.append(o);
     }
-    sel2.onchange = () => void commit([sel2.value === 'null' ? { op: 'delete', path: ['audio', 'loudness'] } : { op: 'set', path: ['audio', 'loudness'], value: parseFloat(sel2.value) }], 'master loudness');
-    s.append(el('div', 'label', 'Loudness'), field('Target', sel2, ''));
-    s.append(field('Custom', numInput(m.loudness, 0.5, (v) => void commit([setOrDelete(['audio', 'loudness'], v)], 'master loudness'), 'LUFS'), 'LUFS'));
-    s.append(field('True peak', numInput(m.truePeakMode ? m.ceilingDb : undefined, 0.5, (v) => void commit([setOrDelete(['audio', 'truePeak'], v)], 'true-peak ceiling'), m.loudness !== undefined ? '−1 (default)' : 'off'), 'dBTP'));
+    sel2.onchange = () => void commit([sel2.value === 'null' ? { op: 'delete', path: ['audio', 'loudness'] } : { op: 'set', path: ['audio', 'loudness'], value: parseFloat(sel2.value) }], tx('h.masterLoudness'));
+    s.append(el('div', 'label', tx('f.loudness')), field(tx('f.target'), sel2, ''));
+    s.append(field(tx('f.custom'), numInput(m.loudness, 0.5, (v) => void commit([setOrDelete(['audio', 'loudness'], v)], tx('h.masterLoudness')), 'LUFS'), 'LUFS'));
+    s.append(field(tx('f.truePeak'), numInput(m.truePeakMode ? m.ceilingDb : undefined, 0.5, (v) => void commit([setOrDelete(['audio', 'truePeak'], v)], tx('h.truePeak')), m.loudness !== undefined ? tx('ed.tpDefault') : tx('ed.off')), 'dBTP'));
     const lim = el('input') as HTMLInputElement;
     lim.type = 'checkbox';
     lim.checked = m.limiter !== false;
-    lim.onchange = () => void commit([lim.checked ? { op: 'delete', path: ['audio', 'limiter'] } : { op: 'set', path: ['audio', 'limiter'], value: false }], `limiter ${lim.checked ? 'on' : 'off'}`);
+    lim.onchange = () => void commit([lim.checked ? { op: 'delete', path: ['audio', 'limiter'] } : { op: 'set', path: ['audio', 'limiter'], value: false }], tx(lim.checked ? 'h.limiterOn' : 'h.limiterOff'));
     const lw = el('label', 'toggle');
-    lw.append(lim, document.createTextNode('limiter (keeps peaks under the ceiling)'));
+    lw.append(lim, document.createTextNode(tx('ed.limiterToggle')));
     s.append(lw);
-    if (mix) s.append(el('div', 'note', `now: ${mix.integrated ?? '—'} LUFS integrated · true peak ${mix.truePeakDb ?? '—'} dBTP`));
+    if (mix) s.append(el('div', 'note', tx('ed.loudNow', { i: String(mix.integrated ?? '—'), tp: String(mix.truePeakDb ?? '—') })));
     insp.append(s);
   }
 
   function trackInspector(t: RTrack) {
-    insp.append(el('h3', '', t.id), el('div', 'sub', `${t.type} track · channel: EQ → compressor → volume / pan → ducking`));
+    insp.append(el('h3', '', t.id), el('div', 'sub', tx(t.type === 'audio' ? 'ed.audioTrackChain' : 'ed.visualTrackChain')));
     const base: Path = ['tracks', t.index];
     if (hasAudio(t)) {
-      insp.append(eqSection((t.mix?.eq ?? []) as EqBand[], [...base, 'eq'], `EQ of ${t.id}`));
+      insp.append(eqSection((t.mix?.eq ?? []) as EqBand[], [...base, 'eq'], tx('h.eq', { id: t.id })));
       const comp = t.mix?.compressor;
       const sc = el('section');
       const head = el('div', 'label');
@@ -2238,16 +2244,16 @@ export function createEditorUI(host: EditorHost) {
       const cb = el('input') as HTMLInputElement;
       cb.type = 'checkbox';
       cb.checked = !!comp && !comp.bypass;
-      cb.onchange = () => void commit([cb.checked ? { op: 'set', path: [...base, 'compressor'], value: { ...(comp ?? { threshold: -18, ratio: 3 }), bypass: undefined } } : comp ? { op: 'set', path: [...base, 'compressor', 'bypass'], value: true } : { op: 'delete', path: [...base, 'compressor'] }], `compressor of ${t.id}`);
-      on.append(cb, document.createTextNode('on'));
-      head.append(el('span', '', 'Compressor'), on);
+      cb.onchange = () => void commit([cb.checked ? { op: 'set', path: [...base, 'compressor'], value: { ...(comp ?? { threshold: -18, ratio: 3 }), bypass: undefined } } : comp ? { op: 'set', path: [...base, 'compressor', 'bypass'], value: true } : { op: 'delete', path: [...base, 'compressor'] }], tx('h.propOf', { prop: tx('f.compressor'), id: t.id }));
+      on.append(cb, document.createTextNode(tx('ed.on')));
+      head.append(el('span', '', tx('f.compressor')), on);
       sc.append(head);
-      const cset = (k: string, v: number | undefined) => void commit([setOrDelete([...base, 'compressor', k], v)], `compressor ${k} of ${t.id}`);
+      const cset = (k: string, v: number | undefined) => void commit([setOrDelete([...base, 'compressor', k], v)], tx('h.propOf', { prop: `${tx('f.compressor')} ${k}`, id: t.id }));
       const cv = { threshold: -18, ratio: 3, attack: 10, release: 150, knee: 6, makeup: 0, ...(comp ?? {}) };
       if (comp) {
-        sc.append(field('Threshold', numInput(cv.threshold, 1, (v) => cset('threshold', v)), 'dB'), field('Ratio', numInput(cv.ratio, 0.5, (v) => cset('ratio', v)), ': 1'), field('Attack', numInput(cv.attack, 1, (v) => cset('attack', v)), 'ms'), field('Release', numInput(cv.release, 10, (v) => cset('release', v)), 'ms'), field('Knee', numInput(cv.knee, 1, (v) => cset('knee', v)), 'dB'), field('Makeup', numInput(cv.makeup, 0.5, (v) => cset('makeup', v)), 'dB'));
+        sc.append(field(tx('f.threshold'), numInput(cv.threshold, 1, (v) => cset('threshold', v)), 'dB'), field(tx('f.ratio'), numInput(cv.ratio, 0.5, (v) => cset('ratio', v)), ': 1'), field(tx('f.attack'), numInput(cv.attack, 1, (v) => cset('attack', v)), 'ms'), field(tx('f.release'), numInput(cv.release, 10, (v) => cset('release', v)), 'ms'), field(tx('f.knee'), numInput(cv.knee, 1, (v) => cset('knee', v)), 'dB'), field(tx('f.makeup'), numInput(cv.makeup, 0.5, (v) => cset('makeup', v)), 'dB'));
         const info = mix?.trackInfo[t.id];
-        if (info) sc.append(el('div', 'note', `works up to −${info.compressorMaxDb.toFixed(1)} dB in this mix`));
+        if (info) sc.append(el('div', 'note', tx('ed.compWorks', { db: info.compressorMaxDb.toFixed(1) })));
       }
       insp.append(sc);
       const duck = t.mix?.duck;
@@ -2259,9 +2265,9 @@ export function createEditorUI(host: EditorHost) {
       dcb.checked = !!duck && !duck.bypass;
       const others = p!.tracks.filter((o) => o.id !== t.id && hasAudio(o)).sort((x, y) => (x.type === 'audio' ? 0 : 1) - (y.type === 'audio' ? 0 : 1));
       dcb.disabled = !others.length;
-      dcb.onchange = () => void commit([dcb.checked ? { op: 'set', path: [...base, 'duck'], value: { ...(duck ?? { under: others[0]?.id, amount: -12 }), bypass: undefined } } : duck ? { op: 'set', path: [...base, 'duck', 'bypass'], value: true } : { op: 'delete', path: [...base, 'duck'] }], `ducking of ${t.id}`);
-      don.append(dcb, document.createTextNode('on'));
-      dh.append(el('span', '', 'Ducking'), don);
+      dcb.onchange = () => void commit([dcb.checked ? { op: 'set', path: [...base, 'duck'], value: { ...(duck ?? { under: others[0]?.id, amount: -12 }), bypass: undefined } } : duck ? { op: 'set', path: [...base, 'duck', 'bypass'], value: true } : { op: 'delete', path: [...base, 'duck'] }], tx('h.propOf', { prop: tx('f.ducking'), id: t.id }));
+      don.append(dcb, document.createTextNode(tx('ed.on')));
+      dh.append(el('span', '', tx('f.ducking')), don);
       sd.append(dh);
       if (duck) {
         const s2 = el('select') as HTMLSelectElement;
@@ -2271,26 +2277,26 @@ export function createEditorUI(host: EditorHost) {
           opt.selected = (Array.isArray(duck.under) ? duck.under : [duck.under]).includes(o.id);
           s2.append(opt);
         }
-        s2.onchange = () => void commit([{ op: 'set', path: [...base, 'duck', 'under'], value: s2.value }], `ducking key of ${t.id}`);
-        const dset = (k: string, v: number | undefined) => void commit([setOrDelete([...base, 'duck', k], v)], `ducking ${k} of ${t.id}`);
+        s2.onchange = () => void commit([{ op: 'set', path: [...base, 'duck', 'under'], value: s2.value }], tx('h.propOf', { prop: tx('f.under'), id: t.id }));
+        const dset = (k: string, v: number | undefined) => void commit([setOrDelete([...base, 'duck', k], v)], tx('h.propOf', { prop: `${tx('f.ducking')} ${k}`, id: t.id }));
         const dv = { amount: -12, threshold: -40, attack: 0.08, release: 0.5, ...duck };
-        sd.append(field('Under', s2), field('Amount', numInput(dv.amount, 1, (v) => dset('amount', v)), 'dB'), field('Threshold', numInput(dv.threshold, 1, (v) => dset('threshold', v)), 'dBFS'), field('Attack', numInput(dv.attack, 0.01, (v) => dset('attack', v)), 's'), field('Release', numInput(dv.release, 0.05, (v) => dset('release', v)), 's'));
+        sd.append(field(tx('f.under'), s2), field(tx('f.amount'), numInput(dv.amount, 1, (v) => dset('amount', v)), 'dB'), field(tx('f.threshold'), numInput(dv.threshold, 1, (v) => dset('threshold', v)), 'dBFS'), field(tx('f.attack'), numInput(dv.attack, 0.01, (v) => dset('attack', v)), 's'), field(tx('f.release'), numInput(dv.release, 0.05, (v) => dset('release', v)), 's'));
         const info = mix?.trackInfo[t.id];
-        if (info) sd.append(el('div', 'note', `pushed down by up to ${info.duckMaxDb.toFixed(1)} dB in this mix`));
-      } else sd.append(el('div', 'note', 'Pushes this track down while another track has sound (e.g. music under a voice-over).'));
+        if (info) sd.append(el('div', 'note', tx('ed.duckWorks', { db: info.duckMaxDb.toFixed(1) })));
+      } else sd.append(el('div', 'note', tx('ed.duckHelp')));
       insp.append(sd);
     }
-    const del = el('button', 'btn danger', `Delete track${t.clips.length ? ` and its ${t.clips.length} clip(s)` : ''}`);
-    del.onclick = () => void commit([{ op: 'remove', path: ['tracks'], index: t.index }], `delete track ${t.id}`);
+    const del = el('button', 'btn danger', t.clips.length ? tx('ed.deleteTrackBtnClips', { n: t.clips.length }) : tx('ed.deleteTrackBtn'));
+    del.onclick = () => void commit([{ op: 'remove', path: ['tracks'], index: t.index }], tx('h.deleteTrack', { id: t.id }));
     insp.append(el('section'), del);
   }
 
   function eqSection(bands: EqBand[], path: Path, lbl: string): HTMLElement {
     const s = el('section');
     const head = el('div', 'label');
-    const add = el('button', 'btn', '+ Band');
+    const add = el('button', 'btn', tx('ed.addBand'));
     add.onclick = () => void commit([{ op: 'set', path, value: [...bands, { type: 'peak', freq: 1000, gain: 0, q: 1 }] }], lbl);
-    head.append(el('span', '', 'EQ'), add);
+    head.append(el('span', '', tx('f.eq')), add);
     s.append(head);
     const cv = el('canvas', 'eqcv') as HTMLCanvasElement;
     s.append(cv);
@@ -2298,8 +2304,8 @@ export function createEditorUI(host: EditorHost) {
     bands.forEach((b, i) => {
       const row = el('div', `band${b.bypass ? ' bypass' : ''}`);
       const type = el('select') as HTMLSelectElement;
-      for (const tp of ['highpass', 'lowpass', 'lowshelf', 'highshelf', 'peak']) {
-        const o = el('option', '', tp) as HTMLOptionElement;
+      for (const tp of ['highpass', 'lowpass', 'lowshelf', 'highshelf', 'peak'] as const) {
+        const o = el('option', '', tx(EQ_KEYS[tp])) as HTMLOptionElement;
         o.value = tp;
         o.selected = tp === b.type;
         type.append(o);
@@ -2310,19 +2316,19 @@ export function createEditorUI(host: EditorHost) {
       };
       type.onchange = () => upd({ type: type.value as EqBand['type'], ...(type.value === 'highpass' || type.value === 'lowpass' ? {} : { gain: b.gain ?? 0 }) });
       const f = numInput(b.freq, 10, (v) => v && upd({ freq: v }));
-      f.title = 'frequency (Hz)';
+      f.title = tx('ed.freqTip');
       const g = numInput(b.gain, 0.5, (v) => upd({ gain: v ?? 0 }), b.type === 'highpass' || b.type === 'lowpass' ? '—' : '0');
-      g.title = 'gain (dB)';
+      g.title = tx('ed.gainTip');
       g.disabled = b.type === 'highpass' || b.type === 'lowpass';
       const q = numInput(b.q, 0.1, (v) => upd({ q: v }), 'Q');
       q.title = 'Q';
       const x = el('button', 'btn tbtn', '×');
-      x.title = 'remove (Alt+click: bypass)';
+      x.title = tx('ed.bandRemoveTip');
       x.onclick = (e) => void commit([{ op: 'set', path, value: e.altKey ? bands.map((y, j) => (j === i ? { ...y, bypass: !y.bypass || undefined } : y)) : bands.filter((_, j) => j !== i) }], lbl);
       row.append(type, f, g, q, x);
       s.append(row);
     });
-    if (!bands.length) s.append(el('div', 'note', 'No EQ. Add a band: high-pass to clean up rumble, a peak to shape the tone.'));
+    if (!bands.length) s.append(el('div', 'note', tx('ed.noEq')));
     return s;
   }
 
