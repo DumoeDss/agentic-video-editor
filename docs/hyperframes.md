@@ -184,3 +184,14 @@ what of hyperframes is in ave itself (nothing from the registry; the driver is w
 A converted clip is an HTML clip like any other: `ave check` samples it in two browsers (in order and
 shuffled) and compares every picture. The acceptance test imports a caption, a title, a chart and an
 overlay transition into one project and checks it this way.
+
+Some components draw from GSAP callbacks (`onUpdate: render`, `tl.call(…)`): what a callback wrote
+stays until it runs again, so a frame rendered out of order can show the previous frame's state
+(`validate` warns, see [html-clips.md](html-clips.md#deterministic-recipes)). The import notes this
+and marks the preset **`"sequential"`**: the editor gives its clips `"sequential": true` (each render
+worker renders them in time order — [modules.md](modules.md)), and the import prints the clip with it.
+
+Imported from the live registry on 2026-11-13 (456 items): of the 51 captions, titles, lower thirds,
+charts and transitions, 48 imported and rendered (fonts reported where they fall back), 3 were refused
+(three.js); a project with 14 of them (captions, charts, titles, transitions) passed `ave check`, the one
+with an `onUpdate` renderer (decline-chart) only with `"sequential": true`.

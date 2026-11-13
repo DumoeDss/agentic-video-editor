@@ -8,6 +8,7 @@ import { HfError, fetchItem, localItem, registryBase, registryIndex, type HfSour
 import { analyzeItem, convertItem, remoteRefs } from '../../hyperframes/convert.ts';
 import { libraryComponentsDir, licenseOf, projectComponentsDir, updateMeta, validId, writePreset, type ComponentMeta } from '../../hyperframes/preset.ts';
 import { TMP_DIR } from '../../server/paths.ts';
+import { scanHtmlDoc } from '../../core/html-doc.ts';
 
 export const usage =
   'ave import hyperframes <name | file.html | folder> [--from <folder>] [--project <project.json> | --library] [--id <id>]\n' +
@@ -119,6 +120,15 @@ export async function importCmd(argv: string[]): Promise<number> {
     const where = values.project ? 'project' : 'library';
     const root = values.project ? projectComponentsDir(values.project) : libraryComponentsDir();
     const { dir, meta } = writePreset(root, id, src, a, c!, fonts, { force: values.force });
+    // GSAP callbacks (onUpdate renderers, call()) keep what they last wrote: in time order the frames
+    // are right; clips of this component are made "sequential" (each render worker goes in time order)
+    if (scanHtmlDoc(c!.html).warnings.some((w) => /GSAP callback/.test(w.message))) {
+      meta.sequential = true;
+      updateMeta(dir, (m) => {
+        m.sequential = true;
+        m.notes.push('its script uses GSAP callbacks: its clips get "sequential": true (rendered in time order, so what a callback wrote is always that of the previous frame)');
+      });
+    }
     let warnings: string[] = [];
     if (!values['no-verify']) {
       const v = await verify(dir, meta);
@@ -158,7 +168,8 @@ export async function importCmd(argv: string[]): Promise<number> {
     else if (values['no-verify'] && meta.fonts.requested.length) out(`  fonts it names (not checked: --no-verify): ${meta.fonts.requested.join(', ')}`);
     for (const n of [...a.notes, ...c!.notes, ...warnings.filter((w) => !/font "[^"]+" is not available/.test(w))]) out(`  note: ${n}`);
     if (where === 'library') out('  in the library: the editor lists it under Components; dropping it into a project copies it to the project\'s components/ folder');
-    out(`  as a clip: { "type": "html", "src": "${clipSrc}", "start": 0, "duration": ${meta.duration}${meta.size ? `, "size": [${meta.size[0]}, ${meta.size[1]}]` : ''} }`);
+    if (meta.sequential) out('  note: its script uses GSAP callbacks: give its clips "sequential": true (rendered in time order; the editor does this when it is dropped)');
+    out(`  as a clip: { "type": "html", "src": "${clipSrc}", "start": 0, "duration": ${meta.duration}${meta.size ? `, "size": [${meta.size[0]}, ${meta.size[1]}]` : ''}${meta.sequential ? ', "sequential": true' : ''} }`);
     return EXIT.OK;
   } catch (e) {
     if (e instanceof HfError) {

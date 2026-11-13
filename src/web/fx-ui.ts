@@ -86,6 +86,8 @@ export async function addComponent(host: FxHost, track: RTrack, t: number, ref: 
     clip.size = j.size;
     clip.scale = r3(Math.min(p.width / j.size[0], p.height / j.size[1]));
   }
+  // its script uses GSAP callbacks: rendered in time order (what a callback wrote is that of the frame before)
+  if (j.sequential) clip.sequential = true;
   await host.commit([{ op: 'insert', path: ['tracks', track.index, 'clips'], index: track.clips.length, value: clip }], `component ${ref.id}`);
   if (j.copied) host.toast(`"${j.title ?? ref.id}" was copied into the project's components/ folder`);
 }

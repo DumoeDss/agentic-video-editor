@@ -60,7 +60,7 @@ export async function handleComponents(req: http.IncomingMessage, res: http.Serv
     const body = await readBody(req);
     try {
       const r = usePreset(projectFile, String(body.id ?? ''), body.where === 'project' ? 'project' : 'library');
-      json(res, 200, { src: r.src, copied: r.copied, size: r.meta.size, duration: r.meta.duration, title: r.meta.title, category: r.meta.category });
+      json(res, 200, { src: r.src, copied: r.copied, size: r.meta.size, duration: r.meta.duration, title: r.meta.title, category: r.meta.category, sequential: !!r.meta.sequential });
     } catch (e) {
       json(res, 404, { error: (e as Error).message });
     }

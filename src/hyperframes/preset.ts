@@ -33,6 +33,8 @@ export interface ComponentMeta {
   license: string;
   author?: string;
   notes: string[];
+  /** its script uses GSAP callbacks: render it in time order ("sequential": true on the clip) */
+  sequential?: boolean;
 }
 
 export interface PresetRef {
