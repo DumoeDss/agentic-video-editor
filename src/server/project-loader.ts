@@ -13,6 +13,7 @@ import { bundleModule } from './modules.ts';
 import { parseShaderFile } from '../core/shader-source.ts';
 import { loadHtmlAsset } from './html-assets.ts';
 import { vendorStatus, vendorVersion } from './vendor.ts';
+import { prepareLyricClips } from './lyric-clips.ts';
 import type { RClip, RProject } from '../core/types.ts';
 
 export interface LoadResult {
@@ -163,6 +164,7 @@ export async function loadProject(file: string, stack: string[] = [], text?: str
         if (c.type === 'comp' && !c.props.muted && Math.abs((c.props.speed ?? 1) - 1) > 1e-9 && Object.values(res.project.comps?.[c.asset!]?.assets ?? {}).some((a) => a.hasAudio))
           v.rep.warn([...c.jsonPath, 'speed'], `the audio of a nested composition is only mixed at speed 1; at speed ${c.props.speed} it is left out`);
   }
+  await prepareLyricClips(input, res.project, v.rep, abs);
   const issues = v.rep.issues;
   return { ok: !!res.project && !issues.some((i) => i.severity === 'error'), file: abs, project: res.project, issues };
 }

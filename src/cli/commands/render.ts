@@ -64,7 +64,8 @@ export async function renderCmd(argv: string[]): Promise<number> {
   // scene: ~1 GB of GPU memory each), and they all share one GPU: with module clips 2 workers are as
   // fast as 4 (film3: 52 s vs 56 s) at half the GPU memory. GPU transitions/effects alone need only a
   // few textures per worker: those projects use as many workers as projects without GPU features.
-  const hasModules = Object.values(p.assets).some((a) => a.kind === 'module');
+  // (lyric motion clips are CPU-only modules: no GPU memory, so they do not count)
+  const hasModules = Object.values(p.assets).some((a) => a.kind === 'module' && !a.cpu);
   if (hasSequentialClips(p) && !quietFlag(values)) err('note: the project has sequential clips: each worker renders one contiguous part of the film (it pre-rolls once, at its start)');
   const defaultParallel = Math.max(1, Math.min(hasModules ? 2 : 4, Math.floor(cpus / 4)));
   const parallel = values.parallel ? Math.max(1, parseInt(values.parallel, 10)) : defaultParallel;

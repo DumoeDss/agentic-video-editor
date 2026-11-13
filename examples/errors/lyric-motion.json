@@ -1,0 +1,16 @@
+{
+  // Deliberately broken lyric motion clips (see docs/lyric-motion.md) and the messages they produce:
+  //   a malformed time stamp and an unclosed emphasis (with line numbers), an unknown style (the list
+  //   of the engine's styles with a suggestion), a lyrics file name with a typo (did you mean).
+  "schemaVersion": 1,
+  "canvas": { "width": 1280, "height": 720, "fps": 30 },
+  "tracks": [
+    { "id": "lyrics", "type": "visual",
+      "clips": [
+        { "id": "bad-lines", "type": "lyricMotion", "start": 0, "duration": 6,
+          "lyrics": "[00:00.50]first line\n[00:2.5x]second line\n[00:04.00]an *open emphasis" },
+        { "id": "bad-look", "type": "lyricMotion", "start": 0, "duration": 6, "lyrics": "[00:00.50]a line", "look": "noire" },
+        { "id": "bad-file", "type": "lyricMotion", "start": 0, "duration": 6, "lyricsFile": "../lyric-motion/lyrics/ja-markd.lrc" }
+      ] }
+  ]
+}

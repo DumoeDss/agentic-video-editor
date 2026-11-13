@@ -143,8 +143,8 @@ async function startChrome<T>(start: (o: { executablePath?: string; channel?: st
 }
 
 /** True when the project (or a composition it uses) has module clips or GPU transitions/effects (WebGL). */
-export function needsGpu(p: { assets: Record<string, { kind: string }>; gpu?: boolean } | undefined): boolean {
-  return !!p && (!!p.gpu || Object.values(p.assets).some((a) => a.kind === 'module'));
+export function needsGpu(p: { assets: Record<string, { kind: string; cpu?: boolean }>; gpu?: boolean } | undefined): boolean {
+  return !!p && (!!p.gpu || Object.values(p.assets).some((a) => a.kind === 'module' && !a.cpu));
 }
 
 /**

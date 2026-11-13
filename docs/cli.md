@@ -404,13 +404,16 @@ and the difference to the CPU reference of the same stack. Disabled / neutral la
 ## list
 
 ```
-node ave.mjs list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade] [--project p.json] [--json]
+node ave.mjs list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks] [--project p.json] [--json]
 ```
 (`list text-presets`: the library's text animation presets with the text-clip fields each one writes;
 `list components`: the HTML-clip presets — the project's with `--project`, this machine's imported ones,
 and the built-in title components (`where: builtin`); see [titles.md](titles.md).)
 (`list grade`: grade layer types with their parameters, the input color spaces and the hue angles of
 common colors; see [color.md](color.md).)
+`lyric-looks`: the styles (`"look"`) of [lyric motion clips](lyric-motion.md), read from your local JIZURA engine
+(exit 1 with the reason when none is found).
+
 All registered plugins with descriptions and parameters (type, range, default) — generated from the
 code, so it always matches what `validate` accepts. Transitions and effects show their library
 category and engine (`[wipe, gpu]`: a WebGL shader, see [shaders.md](shaders.md); `2d`: canvas on the
@@ -509,5 +512,7 @@ Writes a small valid starter project (gradient background + animated title).
 | `AVE_CACHE_LIMIT` | `5GB` | size limit of extracted video frames (LRU eviction), overrides `ave cache limit` |
 | `AVE_GPU` | `hardware` | WebGL for module clips and GPU transitions/effects: `hardware` (the GPU via ANGLE/D3D11), `software` (SwiftShader, identical everywhere), `off`; see `ave gpu` |
 | `AVE_CHROME_ARGS` | – | extra flags for every headless Chrome of the tool (space-separated, `"…"` for spaces); `--enable-features` / `--disable-features` / `--enable-blink-features` are merged with the tool's own |
+| `AVE_LYRIC_ENGINE` | `<tool>/../JIZURA` | folder of the local JIZURA engine for [lyric motion clips](lyric-motion.md) (also `"lyricEngine"` in `ave.config.json`) |
+| `AVE_CONFIG` | `<tool>/ave.config.json` | the machine-local tool configuration (`lyricEngine`) |
 | `AVE_GSAP` | on | `off`: GSAP (the default HTML clip driver) is never served or loaded; clips that use it fail validation (docs/html-clips.md) |
 | `AVE_GSAP_DIR` | `node_modules/gsap` | where the GSAP package is |

@@ -1,0 +1,20 @@
+{
+  // Lyric motion as the whole picture ("mode": "full": the engine's background, textures and post effects),
+  // a second lyric clip with another style after a crossfade. Japanese lyrics without markup.
+  // Drawn by your local JIZURA engine (not part of ave; see docs/lyric-motion.md). Original sample lyrics.
+  "schemaVersion": 1,
+  "name": "lyric motion: full picture",
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#000000" },
+  "tracks": [
+    {
+      "id": "lyrics", "type": "visual",
+      "clips": [
+        { "id": "verse", "type": "lyricMotion", "start": 0, "duration": 6.2, "mode": "full",
+          "lyricsFile": "lyrics/ja-plain.lrc", "look": "paper", "seed": 11, "typeset": true },
+        { "id": "verse2", "type": "lyricMotion", "start": 6.2, "duration": 5.8, "mode": "full",
+          "lyricsFile": "lyrics/ja-plain.lrc", "offset": 6.2, "look": "sumi", "seed": 11, "typeset": true,
+          "transitionIn": { "type": "crossfade", "duration": 0.6 } }
+      ]
+    }
+  ]
+}

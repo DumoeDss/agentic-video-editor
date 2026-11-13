@@ -314,6 +314,16 @@ relative to its own file.
 WebGL canvas; `params` (any JSON, keyframe arrays are animated), `pixelRatio`, `canvas2d: "cpu"`,
 `sequential: true`. See [modules.md](modules.md) for the contract.
 
+### lyricMotion (animated lyrics)
+Timed lyric lines — `lyrics` (`"[mm:ss.xx]line"` per line) or `lyricsFile` — animated by the user's local
+copy of the JIZURA engine (not part of ave) as a transparent text layer (`"mode": "layer"`, default) or the
+full picture (`"full"`); `look` = the engine's style (`ave list lyric-looks`), `seed`, `offset`, `typeset`,
+`unify`, `lang`, `fx`, `parts`, … Box = the canvas unless `size` is given. See [lyric-motion.md](lyric-motion.md).
+
+```json
+{ "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 17.5, "lyricsFile": "lyrics/song.lrc", "look": "noir", "seed": 7 }
+```
+
 ### html (HTML/CSS/SVG + script)
 `src` = an `.html` file (or `html` inline, with optional `css` / `js`), animated to the clip time by a
 `driver` (`"auto"`: GSAP when the document uses it, else CSS/Web Animations; `"gsap"`, `"css"`,

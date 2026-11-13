@@ -177,7 +177,9 @@ export class ModuleHost {
     const kind = inst.asset.kind === 'html' ? 'html' : 'module';
     clipWarnings.push({ clip: inst.clip.id, kind, message });
     if (clipWarnings.length > 500) clipWarnings.shift();
-    console.warn(`[ave:warn] ${kind === 'html' ? 'HTML' : 'module'} clip "${inst.clip.id}" (${inst.asset.path}): ${message}`);
+    // (a lyric motion clip runs the engine module ave generated: its type, not the generated file, names it)
+    const what = kind === 'html' ? `HTML clip "${inst.clip.id}" (${inst.asset.path})` : inst.clip.type === 'module' ? `module clip "${inst.clip.id}" (${inst.asset.path})` : `${inst.clip.type} clip "${inst.clip.id}"`;
+    console.warn(`[ave:warn] ${what}: ${message}`);
   }
 
   private context(inst: Instance, local: number, scale: number, exact: boolean): ModuleContext {
@@ -396,7 +398,13 @@ export class ModuleHost {
         // canvases: with the GPU on, Chrome moves a CPU canvas that receives a GPU-backed image onto the
         // GPU, and from then on it rasterizes gradients/text/shadows slightly differently (±1), so the
         // preview's redraws would stop matching the export.
-        sctx.putImageData(this.readback(src), 0, 0);
+        if (inst.asset.cpu && src instanceof HTMLCanvasElement) {
+          // a CPU-only module (lyric motion clips: 2D canvases on the CPU raster path): a plain copy,
+          // no GPU-backed image is involved, and the premultiplied pixels are kept exactly
+          sctx.globalCompositeOperation = 'copy';
+          sctx.drawImage(src, 0, 0);
+          sctx.globalCompositeOperation = 'source-over';
+        } else sctx.putImageData(this.readback(src), 0, 0);
         inst.snaps.set(k, snap);
         inst.latest = snap;
       } finally {

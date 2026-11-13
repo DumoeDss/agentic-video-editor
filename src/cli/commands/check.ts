@@ -19,8 +19,9 @@ type Hashes = Record<number, { frame: string; clips: Record<string, string> }>;
 function codeClips(p: RProject): Array<{ key: string; id: string; type: string; startFrame: number; endFrame: number; src: string }> {
   const out: Array<{ key: string; id: string; type: string; startFrame: number; endFrame: number; src: string }> = [];
   for (const { clip } of allClips(p))
-    if (clip.type === 'module' || clip.type === 'html')
-      out.push({ key: `${clip.scope ?? ''}/${clip.id}`, id: clip.id, type: clip.type, startFrame: clip.startFrame, endFrame: clip.endFrame, src: String(clip.props.src ?? 'inline') });
+    // (and clip types that run a module, e.g. lyric motion clips)
+    if (clip.type === 'module' || clip.type === 'html' || (!!clip.asset && p.assets[clip.asset]?.kind === 'module'))
+      out.push({ key: `${clip.scope ?? ''}/${clip.id}`, id: clip.id, type: clip.type, startFrame: clip.startFrame, endFrame: clip.endFrame, src: String(clip.props.src ?? clip.props.lyricsFile ?? 'inline') });
   return out;
 }
 

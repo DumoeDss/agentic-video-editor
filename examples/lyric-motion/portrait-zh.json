@@ -1,0 +1,24 @@
+{
+  // Lyric motion, 9:16 (portrait), Simplified Chinese lyrics with markup, over a soft colour field.
+  // Drawn by your local JIZURA engine (not part of ave; see docs/lyric-motion.md). Original sample lyrics.
+  "schemaVersion": 1,
+  "name": "lyric motion: portrait, Chinese",
+  "canvas": { "width": 1080, "height": 1920, "fps": 30, "background": "#101418" },
+  "tracks": [
+    {
+      "id": "bg", "type": "visual",
+      "clips": [
+        { "id": "field", "type": "gradient", "start": 0, "duration": 11.5,
+          "gradient": { "type": "linear", "angle": 200, "stops": [{ "offset": 0, "color": "#0e2a3a" }, { "offset": 1, "color": "#3c1d3f" }] } }
+      ]
+    },
+    {
+      "id": "lyrics", "type": "visual",
+      "clips": [
+        { "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 11.5,
+          "lyricsFile": "lyrics/zh-marked.lrc", "look": "crimson", "seed": 13, "unify": true,
+          "fadeIn": 0.2, "fadeOut": 0.5 }
+      ]
+    }
+  ]
+}

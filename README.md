@@ -87,6 +87,11 @@ project/media, `2` usage error, `3` runtime failure (ffmpeg/Chrome).
 - [docs/hyperframes.md](docs/hyperframes.md) — **components from the hyperframes registry** (captions,
   titles, overlay transitions, charts) imported as HTML-clip presets: what is refused and why, the
   network rule (only the registry), fonts, licenses, the editor's Components library.
+- [docs/lyric-motion.md](docs/lyric-motion.md) — **lyric motion clips** (`"type": "lyricMotion"`): timed lyric
+  lines animated as a text layer or a full picture. This tool can load your local copy of the **JIZURA**
+  engine (MIT License, not part of ave and not installed with it) as the text-motion layer; setup
+  (`AVE_LYRIC_ENGINE` / `ave.config.json`), lyric syntax, fonts (offline, `fontMap`), the editor
+  (style picker, line markers), determinism and speed; `examples/lyric-motion/`.
 - [docs/shaders.md](docs/shaders.md) — **GPU transitions and effects** (WebGL shaders: 40 built-in
   transitions, 30 built-in effects, next to 6 + 18 canvas ones), adjustment layers, switching effects
   off, motion trail, your own `.glsl` files, color/alpha conventions, determinism, measured cost.

@@ -2452,10 +2452,14 @@ await step('render with warm browsers (render daemon): same frames as fresh brow
 // color grading (docs/color.md): its checks live in scripts/acceptance-color.ts
 await (await import('./acceptance-color.ts')).colorSteps(step);
 
+// lyric motion clips (docs/lyric-motion.md): their checks live in scripts/acceptance-lyric.ts
+await (await import('./acceptance-lyric.ts')).lyricSteps(step);
+
 await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {
   const base = 'out/compat/baseline-keep.json';
   if (!fs.existsSync(base)) return 'skipped (no baseline file out/compat/baseline-keep.json)';
-  const files = ['examples/demo.json', 'examples/features.json', 'examples/transitions.json', ...(fs.existsSync('promo/promo.json') ? ['promo/promo.json'] : [])];
+  // the projects the baseline covers (the lyric motion examples are new: not in it)
+  const files = Object.keys(JSON.parse(fs.readFileSync(base, 'utf8'))).filter((f) => fs.existsSync(f));
   const r = sh(process.execPath, ['scripts/frame-hashes.ts', ...files, '--parallel', '2', '--compare', base], { allowFail: true });
   assert(r.code === 0, r.stdout + r.stderr);
   return r.stdout.trim().split('\n').filter((l) => /identical|differ/.test(l)).join('\n');
