@@ -66,6 +66,13 @@ function film(o: { clipGrade?: unknown[]; textGrade?: unknown[]; adj?: Record<st
     ],
   };
 }
+/** the graded film of the checks: source-domain clip grade with detail + an effect layer, a title, a GPU adjustment layer */
+const gradedFilm = () =>
+  film({
+    clipGrade: [{ type: 'primary', offset: [0.05, 0, -0.08, 0.2], contrast: 1.15, midtoneDetail: 0.4 }, { type: 'effect', effect: 'look', look: 'tealOrange', amount: 0.5, opacity: 0.8 }],
+    textGrade: [{ type: 'primary', gain: [1, 0.85, 0.7, 1] }],
+    adj: { grade: [{ type: 'primary', saturation: 0.85, temperature: 6 }], filters: [{ type: 'filmGrain', amount: 0.15 }], opacity: 0.9 },
+  });
 const hashes = (f: string, frames: string, extra: string[] = []) => (JSON.parse(ave('frame', f, '--time', frames, '-o', path.join(dir, `${path.basename(f, '.json')}.png`), '--hash', '--json', ...extra).stdout).files as any[]).map((x) => x.hash as string);
 
 export async function colorSteps(step: Step): Promise<void> {
@@ -88,14 +95,7 @@ export async function colorSteps(step: Step): Promise<void> {
     const h1 = hashes(neutral, '10f,45f,80f');
     assert(h0.join() === h1.join(), `neutral grades changed pixels: ${h0.map((x) => x.slice(0, 8))} vs ${h1.map((x) => x.slice(0, 8))}`);
     lines.push(`3 frames: no grade == neutral primary layers on the video / text / adjustment layer + "colorSpace": "rec709" (sha256 ${h0.map((x) => x.slice(0, 10)).join(', ')})`);
-    const graded = write(
-      'graded.json',
-      film({
-        clipGrade: [{ type: 'primary', offset: [0.05, 0, -0.08, 0.2], contrast: 1.15, midtoneDetail: 0.4 }, { type: 'effect', effect: 'look', look: 'tealOrange', amount: 0.5, opacity: 0.8 }],
-        textGrade: [{ type: 'primary', gain: [1, 0.85, 0.7, 1] }],
-        adj: { grade: [{ type: 'primary', saturation: 0.85, temperature: 6 }], filters: [{ type: 'filmGrain', amount: 0.15 }], opacity: 0.9 },
-      }),
-    );
+    const graded = write('graded.json', gradedFilm());
     const warm = hashes(graded, '10f,45f,80f');
     const fresh = hashes(graded, '10f,45f,80f', ['--no-daemon']);
     assert(warm.join() === fresh.join(), `warm daemon ${warm} != fresh Chrome ${fresh}`);
@@ -149,7 +149,7 @@ export async function colorSteps(step: Step): Promise<void> {
     const region = JSON.parse(ave('scope', flat, '--time', '0', '--json', '--region', '0,0,100,180').stdout).frames[0].summary;
     assert(region.saturation.mean < 0.01, `region: ${JSON.stringify(region.saturation)}`);
     lines.push(`--region on the gray half: saturation ${region.saturation.mean}`);
-    const graded = path.join(dir, 'graded.json');
+    const graded = write('graded.json', gradedFilm());
     const t = JSON.parse(ave('color', 'sample', graded, '--clip', 'shot', '--time', '45f', '--at', '300,200,6,6', '--json').stdout);
     assert(t.trace && t.trace.domain === 'source' && t.trace.stages.length === 2, `trace ${JSON.stringify(t.trace)?.slice(0, 300)}`);
     lines.push(`ave color sample: source-domain trace, 2 layers (primary, effect look); shown ${t.shown.map((v: number) => (v * 100).toFixed(1)).join('/')} %, without grades ${t.shownWithoutGrades.map((v: number) => (v * 100).toFixed(1)).join('/')} %`);
@@ -161,9 +161,12 @@ export async function colorSteps(step: Step): Promise<void> {
     lines.push(`trace of two primary layers: GPU == CPU reference within ${maxErr.toExponential(1)} (ACEScct)`);
     ave('frame', graded, '--time', '45f', '--grade', 'off', '-o', path.join(dir, 'off.png'));
     ave('frame', graded, '--time', '45f', '--grade', 'split', '-o', path.join(dir, 'split.png'));
+    // the same film without its "grade" fields (the adjustment layer keeps its grain filter)
+    const nograde = write('nograde.json', film({ adj: { filters: [{ type: 'filmGrain', amount: 0.15 }], opacity: 0.9 } }));
+    ave('frame', nograde, '--time', '45f', '-o', path.join(dir, 'nograde.png'));
     const off = rawRgb(path.join(dir, 'off.png'));
     const sp = rawRgb(path.join(dir, 'split.png'));
-    const plainF = rawRgb(path.join(dir, 'plain_f00045.png'));
+    const plainF = rawRgb(path.join(dir, 'nograde.png'));
     let leftDiff = 0;
     let offDiff = 0;
     for (let y = 0; y < 720; y++)
@@ -174,7 +177,7 @@ export async function colorSteps(step: Step): Promise<void> {
           offDiff = Math.max(offDiff, Math.abs(off[i] - plainF[i]));
         }
     assert(leftDiff === 0 && offDiff === 0, `split left ≠ off (${leftDiff}) or off ≠ no grade (${offDiff})`);
-    lines.push('--grade off == the film without grades; --grade split: left half == off');
+    lines.push('--grade off == the same film without its "grade" fields; --grade split: left half == off');
     const lg = ave('list', 'grade').stdout;
     assert(/123°\s+skin tone line/.test(lg) && /slog3-sgamut3cine/.test(lg) && /gain: \[R, G, B, master\]/.test(lg), lg.slice(0, 500));
     lines.push('ave list grade: layers with parameters, color spaces, hue angle table');
