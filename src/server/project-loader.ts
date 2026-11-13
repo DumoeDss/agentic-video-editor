@@ -19,6 +19,7 @@ import { installedFamilies } from './system-fonts.ts';
 /** HTML clips' font stacks are checked against the fonts installed here (read once, cached on disk). */
 const fontInstalled = (family: string) => installedFamilies().has(family.toLowerCase());
 import type { RClip, RProject } from '../core/types.ts';
+import { loadLutAsset } from './lut-asset.ts';
 
 export interface LoadResult {
   ok: boolean;
@@ -125,6 +126,10 @@ export async function loadProject(file: string, stack: string[] = [], text?: str
         } catch (e) {
           media.set(src, { abs: p, error: `shader "${src}" cannot be read: ${(e as Error).message}` });
         }
+        return;
+      }
+      if (kindOf.get(src) === 'lut') {
+        media.set(src, loadLutAsset(p, src)); // .cube of a grade layer (docs/color.md)
         return;
       }
       if (kindOf.get(src) === 'html') {

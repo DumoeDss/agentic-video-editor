@@ -12,7 +12,7 @@
 import { reg } from '../../core/hub.ts';
 import type { EffectDef, UniformValue } from '../../core/plugin-types.ts';
 import type { RProject } from '../../core/types.ts';
-import type { GradeEnv, GradeLayerDef } from '../../core/grade/types.ts';
+import type { GradeData, GradeEnv, GradeLayerDef } from '../../core/grade/types.ts';
 import { colorLibGlsl, idtGlsl, inputKey, type InputSpace } from '../../core/grade/spaces.ts';
 import type { EffectRun, GpuHost, GpuTex } from '../gpu/host.ts';
 import { effectRun } from '../gpu/runs.ts';
@@ -190,6 +190,27 @@ const segKey = (space: InputSpace, s: SegSpec) =>
   [inputKey(space), s.first, s.straight, s.origStraight, s.last, s.mix, s.afterFx?.index ?? '-', s.blur?.index ?? '-', ...s.layers.map((l) => `${l.index}:${l.def.name}:${l.def.structure?.(l.p) ?? ''}`)].join('|');
 
 // ------------------------------------------------------------------ running
+/** float tables of layers (curves, LUTs) on the GPU, by content key; a few dozen per GPU host */
+const dataTexs = new WeakMap<GpuHost, Map<string, GpuTex>>();
+function dataTex(g: GpuHost, d: GradeData): GpuTex {
+  let m = dataTexs.get(g);
+  if (!m) dataTexs.set(g, (m = new Map()));
+  let t = m.get(d.key);
+  if (t) {
+    m.delete(d.key);
+    m.set(d.key, t);
+    return t;
+  }
+  t = g.uploadFloat(d.data, d.width, d.height);
+  m.set(d.key, t);
+  while (m.size > 32) {
+    const [k, old] = m.entries().next().value as [string, GpuTex];
+    m.delete(k);
+    g.freeTex(old);
+  }
+  return t;
+}
+
 function layerUniforms(l: ActiveLayer, env: GradeEnv): Record<string, UniformValue> {
   const pre = `L${l.index}_`;
   return { [`${pre}op`]: l.opacity, ...(l.def.uniforms ? l.def.uniforms(l.p, pre, env) : {}) };
@@ -245,7 +266,10 @@ export function runGrade(g: GpuHost, job: GradeJob): GpuTex {
     if (afterFx && fx) tex.aveFx = fx;
     if (blurFor && blur) tex[`L${blurFor.index}_blur`] = blur;
     const uni: Record<string, UniformValue> = { aveSeedD: job.seed, aveOff: job.offset, aveMix: job.mix };
-    for (const l of pending) Object.assign(uni, layerUniforms(l, env));
+    for (const l of pending) {
+      Object.assign(uni, layerUniforms(l, env));
+      if (l.def.data) for (const [name, d] of Object.entries(l.def.data(l.p, env))) tex[`L${l.index}_${name}`] = dataTex(g, d);
+    }
     if (afterFx) Object.assign(uni, { [`L${afterFx.index}_op`]: afterFx.opacity });
     g.pass(glsl, `color grade (${job.where})`, out, tex, uni, runEnv);
     drop(work);

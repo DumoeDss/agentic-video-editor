@@ -5,6 +5,7 @@ import { clipKey, type AssetInfo, type RClip, type RProject } from '../core/type
 import { clearTextLayoutCache } from '../plugins/clip-types/text.ts';
 import { allClips } from '../core/resolve.ts';
 import { ModuleHost } from './modules.ts';
+import { lutStore } from '../core/grade/lut-store.ts';
 
 type Source = ImageBitmap | HTMLImageElement;
 
@@ -115,6 +116,7 @@ export class PageMedia implements MediaAccess {
 
   /** true when everything needed for the frame is already decoded */
   isReady(frame: number): boolean {
+    if (this.lutAssets().length) return false;
     for (const n of frameNeeds(this.project, frame)) {
       if (n.kind === 'module') {
         const c = this.clipsById.get(n.clip);
@@ -202,7 +204,29 @@ export class PageMedia implements MediaAccess {
       const c = this.clipsById.get(n.clip);
       if (c) this.modules.kick(c, n.time, this.renderScale);
     }
-    await Promise.all(needs.filter((n) => n.kind === 'image').map((n) => this.loadImageAsset(n.asset as string)));
+    await Promise.all([...needs.filter((n) => n.kind === 'image').map((n) => this.loadImageAsset(n.asset as string)), this.loadLuts()]);
+  }
+
+  // LUT files of grade layers (docs/color.md): fetched and parsed once per version
+  private lutLoads = new Map<string, Promise<void>>();
+  private lutAssets(): AssetInfo[] {
+    return [this.project, ...Object.values(this.project.comps ?? {})].flatMap((p) => Object.values(p.assets)).filter((a) => a.kind === 'lut' && !lutStore.has(a.id, a.version));
+  }
+  loadLuts(): Promise<void> {
+    return Promise.all(
+      this.lutAssets().map((a) => {
+        const k = `${a.id}:${a.version}`;
+        let p = this.lutLoads.get(k);
+        if (!p) {
+          p = fetchOk(a.url)
+            .then((r) => r.text())
+            .then((t) => void lutStore.load(a.id, a.version, t));
+          this.lutLoads.set(k, p);
+          p.catch(() => this.lutLoads.delete(k));
+        }
+        return p;
+      }),
+    ).then(() => {});
   }
 
   /**
@@ -210,7 +234,7 @@ export class PageMedia implements MediaAccess {
    * for look-ahead: modules render strictly in frame order, one call at a time).
    */
   async prepare(frame: number, opts: { modules?: boolean } = {}): Promise<void> {
-    const jobs: Promise<void>[] = [];
+    const jobs: Promise<void>[] = [this.loadLuts()];
     for (const n of frameNeeds(this.project, frame)) {
       if (n.kind === 'image') jobs.push(this.loadImageAsset(n.asset));
       else if (n.kind === 'module') {

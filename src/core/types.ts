@@ -20,8 +20,10 @@ export interface AssetInfo {
   path: string;
   /** URL the page loads it from */
   url: string;
-  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp' | 'shader' | 'html';
+  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp' | 'shader' | 'html' | 'lut';
   version: string;
+  /** .cube LUT (color grading): one-line description of the file (src/core/grade/cube.ts) */
+  lut?: string;
   /** HTML clip document: what it declares and references (src/core/html-doc.ts) */
   html?: import('./html-doc.ts').HtmlDocInfo;
   /** custom shader file: its parsed contents (sent to the page with the project) */
