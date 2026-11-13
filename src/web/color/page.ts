@@ -1,0 +1,908 @@
+// The color page of the editor (docs/color.md): the same picture, timeline state and edit pipeline
+// as the Edit page, with grading tools around it — scopes (left), the picture with zoom and A/B /
+// split compare, the grade layer stack of the selected clip (right), and the tools of the selected
+// layer (bottom). Every change is a file edit through the editor's commit() (minimal diff, undo /
+// redo, external edits merged or refused); while a control is dragged the picture and the scopes
+// follow a local draft (gradeView.drafts) that is never written.
+import { reg } from '../../core/hub.ts';
+import { evalAnim, evalDeep, isKeyframed } from '../../core/anim.ts';
+import { clipKey, type RClip, type RProject } from '../../core/types.ts';
+import { allClips } from '../../core/resolve.ts';
+import { COLOR_SPACES } from '../../core/grade/spaces.ts';
+import { computeScopes, SCOPE_KINDS, type ScopeKind } from '../../core/scopes.ts';
+import { paramMeta } from '../../core/param-meta.ts';
+import type { LayoutItem } from '../../core/layout-check.ts';
+import { DRAW } from '../../render/scope-draw.ts';
+import { renderFrame, type FrameRenderer } from '../../render/renderer.ts';
+import { gradeView, gradesSource } from '../../render/grade/apply.ts';
+import { gradeEffects } from '../../plugins/grade-layers/effect.ts';
+import { colorWheel, el, scrubField, typeNumber, type W4 } from './controls.ts';
+import { COLOR_CSS } from './style.ts';
+import { itemText, paramText, t, type MessageKey } from '../../i18n/index.ts';
+import { en } from '../../i18n/en.ts';
+
+type Path = Array<string | number>;
+type Op = Record<string, unknown> & { op: string; path: Path };
+
+export interface ColorHost {
+  project(): RProject | null;
+  frame(): number;
+  seek(frame: number): void;
+  isPlaying(): boolean;
+  canvas: HTMLCanvasElement;
+  viewer: HTMLElement;
+  rendererFor(scale: number): FrameRenderer;
+  redraw(): Promise<void>;
+  editor: { commit(ops: Op[], label: string): Promise<void>; selection: string[]; selectClips(ids: string[]): void };
+  toast(msg: string, err?: boolean): void;
+  layout(frame: number): LayoutItem[];
+}
+
+const r4 = (x: number) => Math.round(x * 10000) / 10000;
+/** a clip type as shown (the editor's type.* keys; the type itself where there is none) */
+const typeText = (type: string) => (`type.${type}` in en ? t(`type.${type}` as MessageKey) : type);
+const LS = 'ave.color.';
+const load = <T>(k: string, d: T): T => {
+  try {
+    const v = localStorage.getItem(LS + k);
+    return v === null ? d : (JSON.parse(v) as T);
+  } catch {
+    return d;
+  }
+};
+const save = (k: string, v: unknown) => {
+  try {
+    localStorage.setItem(LS + k, JSON.stringify(v));
+  } catch {
+    /* private mode */
+  }
+};
+
+/**
+ * Primary controls: wheels and scrub fields (ranges = the typical range of a 300 px drag). Labels and
+ * tips are catalog keys, read with t() when the page is built (after the language is chosen).
+ */
+// i18n-keys: grade.lift, grade.gamma, grade.gain, grade.offset, grade.temperature, grade.tint, grade.contrast, grade.pivot, grade.saturation, grade.midtoneDetail, grade.shadows, grade.highlights, grade.blacks, grade.whites
+// i18n-keys: grade.tip.temperature, grade.tip.tint, grade.tip.contrast, grade.tip.pivot, grade.tip.saturation, grade.tip.midtoneDetail, grade.tip.shadows, grade.tip.highlights, grade.tip.blacks, grade.tip.whites
+const WHEELS = [
+  { key: 'lift', label: 'grade.lift', mul: false, chroma: 0.08, master: 0.15, digits: 3 },
+  { key: 'gamma', label: 'grade.gamma', mul: false, chroma: 0.08, master: 0.25, digits: 3 },
+  { key: 'gain', label: 'grade.gain', mul: true, chroma: 0.1, master: 0.3, digits: 3 },
+  { key: 'offset', label: 'grade.offset', mul: false, chroma: 0.3, master: 1.5, digits: 2 },
+] as const;
+const SCRUBS = [
+  { key: 'temperature', label: 'grade.temperature', tip: 'grade.tip.temperature', unit: 'mired', span: 60, digits: 1 },
+  { key: 'tint', label: 'grade.tint', tip: 'grade.tip.tint', unit: '', span: 60, digits: 1 },
+  { key: 'contrast', label: 'grade.contrast', tip: 'grade.tip.contrast', unit: '×', span: 0.6, digits: 3 },
+  { key: 'pivot', label: 'grade.pivot', tip: 'grade.tip.pivot', unit: '', span: 0.2, digits: 4 },
+  { key: 'saturation', label: 'grade.saturation', tip: 'grade.tip.saturation', unit: '×', span: 1, digits: 3 },
+  { key: 'midtoneDetail', label: 'grade.midtoneDetail', tip: 'grade.tip.midtoneDetail', unit: '', span: 1, digits: 3 },
+  { key: 'shadows', label: 'grade.shadows', tip: 'grade.tip.shadows', unit: 'st', span: 1.5, digits: 2 },
+  { key: 'highlights', label: 'grade.highlights', tip: 'grade.tip.highlights', unit: 'st', span: 1.5, digits: 2 },
+  { key: 'blacks', label: 'grade.blacks', tip: 'grade.tip.blacks', unit: 'st', span: 1.5, digits: 2 },
+  { key: 'whites', label: 'grade.whites', tip: 'grade.tip.whites', unit: 'st', span: 1.5, digits: 2 },
+] as const;
+
+export function createColorPage(h: ColorHost) {
+  // ------------------------------------------------------------------ state
+  let active = false;
+  let clipId: string | null = null;
+  let layerSel = 0;
+  let compare: 'off' | 'ab' | 'split' = 'off';
+  let compareAll = load('compareAll', false);
+  let split = 0.5;
+  let zoom = 1;
+  let pan: [number, number] = [0, 0];
+  let scopeKinds: ScopeKind[] = load('scopes', ['waveform', 'vector']);
+  let dragging = 0;
+  let builtFor: { p: RProject | null; clip: string | null; layer: number } = { p: null, clip: null, layer: -1 };
+  let before: { key: string; canvas: HTMLCanvasElement } | null = null;
+
+  const style = el('style');
+  style.textContent = COLOR_CSS;
+  document.head.append(style);
+
+  // ------------------------------------------------------------------ page structure
+  const sw = el('div', 'cg-switch');
+  const bEdit = el('button', 'on', t('grade.modeEdit'));
+  const bColor = el('button', '', t('grade.modeColor'));
+  bEdit.title = t('grade.modeEditTip');
+  bColor.title = t('grade.modeColorTip');
+  sw.append(bEdit, bColor);
+  document.getElementById('status')?.before(sw);
+
+  const row = el('div');
+  row.id = 'cgrow';
+  const scopesSide = el('aside', 'cg-side');
+  const layersSide = el('aside', 'cg-side right');
+  h.viewer.before(row);
+  row.append(scopesSide, layersSide);
+
+  const panel = el('div');
+  panel.id = 'cgpanel';
+  document.getElementById('controls')?.after(panel);
+
+  const hit = el('div', 'cg-hit');
+  const over = el('canvas', 'cg-over') as HTMLCanvasElement;
+  const labA = el('div', 'cg-splitlabel', t('grade.splitOriginal'));
+  const labB = el('div', 'cg-splitlabel', t('grade.splitGraded'));
+  h.viewer.append(over, hit, labA, labB);
+
+  // ------------------------------------------------------------------ helpers
+  const project = () => h.project();
+  const clipById = (id: string | null): RClip | null => {
+    const p = project();
+    if (!p || !id) return null;
+    for (const { clip } of allClips(p)) if (clip.id === id) return clip;
+    return null;
+  };
+  const clip = () => clipById(clipId);
+  const localOf = (c: RClip) => Math.max(0, Math.min(c.duration, h.frame() / project()!.fps - c.start));
+  const gradeOf = (c: RClip) => ((gradeView.drafts.get(clipKey(c)) ?? c.props.grade ?? []) as any[]);
+  const layerPath = (c: RClip, i: number): Path => [...c.jsonPath, 'grade', i];
+
+  /** set an animatable value: with keyframes, the key at the playhead (or a new key); else the value */
+  function setAnim(path: Path, current: unknown, value: unknown, local: number): Op {
+    const fps = project()!.fps;
+    if (isKeyframed(current as any)) {
+      const kf = (current as any).kf as Array<{ t: number }>;
+      const i = kf.findIndex((k) => Math.abs(k.t - local) < 0.5 / fps);
+      if (i >= 0) return { op: 'set', path: [...path, i, 'v'], value };
+      let at = kf.findIndex((k) => k.t > local);
+      if (at < 0) at = kf.length;
+      return { op: 'insert', path, index: at, value: { t: r4(local), v: value } };
+    }
+    return { op: 'set', path, value };
+  }
+
+  async function commit(ops: Op[], label: string) {
+    const c = clip();
+    try {
+      await h.editor.commit(ops, label);
+    } finally {
+      dragging = 0;
+      // the new project (with the committed value) has been drawn; drop the draft and redraw from
+      // the file (also when the edit was refused, so the picture never keeps an unsaved value)
+      if (c && gradeView.drafts.delete(clipKey(c))) redrawSoon();
+      buildTool(true);
+    }
+  }
+  // Delete / Backspace on the Edit page deletes clips: on the color page they do nothing
+  // (layers are removed with their ✕), so a reflex never deletes a shot
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!active) return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    },
+    true,
+  );
+
+  // drafts: the picture follows a dragged control without writing the file
+  let pendingDraw = false;
+  let drawing = false;
+  function redrawSoon() {
+    if (drawing) {
+      pendingDraw = true;
+      return;
+    }
+    drawing = true;
+    requestAnimationFrame(async () => {
+      try {
+        await h.redraw();
+      } finally {
+        drawing = false;
+        if (pendingDraw) {
+          pendingDraw = false;
+          redrawSoon();
+        }
+      }
+    });
+  }
+  function draft(layer: number, param: string, value: unknown) {
+    const c = clip();
+    if (!c) return;
+    const g = JSON.parse(JSON.stringify(c.props.grade ?? []));
+    if (!g[layer]) return;
+    g[layer][param] = value;
+    gradeView.drafts.set(clipKey(c), g);
+    redrawSoon();
+  }
+
+  // ------------------------------------------------------------------ mode
+  function setMode(color: boolean) {
+    if (color === active) return;
+    active = color;
+    bEdit.classList.toggle('on', !color);
+    bColor.classList.toggle('on', color);
+    document.body.classList.toggle('cg-color', color);
+    if (color) {
+      row.insertBefore(h.viewer, layersSide);
+      const sel = h.editor.selection;
+      if (sel.length === 1) clipId = sel[0];
+      if (!clip()) clipId = pickAt(null);
+      buildAll();
+    } else {
+      row.before(h.viewer);
+      zoom = 1;
+      pan = [0, 0];
+      applyZoom();
+      gradeView.bypass = null;
+      compare = 'off';
+      over.style.display = 'none';
+      void h.redraw();
+    }
+    save('mode', color);
+  }
+  bEdit.onclick = () => setMode(false);
+  bColor.onclick = () => setMode(true);
+
+  // ------------------------------------------------------------------ picture: select, zoom, pan, split
+  function canvasPoint(e: MouseEvent): [number, number] | null {
+    const p = project();
+    if (!p) return null;
+    const b = h.canvas.getBoundingClientRect();
+    return [((e.clientX - b.left) / b.width) * p.width, ((e.clientY - b.top) / b.height) * p.height];
+  }
+  const inside = (pt: [number, number], c: Array<[number, number]>) => {
+    let s = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = c[i];
+      const b = c[(i + 1) % 4];
+      const cr = (b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0]);
+      if (cr !== 0) {
+        if (s === 0) s = Math.sign(cr);
+        else if (Math.sign(cr) !== s) return false;
+      }
+    }
+    return true;
+  };
+  /** the topmost media clip at a point (any clip with Alt); null point = the topmost full-frame media clip */
+  function pickAt(pt: [number, number] | null, any = false): string | null {
+    const items = h.layout(h.frame());
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i];
+      if (it.group || it.transition?.role === 'from') continue;
+      const c = clipById(it.id);
+      if (!c) continue;
+      if (!any && !gradesSource(c)) continue;
+      if (pt && !inside(pt, it.corners)) continue;
+      return it.id;
+    }
+    return null;
+  }
+  function applyZoom() {
+    const t = zoom === 1 && pan[0] === 0 && pan[1] === 0 ? '' : `translate(${pan[0]}px, ${pan[1]}px) scale(${zoom})`;
+    h.canvas.style.transform = t;
+    const p = project();
+    const fitW = parseFloat(h.canvas.style.width) || 1;
+    h.canvas.style.imageRendering = p && (fitW * zoom) / p.width > 1.5 ? 'pixelated' : '';
+    hit.classList.toggle('zoomed', zoom > 1);
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    placeOverlay();
+  }
+  function placeOverlay() {
+    const c = h.canvas;
+    Object.assign(over.style, {
+      left: `${c.offsetLeft}px`,
+      top: `${c.offsetTop}px`,
+      width: c.style.width,
+      height: c.style.height,
+      transform: c.style.transform,
+      imageRendering: c.style.imageRendering,
+    });
+    const b = c.getBoundingClientRect();
+    const v = h.viewer.getBoundingClientRect();
+    const show = active && compare === 'split';
+    labA.style.display = labB.style.display = show ? 'block' : 'none';
+    if (show) {
+      const x = b.left - v.left + b.width * split;
+      labA.style.left = `${Math.max(4, x - 76)}px`;
+      labB.style.left = `${x + 8}px`;
+    }
+  }
+  new ResizeObserver(() => placeOverlay()).observe(h.canvas);
+
+  hit.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const nz = Math.max(0.25, Math.min(8, zoom * Math.pow(1.0015, -e.deltaY)));
+      // keep the point under the cursor in place
+      const b = h.viewer.getBoundingClientRect();
+      const cx = e.clientX - b.left - b.width / 2;
+      const cy = e.clientY - b.top - b.height / 2;
+      pan = [cx - ((cx - pan[0]) * nz) / zoom, cy - ((cy - pan[1]) * nz) / zoom];
+      zoom = nz;
+      if (Math.abs(zoom - 1) < 0.02) {
+        zoom = 1;
+        pan = [0, 0];
+      }
+      applyZoom();
+    },
+    { passive: false },
+  );
+  hit.addEventListener('dblclick', () => {
+    zoom = 1;
+    pan = [0, 0];
+    applyZoom();
+  });
+  hit.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const b = h.canvas.getBoundingClientRect();
+    const onSplit = compare === 'split' && Math.abs(e.clientX - (b.left + b.width * split)) < 8 && e.clientY > b.top && e.clientY < b.bottom;
+    hit.setPointerCapture(e.pointerId);
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const p0 = [...pan];
+    let moved = false;
+    const mv = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+      moved = true;
+      if (onSplit) {
+        split = Math.max(0, Math.min(1, (ev.clientX - b.left) / b.width));
+        drawOverlay();
+      } else if (zoom > 1) {
+        pan = [p0[0] + ev.clientX - x0, p0[1] + ev.clientY - y0];
+        applyZoom();
+      }
+    };
+    const up = (ev: PointerEvent) => {
+      hit.removeEventListener('pointermove', mv);
+      hit.removeEventListener('pointerup', up);
+      if (moved) return;
+      const pt = canvasPoint(ev);
+      const id = pt ? pickAt(pt, ev.altKey) : null;
+      if (id && id !== clipId) {
+        clipId = id;
+        layerSel = 0;
+        h.editor.selectClips([id]);
+        buildAll();
+      }
+    };
+    hit.addEventListener('pointermove', mv);
+    hit.addEventListener('pointerup', up);
+  });
+  hit.addEventListener('pointermove', (e) => {
+    if (compare !== 'split') return (hit.style.cursor = '');
+    const b = h.canvas.getBoundingClientRect();
+    hit.style.cursor = Math.abs(e.clientX - (b.left + b.width * split)) < 8 ? 'ew-resize' : '';
+  });
+
+  // ------------------------------------------------------------------ compare (monitor-only: not saved)
+  function bypassSet(): 'all' | Set<string> | null {
+    const c = clip();
+    if (compareAll || !c) return 'all';
+    return new Set([clipKey(c)]);
+  }
+  /** the frame without grades (all, or only the selected clip's), cached per project / frame */
+  function beforeCanvas(): HTMLCanvasElement | null {
+    const p = project();
+    if (!p) return null;
+    const c = clip();
+    const key = `${h.frame()}|${compareAll ? 'all' : c ? clipKey(c) : 'all'}|${h.canvas.width}x${h.canvas.height}`;
+    if (before && before.key === key && (before as any).p === p) return before.canvas;
+    const cv = before?.canvas ?? el('canvas');
+    cv.width = h.canvas.width;
+    cv.height = h.canvas.height;
+    const ctx = cv.getContext('2d', { willReadFrequently: true, alpha: true, colorSpace: 'srgb' })!;
+    const prev = gradeView.bypass;
+    const drafts = new Map(gradeView.drafts);
+    gradeView.bypass = bypassSet();
+    gradeView.drafts.clear();
+    try {
+      renderFrame(h.rendererFor(cv.width / p.width), ctx, h.frame());
+    } finally {
+      gradeView.bypass = prev;
+      for (const [k, v] of drafts) gradeView.drafts.set(k, v);
+    }
+    before = { key, canvas: cv };
+    (before as any).p = p;
+    return cv;
+  }
+  function drawOverlay() {
+    if (!active || compare === 'off' || h.isPlaying()) {
+      over.style.display = 'none';
+      placeOverlay();
+      return;
+    }
+    const src = beforeCanvas();
+    if (!src) return;
+    over.width = src.width;
+    over.height = src.height;
+    const g = over.getContext('2d')!;
+    g.clearRect(0, 0, over.width, over.height);
+    const w = compare === 'ab' ? src.width : Math.round(src.width * split);
+    if (w > 0) g.drawImage(src, 0, 0, w, src.height, 0, 0, w, src.height);
+    if (compare === 'split') {
+      g.fillStyle = 'rgba(255,255,255,0.9)';
+      g.fillRect(Math.max(0, w - 1), 0, 2, over.height);
+    }
+    over.style.display = 'block';
+    placeOverlay();
+  }
+
+  // ------------------------------------------------------------------ scopes
+  const slots = [0, 1].map((n) => {
+    const box = el('div', 'cg-scope');
+    const chips = el('div', 'cg-chips');
+    const cv = el('canvas') as HTMLCanvasElement;
+    const names: Record<ScopeKind, string> = { waveform: t('grade.scope.waveform'), parade: t('grade.scope.parade'), vector: t('grade.scope.vector'), histogram: t('grade.scope.histogram') };
+    for (const k of SCOPE_KINDS) {
+      const b = el('button', `cg-chip${scopeKinds[n] === k ? ' on' : ''}`, names[k]);
+      b.onclick = () => {
+        scopeKinds[n] = k;
+        save('scopes', scopeKinds);
+        for (const x of chips.children) x.classList.toggle('on', x === b);
+        void drawScopes();
+      };
+      chips.append(b);
+    }
+    box.append(chips, cv);
+    scopesSide.append(box);
+    return cv;
+  });
+  const scopeHead = el('div', 'cg-sidehead');
+  scopeHead.append(el('span', 'label', t('grade.scopes')), el('span', 'num', t('grade.scopesOf')));
+  scopesSide.prepend(scopeHead);
+  let scopeTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastScope = 0;
+  async function drawScopes() {
+    if (!active) return;
+    const c = h.canvas;
+    if (!c.width || !c.height) return;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    const step = Math.max(1, Math.round(Math.sqrt((c.width * c.height) / 400000)));
+    const d = computeScopes(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { step, cols: 300 });
+    slots.forEach((cv, i) => {
+      const r = cv.getBoundingClientRect();
+      const dpr = devicePixelRatio || 1;
+      cv.width = Math.max(10, Math.round(r.width * dpr));
+      cv.height = Math.max(10, Math.round(r.height * dpr));
+      const g = cv.getContext('2d')!;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      DRAW[scopeKinds[i]](g, d, { x: 0, y: 0, w: r.width, h: r.height });
+    });
+    lastScope = performance.now();
+  }
+  function scopesSoon() {
+    clearTimeout(scopeTimer);
+    // at most ~15 updates per second while dragging
+    scopeTimer = setTimeout(() => void drawScopes(), Math.max(0, 66 - (performance.now() - lastScope)));
+  }
+  new ResizeObserver(() => scopesSoon()).observe(scopesSide);
+
+  // ------------------------------------------------------------------ bottom panel: bar + tools
+  const bar = el('div', 'cg-bar');
+  const tab = el('button', 'cg-tab on', t('grade.primaries'));
+  const seg = el('div', 'cg-seg');
+  const cmpBtns = (['off', 'ab', 'split'] as const).map((m) => {
+    const b = el('button', m === compare ? 'on' : '', m === 'off' ? t('grade.cmpGraded') : m === 'ab' ? t('grade.cmpOriginal') : t('grade.cmpSplit'));
+    b.title = m === 'off' ? t('grade.cmpGradedTip') : m === 'ab' ? t('grade.cmpOriginalTip') : t('grade.cmpSplitTip');
+    b.onclick = () => setCompare(m);
+    seg.append(b);
+    return b;
+  });
+  const tgt = el('div', 'cg-seg');
+  const tClip = el('button', compareAll ? '' : 'on', t('grade.cmpClip'));
+  const tAll = el('button', compareAll ? 'on' : '', t('grade.cmpAll'));
+  tClip.title = t('grade.cmpClipTip');
+  tAll.title = t('grade.cmpAllTip');
+  tgt.append(tClip, tAll);
+  tClip.onclick = () => setTarget(false);
+  tAll.onclick = () => setTarget(true);
+  const zoomLabel = el('span', 'cg-zoom', '100%');
+  zoomLabel.title = t('grade.zoomTip');
+  bar.append(tab, el('span', 'grow'), el('span', 'label', t('grade.compare')), seg, tgt, zoomLabel);
+  const tool = el('div', 'cg-tool');
+  panel.append(bar, tool);
+
+  function setCompare(m: typeof compare) {
+    compare = m;
+    cmpBtns.forEach((b, i) => b.classList.toggle('on', ['off', 'ab', 'split'][i] === m));
+    drawOverlay();
+  }
+  function setTarget(all: boolean) {
+    compareAll = all;
+    save('compareAll', all);
+    tClip.classList.toggle('on', !all);
+    tAll.classList.toggle('on', all);
+    before = null;
+    drawOverlay();
+  }
+  window.addEventListener('keydown', (e) => {
+    if (!active) return;
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (e.key === '\\') {
+      e.preventDefault();
+      setCompare(compare === 'ab' ? 'off' : 'ab');
+    }
+  });
+
+  // ------------------------------------------------------------------ layer stack (right)
+  function buildLayers() {
+    layersSide.innerHTML = '';
+    const head = el('div', 'cg-sidehead');
+    head.append(el('span', 'label', t('grade.stack')));
+    layersSide.append(head);
+    const c = clip();
+    const p = project();
+    if (!c || !p) {
+      const n = el('div', 'cg-note', t('grade.pickHint'));
+      n.style.padding = '12px';
+      layersSide.append(n);
+      return;
+    }
+    const info = el('div', 'cg-clip');
+    info.append(el('div', 'cg-clipname', c.id));
+    const at = h.frame() >= c.startFrame && h.frame() < c.endFrame;
+    info.append(el('div', 'cg-sub', [typeText(c.type), gradesSource(c) ? t('grade.inSource') : t('grade.onLayer'), ...(at ? [] : [t('grade.notAtPlayhead')])].join(' · ')));
+    if (gradesSource(c) && c.type !== 'module') {
+      const f = el('div', 'cg-field');
+      const sel = el('select') as HTMLSelectElement;
+      const cur = typeof c.props.colorSpace === 'string' ? c.props.colorSpace : (c.props.colorSpace?.space ?? 'rec709');
+      for (const [id, d] of Object.entries(COLOR_SPACES)) {
+        const o = el('option', '', id) as HTMLOptionElement;
+        o.value = id;
+        o.title = d.description;
+        o.selected = id === cur;
+        sel.append(o);
+      }
+      sel.title = t('grade.inputTip');
+      sel.onchange = () =>
+        void commit([sel.value === 'rec709' && typeof c.props.colorSpace !== 'object' ? { op: 'delete', path: [...c.jsonPath, 'colorSpace'] } : { op: 'set', path: [...c.jsonPath, 'colorSpace'], value: sel.value }], `color space of ${c.id}`);
+      f.append(el('span', '', t('grade.input')), sel);
+      info.append(f);
+    }
+    if (!at) {
+      const go = el('button', 'btn', t('grade.goToClip'));
+      go.style.marginTop = '8px';
+      go.onclick = () => h.seek(Math.min(c.endFrame - 1, c.startFrame + Math.round(p.fps * 0.5)));
+      info.append(go);
+    }
+    layersSide.append(info);
+    const list = el('div', 'cg-layers');
+    const g = (c.props.grade ?? []) as any[];
+    if (layerSel >= g.length) layerSel = Math.max(0, g.length - 1);
+    const local = localOf(c);
+    g.forEach((l, i) => {
+      const def = reg().gradeLayers.get(l.type);
+      const rowEl = el('div', `cg-layer${i === layerSel ? ' sel' : ''}${l.enabled === false ? ' off' : ''}`);
+      const on = el('input') as HTMLInputElement;
+      on.type = 'checkbox';
+      on.checked = l.enabled !== false;
+      on.title = t('grade.layerOnTip');
+      on.onclick = (e) => e.stopPropagation();
+      on.onchange = () => void commit([on.checked ? { op: 'delete', path: [...layerPath(c, i), 'enabled'] } : { op: 'set', path: [...layerPath(c, i), 'enabled'], value: false }], `${on.checked ? 'enable' : 'disable'} grade layer ${i + 1} of ${c.id}`);
+      const nm = el('div', 'cg-lname');
+      nm.append(el('span', '', l.name ?? (l.type === 'effect' ? String(l.effect) : `${i + 1} ${l.type}`)), el('span', 'cg-ltype', l.type));
+      nm.title = t('grade.renameTip');
+      nm.ondblclick = (e) => {
+        e.stopPropagation();
+        const inp = el('input', 'cg-type') as HTMLInputElement;
+        inp.value = l.name ?? '';
+        const r = nm.getBoundingClientRect();
+        Object.assign(inp.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px` });
+        document.body.append(inp);
+        inp.focus();
+        const fin = (ok: boolean) => {
+          if (!inp.isConnected) return;
+          const v = inp.value.trim();
+          inp.remove();
+          if (ok && v !== (l.name ?? '')) void commit([v ? { op: 'set', path: [...layerPath(c, i), 'name'], value: v } : { op: 'delete', path: [...layerPath(c, i), 'name'] }], `rename grade layer ${i + 1} of ${c.id}`);
+        };
+        inp.onkeydown = (ev) => {
+          ev.stopPropagation();
+          if (ev.key === 'Enter') fin(true);
+          if (ev.key === 'Escape') fin(false);
+        };
+        inp.onblur = () => fin(true);
+      };
+      const opv = l.opacity === undefined ? 1 : (evalAnim(l.opacity, local) as number);
+      const op = el('span', 'cg-lop', `${Math.round(opv * 100)}%`);
+      op.title = t('grade.opacityTip');
+      opacityDrag(op, c, i, l, local);
+      const btns = el('div', 'cg-lbtns');
+      const up = el('button', '', '↑');
+      up.title = t('grade.upTip');
+      up.disabled = i === 0;
+      const dn = el('button', '', '↓');
+      dn.title = t('grade.downTip');
+      dn.disabled = i === g.length - 1;
+      const del = el('button', '', '✕');
+      del.title = t('grade.removeTip');
+      const move = (to: number) => async (e: MouseEvent) => {
+        e.stopPropagation();
+        const src = await fetch('/api/source', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: layerPath(c, i) }) }).then((r) => r.json());
+        layerSel = to;
+        await commit([{ op: 'remove', path: [...c.jsonPath, 'grade'], index: i }, { op: 'insert', path: [...c.jsonPath, 'grade'], index: to, value: src.value }], `move grade layer ${i + 1} of ${c.id}`);
+      };
+      up.onclick = move(i - 1);
+      dn.onclick = move(i + 1);
+      del.onclick = (e) => {
+        e.stopPropagation();
+        void commit([g.length === 1 ? { op: 'delete', path: [...c.jsonPath, 'grade'] } : { op: 'remove', path: [...c.jsonPath, 'grade'], index: i }], `remove grade layer ${i + 1} of ${c.id}`);
+      };
+      btns.append(up, dn, del);
+      rowEl.append(on, nm, op, btns);
+      rowEl.onclick = () => {
+        layerSel = i;
+        buildLayers();
+        buildTool(true);
+      };
+      if (!def) rowEl.title = t('grade.unknownLayer', { type: String(l.type) });
+      list.append(rowEl);
+    });
+    if (!g.length) list.append(el('div', 'cg-note', t('grade.empty')));
+    const add = el('div', 'cg-add');
+    const bPrim = el('button', 'btn', t('grade.addPrimary'));
+    bPrim.title = t('grade.addPrimaryTip');
+    bPrim.onclick = () => addLayer({ type: 'primary' });
+    const bFx = el('button', 'btn', t('grade.addEffect'));
+    bFx.title = t('grade.addEffectTip');
+    bFx.onclick = (e) => {
+      const menu = el('div', 'menu');
+      for (const fx of gradeEffects()) {
+        const it = itemText('effect', fx.name, fx.description);
+        const b = el('button', '', it.name);
+        b.title = it.desc;
+        b.onclick = () => {
+          menu.remove();
+          addLayer({ type: 'effect', effect: fx.name });
+        };
+        menu.append(b);
+      }
+      document.body.append(menu);
+      menu.style.left = `${Math.min(e.clientX, innerWidth - 200)}px`;
+      menu.style.top = `${Math.max(8, Math.min(e.clientY, innerHeight - 260))}px`;
+      const close = (ev: MouseEvent) => {
+        if (!menu.contains(ev.target as Node)) {
+          menu.remove();
+          removeEventListener('mousedown', close, true);
+        }
+      };
+      setTimeout(() => addEventListener('mousedown', close, true));
+    };
+    add.append(bPrim, bFx);
+    list.append(add);
+    layersSide.append(list);
+  }
+
+  function addLayer(value: Record<string, unknown>) {
+    const c = clip();
+    if (!c) return;
+    const g = (c.props.grade ?? []) as any[];
+    layerSel = g.length;
+    void commit([g.length ? { op: 'insert', path: [...c.jsonPath, 'grade'], index: g.length, value } : { op: 'set', path: [...c.jsonPath, 'grade'], value: [value] }], `add ${value.type === 'effect' ? value.effect : value.type} layer to ${c.id}`);
+  }
+
+  function opacityDrag(span: HTMLElement, c: RClip, i: number, l: any, local: number) {
+    span.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      span.setPointerCapture(e.pointerId);
+      const v0 = l.opacity === undefined ? 1 : (evalAnim(l.opacity, local) as number);
+      const x0 = e.clientX;
+      let v = v0;
+      let moved = false;
+      dragging++;
+      const mv = (ev: PointerEvent) => {
+        if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+        moved = true;
+        v = Math.round(Math.max(0, Math.min(1, v0 + ((ev.clientX - x0) / 200) * (ev.shiftKey ? 0.2 : 1))) * 100) / 100;
+        span.textContent = `${Math.round(v * 100)}%`;
+        draft(i, 'opacity', v);
+      };
+      const up = () => {
+        span.removeEventListener('pointermove', mv);
+        span.removeEventListener('pointerup', up);
+        dragging--;
+        if (moved) void commit([setAnim([...layerPath(c, i), 'opacity'], l.opacity, v, local)], `opacity of grade layer ${i + 1} of ${c.id}`);
+      };
+      span.addEventListener('pointermove', mv);
+      span.addEventListener('pointerup', up);
+    });
+    span.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      typeNumber(span, (l.opacity === undefined ? 1 : (evalAnim(l.opacity, local) as number)) * 100, (n) => void commit([setAnim([...layerPath(c, i), 'opacity'], l.opacity, Math.max(0, Math.min(1, n / 100)), local)], `opacity of grade layer ${i + 1} of ${c.id}`), 0);
+    });
+  }
+
+  // ------------------------------------------------------------------ tools of the selected layer (bottom)
+  let updaters: Array<() => void> = [];
+  function buildTool(force = false) {
+    const c = clip();
+    const p = project();
+    const key = { p, clip: clipId, layer: layerSel };
+    if (!force && builtFor.p === key.p && builtFor.clip === key.clip && builtFor.layer === key.layer) {
+      for (const u of updaters) u();
+      return;
+    }
+    if (dragging) return;
+    builtFor = key;
+    tool.innerHTML = '';
+    updaters = [];
+    if (!c || !p) {
+      tool.append(el('div', 'cg-note', t('grade.selectClip')));
+      return;
+    }
+    const g = (c.props.grade ?? []) as any[];
+    const l = g[layerSel];
+    if (!l) {
+      tool.append(el('div', 'cg-note', t('grade.addLayerHint')));
+      return;
+    }
+    const local = localOf(c);
+    const cur = (name: string) => gradeOf(c)[layerSel]?.[name];
+    const val = (name: string, d: unknown) => {
+      const v = cur(name);
+      return v === undefined ? d : evalDeep(v, local);
+    };
+    const keyed = (name: string) => isKeyframed(c.props.grade?.[layerSel]?.[name]);
+    const keyOp = (name: string, d: unknown) => {
+      const raw = c.props.grade?.[layerSel]?.[name];
+      const v = val(name, d);
+      void commit([isKeyframed(raw) ? setAnim([...layerPath(c, layerSel), name], raw, v, local) : { op: 'set', path: [...layerPath(c, layerSel), name], value: [{ t: r4(local), v }] }], `key ${name} of ${c.id}`);
+    };
+    const set = (name: string, v: unknown, what: string) => void commit([setAnim([...layerPath(c, layerSel), name], c.props.grade?.[layerSel]?.[name], v, local)], `${what} (${c.id})`);
+    if (l.type === 'primary') {
+      const wheels = el('div', 'cg-wheels');
+      for (const w of WHEELS) {
+        const neutral: W4 = w.mul ? [1, 1, 1, 1] : [0, 0, 0, 0];
+        const wh = colorWheel({
+          label: t(w.label),
+          mul: w.mul,
+          chromaRange: w.chroma,
+          masterRange: w.master,
+          digits: w.digits,
+          value: () => (val(w.key, neutral) as W4).map(Number) as W4,
+          keyed: () => keyed(w.key),
+          draft: (v) => {
+            dragging = 1;
+            draft(layerSel, w.key, v);
+          },
+          commit: (v, what) => {
+            dragging = 0;
+            set(w.key, v.map(r4), what);
+          },
+          key: () => keyOp(w.key, neutral),
+        });
+        wheels.append(wh.root);
+        updaters.push(wh.update);
+      }
+      const scr = el('div', 'cg-scrubs');
+      const def = reg().gradeLayers.get('primary')!;
+      for (const s of SCRUBS) {
+        const m = def.meta[s.key];
+        const sf = scrubField({
+          label: t(s.label),
+          title: t(s.tip),
+          unit: s.unit,
+          min: m.min ?? -1e9,
+          max: m.max ?? 1e9,
+          span: s.span,
+          neutral: m.default as number,
+          digits: s.digits,
+          value: () => Number(val(s.key, m.default)),
+          keyed: () => keyed(s.key),
+          draft: (v) => {
+            dragging = 1;
+            draft(layerSel, s.key, v);
+          },
+          commit: (v, what) => {
+            dragging = 0;
+            set(s.key, r4(v), what);
+          },
+          key: () => keyOp(s.key, m.default),
+        });
+        scr.append(sf.root);
+        updaters.push(sf.update);
+      }
+      tool.append(wheels, scr);
+      return;
+    }
+    if (l.type === 'effect') {
+      const fx = reg().effects.get(String(l.effect));
+      if (!fx) return void tool.append(el('div', 'cg-note', t('grade.unknownEffect', { name: String(l.effect) })));
+      const box = el('div', 'cg-params');
+      for (const [name, schema] of Object.entries(fx.params)) {
+        const m = paramMeta(schema);
+        if (!m) continue;
+        if (m.kind === 'enum') {
+          const sel = el('select') as HTMLSelectElement;
+          for (const o of m.options ?? []) {
+            const op = el('option', '', o) as HTMLOptionElement;
+            op.selected = o === val(name, m.default);
+            sel.append(op);
+          }
+          sel.title = m.description;
+          sel.onchange = () => set(name, sel.value, `${name} of ${l.effect}`);
+          box.append(sel);
+          continue;
+        }
+        if (m.kind !== 'number') continue;
+        const lo = m.ui?.[0] ?? m.min ?? 0;
+        const hi = m.ui?.[1] ?? m.max ?? 1;
+        const sf = scrubField({
+          label: paramText(name),
+          title: m.description,
+          min: m.min ?? -1e9,
+          max: m.max ?? 1e9,
+          span: hi - lo,
+          neutral: m.default as number,
+          digits: 3,
+          value: () => Number(val(name, m.default)),
+          keyed: () => keyed(name),
+          draft: (v) => {
+            dragging = 1;
+            draft(layerSel, name, v);
+          },
+          commit: (v, what) => {
+            dragging = 0;
+            set(name, r4(v), what);
+          },
+          key: () => keyOp(name, m.default),
+        });
+        box.append(sf.root);
+        updaters.push(sf.update);
+      }
+      tool.append(box, el('div', 'cg-note', `${itemText('effect', fx.name, fx.description).desc}\n${t('grade.effectNote')}`));
+    }
+  }
+
+  function buildAll() {
+    buildLayers();
+    buildTool(true);
+    before = null;
+    drawOverlay();
+    scopesSoon();
+  }
+
+  // ------------------------------------------------------------------ hooks
+  if (load('mode', false)) queueMicrotask(() => setMode(true));
+
+  return {
+    get active() {
+      return active;
+    },
+    setMode,
+    /** the selected clip (tests) */
+    get clip() {
+      return clipId;
+    },
+    selectClip(id: string, layer = 0) {
+      clipId = id;
+      layerSel = layer;
+      if (active) buildAll();
+    },
+    /** called by the preview after every exact frame (incl. drafts and edits) */
+    afterDraw() {
+      if (!active) return;
+      const sel = h.editor.selection;
+      if (sel.length === 1 && sel[0] !== clipId && !dragging) {
+        clipId = sel[0];
+        layerSel = 0;
+      }
+      const p = project();
+      if (!dragging && (builtFor.p !== p || builtFor.clip !== clipId)) {
+        buildLayers();
+        buildTool();
+      } else buildTool();
+      if (before && (before as any).p !== p) before = null;
+      drawOverlay();
+      scopesSoon();
+    },
+    setCompare,
+    /** for tests: the scope numbers of what is shown */
+    scopeSummary() {
+      const c = h.canvas;
+      return computeScopes(c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, c.width, c.height).data, c.width, c.height).summary;
+    },
+  };
+}

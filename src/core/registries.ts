@@ -8,6 +8,8 @@ import * as effectModules from '../plugins/effects/index.ts';
 import * as textAnimationModules from '../plugins/text-animations/index.ts';
 import * as clipTypeModules from '../plugins/clip-types/index.ts';
 import * as htmlDriverModules from '../plugins/html-drivers/index.ts';
+import * as gradeLayerModules from '../plugins/grade-layers/index.ts';
+import type { GradeLayerDef } from './grade/types.ts';
 
 export const registries = {
   easings: new Registry<EasingDef>('easing', easingModules),
@@ -16,6 +18,7 @@ export const registries = {
   textAnimations: new Registry<TextAnimationDef>('text animation', textAnimationModules),
   clipTypes: new Registry<ClipTypeDef>('clip type', clipTypeModules),
   htmlDrivers: new Registry<HtmlDriverDef>('HTML driver', htmlDriverModules),
+  gradeLayers: new Registry<GradeLayerDef>('grade layer', gradeLayerModules),
 };
 
 export type Registries = typeof registries;

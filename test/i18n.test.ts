@@ -12,7 +12,7 @@ import { detectLang, setLang, t, itemText, categoryText, paramText } from '../sr
 
 const root = path.resolve(import.meta.dirname, '..');
 /** The files whose visible text must come from the catalogs. */
-export const UI_FILES = ['src/server/preview-html.ts', 'src/web/preview-entry.ts', 'src/web/editor-ui.ts', 'src/web/fx-ui.ts', 'src/web/editor-canvas.ts'];
+export const UI_FILES = ['src/server/preview-html.ts', 'src/web/preview-entry.ts', 'src/web/editor-ui.ts', 'src/web/fx-ui.ts', 'src/web/editor-canvas.ts', 'src/web/color/page.ts', 'src/web/color/controls.ts'];
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8');
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 

@@ -14,6 +14,7 @@ import { allClips } from '../core/resolve.ts';
 import { CLIENT_ID, createEditorUI } from './editor-ui.ts';
 import { collectLayout } from '../render/layout.ts';
 import { LANGS, applyI18n, initLang, lang, storeLang, storedLang, t } from '../i18n/index.ts';
+import { createColorPage } from './color/page.ts';
 
 // the interface language first: every text below comes from the catalogs (src/i18n/, docs/i18n.md)
 initLang();
@@ -193,6 +194,7 @@ async function drawExact() {
   setStatus(t('status.exact'), 'ok');
   (window as any).__avePreview.lastExact = f;
   schedulePrefetch(f);
+  colorPage.afterDraw();
 }
 
 /** The project's HTML clips draw with HTML-in-Canvas, which this browser does not have. */
@@ -455,6 +457,28 @@ const editor = createEditorUI({
 });
 // for tests: the editor (mix info, monitor state, select/commit)
 (window as any).__aveEditor = editor;
+
+// the color page (src/web/color/page.ts): grading tools around the same picture and edit pipeline
+const colorPage = createColorPage({
+  project: () => project,
+  frame: () => frame,
+  seek: (f) => {
+    if (playing) pause('color');
+    seek(f);
+  },
+  isPlaying: () => playing,
+  canvas,
+  viewer,
+  rendererFor,
+  redraw: () => drawExact(),
+  editor,
+  toast: (msg, err) => {
+    toast(msg);
+    $('toast').classList.toggle('err', !!err);
+  },
+  layout: (f) => (project && media ? collectLayout(rendererFor(1), f) : []),
+});
+(window as any).__aveColor = colorPage;
 
 /** An edit was written: show the new version in place (media caches kept, no reload flash). */
 async function applyProject(p: RProject, newRev?: number) {

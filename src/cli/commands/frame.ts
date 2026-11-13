@@ -11,7 +11,7 @@ import { EXIT, UsageError, err, ms, out, parse, parseBoundary, parseFrames, prin
 export const usage =
   'ave frame <project.json> --time <t> [--time <t> ...] -o <out.png> [--suffix] [--scale s] [--boxes] [--hash] [--json]\n' +
   '       file names: one frame -> exactly <out.png>; several -> <out>_f00030.png; --suffix: always _fNNNNN;\n' +
-  '       or put {frame} / {time} in -o (out/m_{frame}.png)\n' +
+  '       or put {frame} / {time} in -o (out/m_{frame}.png); --grade off|split: without color grades / original | graded\n' +
   '       ave frame <project.json> --sheet <N|auto> | --every <sec> | --at <t,t,…>  -o <sheet.png>\n' +
   '                 [--from t] [--to t] [--cols c] [--width px] [--boxes] [--waveform] [--json]\n' +
   '   time formats: 2.5 | 2.5s | 75f | 0:02.5';
@@ -51,6 +51,7 @@ export async function frameCmd(argv: string[]): Promise<number> {
       waveform: { type: 'boolean' },
       hash: { type: 'boolean' },
       suffix: { type: 'boolean' },
+      grade: { type: 'string' },
       json: { type: 'boolean' },
       'no-daemon': { type: 'boolean' },
     },
@@ -133,6 +134,20 @@ export async function frameCmd(argv: string[]): Promise<number> {
       job.sheet!.wave = { from: span[0] / p.fps, to: span[1] / p.fps, lane: { label: 'mix', ...waveColumns(mix.samples, stripW) } };
       if (!mix.sources) err('note: the project has no audio; the strip is flat');
     }
+  } else if (values.grade !== undefined && values.grade !== 'on') {
+    // color grades off, or original | graded side by side (docs/color.md)
+    if (values.grade !== 'off' && values.grade !== 'split') throw new UsageError('--grade must be "on", "off" (without color grades) or "split" (left: without, right: graded)');
+    if (values.hash || values.boxes) throw new UsageError('--grade off/split cannot be combined with --hash or --boxes');
+    const files = outputNames(outFile, frames, p.fps, !!values.suffix);
+    const names = frames.map((_, i) => String(i));
+    job = {
+      mode: 'call',
+      frames,
+      scale,
+      format,
+      hash: false,
+      call: { fn: 'compareFrames', arg: { frames, names, scale, format, mode: values.grade }, files: Object.fromEntries(names.map((n, i) => [n, files[i]])) },
+    };
   } else {
     job = { mode: 'frames', frames, files: outputNames(outFile, frames, p.fps, !!values.suffix), scale, format, hash: !!values.hash, boxes: !!values.boxes };
   }

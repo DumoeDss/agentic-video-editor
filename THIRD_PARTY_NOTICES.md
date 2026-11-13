@@ -29,6 +29,16 @@ Users' own shader files (`"type": "shader"`) are their own material and not part
 |---|---|---|---|
 | – | – | – | – |
 
+## Color science (color grading, `src/core/grade/`, `src/plugins/grade-layers/`)
+
+**No third-party code is included.** The transfer functions and gamuts are implemented in this
+repository from published specifications (formulas and constants, not code): the Academy's ACEScct
+specification (S-2016-001) and AP1 primaries, ITU-R BT.709 / BT.1886 / BT.2020, IEC 61966-2-1 (sRGB),
+CIE daylight locus and the Bradford chromatic adaptation, and the camera manufacturers' published
+log curves and gamuts (Sony S-Log3 / S-Gamut3, ARRI LogC3 / LogC4, Panasonic V-Log, Canon Log 3,
+Fujifilm F-Log2, Apple Log). Nothing was copied from colour-science, OpenColorIO, the ACES CTL
+reference code or any LUT.
+
 ## npm packages (installed with `npm install`; not copied into the repository)
 
 | package | used for | license |

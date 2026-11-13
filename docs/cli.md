@@ -109,6 +109,8 @@ node ave.mjs frame <project.json> --sheet auto -o <sheet.png> [--waveform] …  
 - `.png` (lossless) or `.jpg`.
 - `--scale 0.5` renders at half size (same picture, fewer pixels).
 - `--hash` prints the SHA-256 of the RGBA pixels — compare two runs, or the preview (`__avePreview.hash()`).
+- `--grade off` renders the frames without any color grade; `--grade split`: left half without, right half
+  graded (see [color.md](color.md)).
 - `--sheet N`: N frames evenly spaced from `--from` (default 0) to the last frame before `--to`
   (default end), both ends included, in a grid (`--cols`, default 4) of thumbnails `--width` px wide
   (default 400), each labeled `mm:ss.mmm  f<frame>`, with a header line (file, size, fps, duration).
@@ -376,11 +378,35 @@ How edits are written:
   where), `GET /api/peaks/<asset>` (waveform). Ops: `set`, `delete`, `insert`, `remove` (expanded
   paths like `["tracks", 2, "clips", 0, "volume"]`), `shiftTime`.
 
+## scope — video scopes as an image and as numbers
+
+```
+node ave.mjs scope <project.json> --time <t> [--time <t> …] [-o scopes.png] [--kind waveform,parade,vector,histogram]
+                   [--region x,y,w,h | --clip <id>] [--grade off] [--json] [--no-daemon]
+```
+The frame as rendered (Rec.709 output): waveform (Y′ %), RGB parade, vectorscope (75 %/100 % targets,
+skin tone line at 123°), histogram, and a summary: luma percentiles, clipping, the color cast of shadows /
+midtones / highlights (vectorscope angle and strength), saturation, the strongest hues, skin tones. `-o`
+writes the image (several times: `_fNNNNN`); without it only the numbers. `--region` / `--clip` measure a
+part of the frame (canvas px / a clip's box). `--json`: `{ ok, file, frames: [{ frame, time, file?,
+region, summary }] }`. Details and the hue convention: [color.md](color.md#scopes-ave-scope-and-ave-color-sample).
+
+## color sample — a color traced through a grade
+
+```
+node ave.mjs color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--json]
+```
+The average color of an area (canvas px) as the clip's grade sees it: input, after every active layer
+(display %, Y′, hue angle, saturation; not clipped), the finished frame there, the frame without grades,
+and the difference to the CPU reference of the same stack. Disabled / neutral layers are listed as skipped.
+
 ## list
 
 ```
-node ave.mjs list [transitions|effects|text-animations|easings|clip-types|html-drivers] [--json]
+node ave.mjs list [transitions|effects|text-animations|easings|clip-types|html-drivers|components|grade] [--project p.json] [--json]
 ```
+(`list grade`: grade layer types with their parameters, the input color spaces and the hue angles of
+common colors; see [color.md](color.md).)
 All registered plugins with descriptions and parameters (type, range, default) — generated from the
 code, so it always matches what `validate` accepts. Transitions and effects show their library
 category and engine (`[wipe, gpu]`: a WebGL shader, see [shaders.md](shaders.md); `2d`: canvas on the

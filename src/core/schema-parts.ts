@@ -6,6 +6,7 @@ import { COLOR_FORMATS_HINT, isColor } from './color.ts';
 import { isEasingName } from './anim.ts';
 import { didYouMean, preview, typeLabel } from './strings.ts';
 import type { Registry, EntryBase } from './registry.ts';
+import { COLOR_SPACE_IDS } from './grade/spaces.ts';
 
 // ------------------------------------------------------------------ messages
 // One global error map so every message says what was expected and what was found.
@@ -273,6 +274,18 @@ export const effectSchema = registryUnion(
   (e) => obj({ type: z.literal(e.name), enabled: z.boolean().optional(), ...e.params }),
 );
 
+/** "grade": the ordered color-grading layers of a clip, group or adjustment layer (docs/color.md) */
+export const gradeSchema = z.array(registryUnion('grade layer', () => reg().gradeLayers, (e) => e.schema()));
+
+/** "colorSpace" of a media clip: an id, or { space, range: legal|full, toneMap: soft|none } (docs/color.md) */
+const spaceId = z.string().superRefine((s, ctx) => {
+  if (!(COLOR_SPACE_IDS as string[]).includes(s))
+    ctx.addIssue({ code: 'custom', input: s, message: `unknown color space ${preview(s)}${didYouMean(s, COLOR_SPACE_IDS)}; known: ${COLOR_SPACE_IDS.join(', ')}` });
+});
+export const colorSpaceSchema = z.union([spaceId, obj({ space: spaceId, range: z.enum(['legal', 'full']).optional(), toneMap: z.enum(['soft', 'none']).optional() })], {
+  error: (iss: any) => (iss.code === 'invalid_union' ? `"colorSpace" must be a color space id or {"space": …, "range": "legal"|"full", "toneMap": "soft"|"none"}, got ${describeGot(iss.input)}` : undefined),
+});
+
 export const textAnimationSchema = registryUnion(
   'text animation',
   () => reg().textAnimations,
@@ -436,6 +449,7 @@ export function visualBase() {
     fadeOut: z.number().min(0).optional(),
     blend: z.enum(['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'add', 'difference', 'soft-light', 'hard-light', 'color-dodge', 'color-burn']).optional(),
     filters: z.array(effectSchema).optional(),
+    grade: gradeSchema.optional(),
     transitionIn: transitionSchema.optional(),
     /** show the clip only inside (or outside) a shape or another clip's alpha */
     mask: maskSchema.optional(),
@@ -455,6 +469,7 @@ export function mediaFields() {
       right: animNum('a fraction 0..1', 0, 1).optional(),
       bottom: animNum('a fraction 0..1', 0, 1).optional(),
     }).optional(),
+    colorSpace: colorSpaceSchema.optional(),
   };
 }
 

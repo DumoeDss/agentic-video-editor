@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "color grading",
+  "notes": "docs/color.md: a grade stack on a shot, a graded title, a whole-film grade on an adjustment layer",
+  "canvas": { "width": 1280, "height": 720, "fps": 30 },
+  "tracks": [
+    { "id": "pictures", "type": "visual", "clips": [
+      { "id": "shot", "type": "video", "src": "assets/clip-720p30.mp4", "start": 0, "duration": 4,
+        "grade": [
+          { "type": "primary", "name": "balance", "offset": [0.04, 0, -0.06, -0.2], "contrast": 1.1, "highlights": -0.3, "midtoneDetail": 0.2 },
+          { "type": "primary", "name": "warm push", "temperature": 12, "gain": [{ "t": 0, "v": [1, 1, 1, 0.95] }, { "t": 3, "v": [1, 1, 1, 1.05], "ease": "easeInOut" }], "saturation": 1.1 },
+          { "type": "effect", "name": "film look", "effect": "look", "look": "warmFilm", "amount": 0.5, "opacity": 0.6 }
+        ] }
+    ] },
+    { "id": "titles", "type": "visual", "clips": [
+      { "id": "title", "type": "text", "text": "Color grading 调色", "fontSize": 72, "fontWeight": 700, "color": "#ffffff", "position": [640, 620], "start": 0.3, "duration": 3.7,
+        "grade": [ { "type": "primary", "gain": [1, 0.9, 0.75, 1] } ] }
+    ] },
+    { "id": "grade", "type": "visual", "clips": [
+      { "id": "film", "type": "adjustment", "start": 0, "duration": 4,
+        "grade": [ { "type": "primary", "name": "film", "contrast": 1.04, "saturation": 0.95, "blacks": 0.1 } ] }
+    ] }
+  ]
+}
