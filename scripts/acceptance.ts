@@ -52,6 +52,11 @@ function sh(cmd: string, args: string[], opts: { allowFail?: boolean } = {}) {
 }
 const ave = (...args: string[]) => sh(process.execPath, ['ave.mjs', ...args]);
 const aveMayFail = (...args: string[]) => sh(process.execPath, ['ave.mjs', ...args], { allowFail: true });
+/** ave with extra environment variables, exit code allowed to fail */
+const aveMayFailEnv = (env: Record<string, string>, ...args: string[]) => {
+  const r = spawnSync(process.execPath, ['ave.mjs', ...args], { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true, env: { ...process.env, ...env } });
+  return { code: r.status ?? -1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+};
 
 // AVE_ACCEPT_ONLY=<regex>: run only the steps whose name matches (for re-checking a few steps)
 const only = process.env.AVE_ACCEPT_ONLY ? new RegExp(process.env.AVE_ACCEPT_ONLY, 'i') : null;
@@ -101,6 +106,34 @@ await step('test assets generated with ffmpeg', () => {
   const files = fs.readdirSync('examples/assets').filter((f) => !f.startsWith('.'));
   const probe = JSON.parse(ave('probe', ...['clip-720p30.mp4', 'clip-1080p25.mp4', 'clip-vertical-60.mp4', 'clip-480p24.mp4'].map((f) => `examples/assets/${f}`), '--json').stdout);
   return `${files.length} files: ${files.join(', ')}\n` + probe.map((p: any) => `${path.basename(p.file)} ${p.width}x${p.height} ${p.fps}fps ${p.duration}s audio=${p.hasAudio}`).join('\n');
+});
+
+await step('install and self-check: ave --version, ave doctor (what works here; low disk space is a FAIL with what to do), a checkout without its npm packages says to run npm install', () => {
+  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+  const v = JSON.parse(ave('--version', '--json').stdout);
+  const head = sh('git', ['rev-parse', '--short', 'HEAD']).stdout.trim();
+  assert(v.version === pkg.version && v.commit === head && v.schemaVersion === 1, JSON.stringify(v));
+  assert(pkg.bin?.ave === './ave.mjs', 'package.json bin');
+  const t0 = Date.now();
+  const d = JSON.parse(ave('doctor', '--json').stdout);
+  const ms = Date.now() - t0;
+  assert(d.ok === true, JSON.stringify(d.checks.filter((c: any) => c.status === 'fail')));
+  for (const k of ['validate, info, list, guide, init, fonts', 'probe, audio, beats (ffmpeg)', 'frame, layout, scope, check, preview (browser + ffmpeg)', 'render to mp4 (+ H.264/AAC encoders)'])
+    assert(d.features[k] === true, `doctor: ${k} = ${d.features[k]}`);
+  const low = aveMayFailEnv({ AVE_TEST_DISK_FREE_GB: '0.3' }, 'doctor', '--no-browser');
+  assert(low.code === 1 && /FAIL cache: .* 0\.3 GB free/.test(low.stdout) && /LOW DISK SPACE: .*AVE_CACHE_DIR/.test(low.stdout), low.stdout);
+  // a checkout whose npm packages are not installed: one sentence saying what to do, exit 3 (inside this
+  // folder Node would find the real node_modules above it, so the entry point imports a package nobody has)
+  const bare = path.join(outDir, 'bare-checkout');
+  fs.rmSync(bare, { recursive: true, force: true });
+  fs.mkdirSync(path.join(bare, 'src', 'cli'), { recursive: true });
+  fs.copyFileSync('ave.mjs', path.join(bare, 'ave.mjs'));
+  fs.writeFileSync(path.join(bare, 'src', 'cli', 'main.ts'), "import 'ave-acceptance-not-installed';\n");
+  const r = spawnSync(process.execPath, [path.join(bare, 'ave.mjs'), 'validate', demo], { encoding: 'utf8', windowsHide: true });
+  assert(r.status === 3 && /ave's npm packages are not installed \(missing: ave-acceptance-not-installed\)/.test(r.stderr) && /Run "npm install" in /.test(r.stderr), `${r.status}\n${r.stderr}`);
+  fs.rmSync(bare, { recursive: true, force: true });
+  const works = Object.entries(d.features).map(([k, y]) => `${y ? 'yes' : y === false ? 'NO' : '?'} ${k}`);
+  return `${v.version} · commit ${v.commit} · schema ${v.schemaVersion}\nave doctor (${(ms / 1000).toFixed(1)} s): ${d.checks.filter((c: any) => c.status === 'warn').length} warning(s); ${works.join('; ')}\nlow disk (simulated 0.3 GB): exit 1, "${low.stdout.split('\n').find((l) => /LOW DISK SPACE/.test(l))?.trim().slice(0, 90)}…"\nwithout npm packages: ${r.stderr.trim().split('\n')[0]}`;
 });
 
 await step('validate demo project', () => {
