@@ -7,6 +7,21 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { en } from '../src/i18n/en.ts';
+import { zhCN } from '../src/i18n/zh-CN.ts';
+
+// The editor follows the browser's language (the headless Chrome of a Chinese Windows reports zh-CN).
+// Steps find things by data-* hooks (data-cmd, data-field, data-param, data-insp, data-kind on the
+// toast) and compare shown texts with the catalog of the page's language: they pass in any language.
+const CATALOGS: Record<string, Record<string, string>> = { en, 'zh-CN': zhCN };
+const msgOf = (lang: string, key: keyof typeof en) => (CATALOGS[lang] ?? en)[key];
+/** Is this text one of the catalog's texts (any key, {placeholders} filled in with anything)? */
+const catalogRes = new Map<Record<string, string>, RegExp[]>();
+const fromCatalog = (cat: Record<string, string>, s: string) => {
+  if (!catalogRes.has(cat)) catalogRes.set(cat, Object.values(cat).map((v) => new RegExp('^' + v.trim().split(/\{\w+\}/).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s\\S]*') + '$')));
+  return catalogRes.get(cat)!.some((re) => re.test(s.trim()));
+};
+const fill = (s: string, p: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(p[k] ?? `{${k}}`));
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
@@ -484,7 +499,7 @@ await step('preview: URL position, narrow controls, loading veil, reload only fo
       await page.waitForTimeout(1200);
       const revA = log.match(/project reloaded/g)?.length ?? 0;
       fs.writeFileSync(pf, JSON.stringify(proj, null, 1));
-      await page.waitForFunction(() => /reloaded/.test(document.getElementById('toast')!.textContent ?? ''), null, { timeout: 10000 });
+      await page.waitForFunction(() => document.getElementById('toast')!.dataset.kind === 'reloaded', null, { timeout: 10000 });
       const after = await page.evaluate(() => ({ frame: (window as any).__avePreview.frame, toast: document.getElementById('toast')!.textContent }));
       assert(revA === 0 && after.frame === 100, `reloads before: ${revA}, frame after reload ${after.frame}`);
       assert(veil.shown && !veil.after, `loading veil ${JSON.stringify(veil)}`);
@@ -604,7 +619,7 @@ await step('preview with a module clip: paused frame == `frame` export; saving t
       const src = fs.readFileSync(path.join(dir, 'cube.mjs'), 'utf8');
       assert(src.includes('0.22 + 0.78'), 'cube.mjs changed: update this test');
       fs.writeFileSync(path.join(dir, 'cube.mjs'), src.replace('0.22 + 0.78', '0.6 + 0.4'));
-      await page.waitForFunction(() => /reloaded/.test(document.getElementById('toast')!.textContent ?? ''), null, { timeout: 15000 });
+      await page.waitForFunction(() => document.getElementById('toast')!.dataset.kind === 'reloaded', null, { timeout: 15000 });
       const toast = await page.evaluate(() => document.getElementById('toast')!.textContent);
       const h2 = await seekHash(45);
       const c2 = cliHash('after');
@@ -1000,7 +1015,9 @@ await step('round 6 editor handling: no accidental points, dB-scaled precise dra
       await settle();
       const dDb = 20 * Math.log10(vol()[1].v / 0.58);
       assert(vol()[1].t === 4 && dDb < -4 && dDb > -12, `drag 20 px: ${JSON.stringify(vol()[1])} (${dDb.toFixed(1)} dB)`);
-      assert(/4 s in clip · 7\.8 s in the film/.test(tipText ?? ''), `readout: ${tipText}`);
+      // "-6.3 dB · 4 s in clip · 7.8 s in the film" / "-6.3 dB · 片段内 4 秒 · 影片第 7.8 秒"
+      const tipLang = await page.evaluate(() => document.documentElement.lang);
+      assert((tipText ?? '').includes(fill(msgOf(tipLang, 'ed.tipInClip'), { s: 4 }) + fill(msgOf(tipLang, 'ed.inFilm'), { s: 7.8 })), `readout: ${tipText}`);
       lines.push(`#2/#5 drag 20 px down (±2 px jitter): ${dDb.toFixed(1)} dB, time stays 4 s; readout while dragging: "${tipText}"`);
       // 4) Shift = fine
       pp = (await ed<{ x: number; y: number }>('pointPos', 'score-a', 1))!;
@@ -1116,12 +1133,11 @@ await step('round 6 editor handling: no accidental points, dB-scaled precise dra
       await settle();
       assert((await page.evaluate(() => (window as any).__aveEditor.selection.join())) === 'whoosh', 'whoosh not selected');
       const volInput = await page.evaluate(() => {
-        const f = [...document.querySelectorAll('#insp .field')].find((x) => x.firstElementChild?.textContent === 'Volume');
-        return !!f;
+        return !!document.querySelector('#insp .field[data-field="volume"]');
       });
       assert(volInput, 'no volume field for the group audio');
       await page.evaluate(() => {
-        const f = [...document.querySelectorAll('#insp .field')].find((x) => x.firstElementChild?.textContent === 'Volume')!;
+        const f = document.querySelector('#insp .field[data-field="volume"]')!;
         const i = f.querySelector('input') as HTMLInputElement;
         i.value = '-9';
         i.dispatchEvent(new Event('change'));
@@ -1236,12 +1252,13 @@ await step('5C editing: move with snapping, trim, picture drag/scale, text in pl
       lines.push('double-click the title on the picture, type, Ctrl+Enter → "text": "Hello, editor"');
       // add a text clip and a track; upload a media file; delete a clip
       await page.click('#baddclip');
-      await page.click('.menu button:text("Text")');
+      await page.click('.menu button[data-cmd="add-text"]');
       await settle();
       const added = doc().tracks[1].clips.find((c: any) => c.id?.startsWith('text-'));
-      assert(added && added.start === 7 && added.text === 'New text', `add text: ${JSON.stringify(doc().tracks[1].clips)}`);
+      const newText = msgOf(await page.evaluate(() => document.documentElement.lang), 'ed.newText');
+      assert(added && added.start === 7 && added.text === newText, `add text: ${JSON.stringify(doc().tracks[1].clips)}`);
       await page.click('#baddtrack');
-      await page.click('.menu button:text("Audio track")');
+      await page.click('.menu button[data-cmd="add-audio-track"]');
       await settle();
       assert(doc().tracks.some((t: any) => t.type === 'audio'), 'no audio track added');
       const up = await page.evaluate(async (bytes) => {
@@ -1360,7 +1377,7 @@ await step('7C effect library: search, live thumbnails, drag a transition onto a
       await settle();
       assert(doc().tracks[0].clips[2].filters[0].enabled === undefined, 'switch on again');
       await page.evaluate(() => {
-        const f = [...document.querySelectorAll('.fxentry .field')].find((x) => x.firstElementChild?.textContent === 'threshold')!;
+        const f = document.querySelector('.fxentry .field[data-param="threshold"]')!;
         const i = f.querySelector('input[type=number]') as HTMLInputElement;
         i.value = '0.6';
         i.dispatchEvent(new Event('change'));
@@ -1383,7 +1400,7 @@ await step('7C effect library: search, live thumbnails, drag a transition onto a
       const cy = (rb.top + rb.bottom) / 2;
       const cutX = rb.left;
       await page.mouse.click(cutX, cy);
-      await page.waitForFunction(() => document.querySelector('#insp h3')?.textContent === 'Transition');
+      await page.waitForFunction(() => !!document.querySelector('#insp [data-insp="transition"]'));
       const d0 = doc().tracks[0].clips[1].transitionIn.duration;
       const right = cutX + (d0 / 2) * pps;
       await page.mouse.move(right, cy);
@@ -2162,6 +2179,158 @@ await step('round 8C hyperframes import: registry (a local stand-in: only it is 
     if (keep === undefined) delete process.env.AVE_LIBRARY_DIR;
     else process.env.AVE_LIBRARY_DIR = keep;
   }
+  return lines.join('\n');
+});
+
+await step('interface language: the editor in 简体中文 (a zh-CN browser) — page, menus, inspector, library (a text animation and a title component dragged in), var labels, undo label, reload toast all from the zh-CN catalogs; English and back with the language menu', async () => {
+  const dir = path.join(outDir, 'r10-zh');
+  fs.mkdirSync(dir, { recursive: true });
+  const A = path.relative(dir, path.join(root, 'examples', 'assets')).replace(/\\/g, '/') + '/';
+  const file = path.join(dir, 'p.json');
+  const proj = {
+    schemaVersion: 1,
+    canvas: { width: 1280, height: 720, fps: 30 },
+    tracks: [
+      { id: 'bg', type: 'visual', clips: [{ id: 'plate', type: 'video', src: A + 'clip-720p30.mp4', start: 0, duration: 8 }] },
+      { id: 'txt', type: 'visual', clips: [{ id: 'line', type: 'text', text: '标题 Title', start: 0, duration: 6, fontSize: 80, position: [640, 360] }] },
+      { id: 'top', type: 'visual', clips: [] },
+    ],
+  };
+  fs.writeFileSync(file, JSON.stringify(proj, null, 1));
+  const doc = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const zh = zhCN as Record<string, string>;
+  const { fxZhCN } = await import('../src/i18n/fx-zh-CN.ts');
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  const lines: string[] = [];
+  await withPreview(file, async (url) => {
+    const browser = await launchBrowser();
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'zh-CN' })).newPage();
+      await page.goto(url);
+      await page.waitForFunction(() => (window as any).__aveEditor && document.querySelectorAll('#rows .row').length === 3, null, { timeout: 30000 });
+      const settle = async () => {
+        await page.waitForTimeout(300);
+        await page.waitForFunction(() => !(window as any).__aveEditor.busy, null, { timeout: 20000 });
+      };
+      const pageTexts = () =>
+        page.evaluate(() => ({
+          lang: document.documentElement.lang,
+          texts: [...document.querySelectorAll('[data-i18n]')].map((e) => [(e as HTMLElement).dataset.i18n!, (e.textContent ?? '').trim()]),
+          titles: [...document.querySelectorAll('[data-i18n-title]')].map((e) => [(e as HTMLElement).dataset.i18nTitle!, (e as HTMLElement).title]),
+          body: document.body.innerText,
+        }));
+      // 1) the page: every marked text and tooltip from the zh-CN catalog, no English sentence of the catalog on screen
+      const ui = await pageTexts();
+      assert(ui.lang === 'zh-CN', `<html lang> ${ui.lang}`);
+      const off = [...ui.texts, ...ui.titles].filter(([, s]) => !fromCatalog(zh, s));
+      assert(!off.length, `not the zh-CN text: ${JSON.stringify(off.slice(0, 6))}`);
+      const englishOnScreen = (body: string) =>
+        Object.entries(en)
+          .filter(([k, v]) => v !== zh[k])
+          .map(([, v]) => v.split('{')[0].trim())
+          .filter((v) => v.length >= 12 && / [a-z]+ /.test(v) && body.includes(v));
+      assert(!englishOnScreen(ui.body).length, `English on screen: ${englishOnScreen(ui.body).slice(0, 5).join(' | ')}`);
+      lines.push(`<html lang="zh-CN">; ${ui.texts.length} texts and ${ui.titles.length} tooltips of the page are zh-CN catalog texts; no English sentence of the catalog on screen`);
+      // 2) + Clip menu in Chinese; "Text" adds a clip whose text is the Chinese placeholder; the undo button names the edit in Chinese
+      await page.evaluate(() => (window as any).__avePreview.seekExact(195)); // 6.5 s: after "line"
+      await page.click('#baddclip');
+      const menu = await page.evaluate(() => [...document.querySelectorAll('.menu button')].map((b) => [(b as HTMLElement).dataset.cmd ?? '', b.textContent ?? '']));
+      const want = { 'add-text': 'f.text', 'add-color': 'ed.colorClip', 'add-shape': 'f.shape', 'add-media': 'ed.mediaFromDisk' } as Record<string, string>;
+      assert(Object.entries(want).every(([cmd, key]) => menu.some(([c, s]) => c === cmd && s === zh[key])), `menu: ${JSON.stringify(menu)}`);
+      await page.click('.menu button[data-cmd="add-text"]');
+      await settle();
+      const added = doc().tracks.flatMap((t: any) => t.clips).find((c: any) => c.id?.startsWith('text-'));
+      assert(added?.text === zh['ed.newText'], `added: ${JSON.stringify(added)}`);
+      const undoTip = await page.evaluate(() => (document.getElementById('bundo') as HTMLElement).title);
+      assert(undoTip === fill(zh['ed.undoWhat'], { what: fill(zh['h.add'], { what: added.id }) }), `undo tooltip: ${undoTip}`);
+      lines.push(`+ 片段 menu: ${menu.map(([, s]) => s).filter(Boolean).join(' / ')}; 文字 → ${JSON.stringify({ id: added.id, text: added.text, start: added.start })}; undo tooltip "${undoTip}"`);
+      // 3) inspector of the text clip: field labels in Chinese
+      await page.evaluate(() => (window as any).__aveEditor.selectClips(['line']));
+      await page.click('#tabinsp');
+      await page.waitForFunction(() => document.querySelectorAll('#insp .field').length > 3);
+      const labels = await page.evaluate(() => [...document.querySelectorAll('#insp .field > span:first-child')].map((s) => (s.textContent ?? '').trim()).filter(Boolean));
+      const englishLabels = labels.filter((l) => /[a-z]{3}/.test(l));
+      assert(labels.length > 3 && !englishLabels.length, `inspector labels: ${labels.join(', ')}`);
+      lines.push(`inspector of "line": ${labels.slice(0, 10).join(' · ')}${labels.length > 10 ? ' …' : ''}`);
+      // 4) library: kinds in Chinese; a text animation dragged onto "line" writes its fields
+      await page.click('#tablib');
+      const kinds = await page.evaluate(() => [...document.querySelectorAll('.libkinds .chip')].map((c) => [(c as HTMLElement).dataset.kind ?? '', (c.textContent ?? '').trim()]));
+      assert(kinds.some(([k, s]) => k === 'textAnim' && s === zh['lib.textAnims']) && kinds.some(([k, s]) => k === 'title' && s === zh['lib.titles']), `kinds: ${JSON.stringify(kinds)}`);
+      await page.click('.libkinds .chip[data-kind="textAnim"]');
+      await page.waitForSelector('.fxitem[data-kind="textAnim"][data-type="charsRise"]');
+      const animName = await page.evaluate(() => document.querySelector('.fxitem[data-type="charsRise"] .fxname')!.firstChild!.textContent);
+      assert(animName === fxZhCN.textAnimation.charsRise[0], `card name ${animName}`);
+      const rowOf = (id: string) => page.evaluate((t) => [...document.querySelectorAll('#rows .row')].findIndex((r) => r.querySelector('.tname span')?.textContent === t), id);
+      const canvasOf = (k: number) => page.evaluate((i) => (document.querySelectorAll('#rows .row')[i].querySelector('canvas') as HTMLElement).getBoundingClientRect().toJSON(), k);
+      const txtRow = await rowOf('txt');
+      let box = await canvasOf(txtRow);
+      const rl = await page.evaluate(() => (window as any).__aveEditor.clipRect('line'));
+      await page.dragAndDrop('.fxitem[data-type="charsRise"]', `#rows .row:nth-child(${txtRow + 1}) canvas`, { targetPosition: { x: (rl.left + rl.right) / 2 - box.left, y: box.height / 2 } });
+      await settle();
+      const line = doc().tracks[1].clips.find((c: any) => c.id === 'line');
+      assert(line.animIn?.type === 'chars', `line after the drop: ${JSON.stringify(line)}`);
+      lines.push(`文字动画 → "${animName}" dragged onto "line" → "animIn": ${JSON.stringify(line.animIn)}`);
+      // 5) a title component: Chinese name, its poster (rendered on first request), dragged onto "top" → copied into the project
+      await page.click('.libkinds .chip[data-kind="title"]');
+      await page.waitForSelector('.fxitem[data-kind="title"][data-type="lt-bar"]');
+      const tName = await page.evaluate(() => document.querySelector('.fxitem[data-type="lt-bar"] .fxname')!.firstChild!.textContent);
+      assert(tName === fxZhCN.title['lt-bar'][0], `title card name ${tName}`);
+      await page.evaluate(() => document.querySelector('.fxitem[data-type="lt-bar"]')!.scrollIntoView());
+      await page.waitForFunction(() => {
+        const i = document.querySelector('.fxitem[data-type="lt-bar"] img') as HTMLImageElement | null;
+        return !!i && i.complete && i.naturalWidth > 0;
+      }, null, { timeout: 120000 });
+      await page.screenshot({ path: path.join(outDir, 'editor-zh-titles.png') });
+      const topRow = await rowOf('top');
+      box = await canvasOf(topRow);
+      const rp = await page.evaluate(() => (window as any).__aveEditor.clipRect('plate'));
+      await page.dragAndDrop('.fxitem[data-type="lt-bar"]', `#rows .row:nth-child(${topRow + 1}) canvas`, { targetPosition: { x: rp.left + (rp.right - rp.left) / 8 - box.left, y: box.height / 2 } });
+      // (the new text clip went onto "top" too, at 6.5 s)
+      const htmlOnTop = () => doc().tracks[2].clips.find((c: any) => c.type === 'html');
+      for (let i = 0; i < 60 && !htmlOnTop(); i++) await page.waitForTimeout(250);
+      await settle();
+      const tc = htmlOnTop();
+      assert(tc?.type === 'html' && tc.src === 'components/lt-bar/clip.html', `dropped: ${JSON.stringify(tc)}`);
+      assert(fs.existsSync(path.join(dir, 'components', 'lt-bar', 'clip.html')) && fs.existsSync(path.join(dir, 'components', 'lt-bar', 'component.json')), 'not copied into the project');
+      // its vars in the inspector: Chinese labels and choices; typing a name writes the file
+      await page.evaluate((id) => (window as any).__aveEditor.selectClips([id]), tc.id);
+      await page.click('#tabinsp');
+      await page.waitForSelector(`[data-fkey="var:${tc.id}:name"]`);
+      const vars = await page.evaluate(() =>
+        [...document.querySelectorAll('#insp .field[data-var]')].map((f) => ({ name: (f as HTMLElement).dataset.var, label: f.firstElementChild?.textContent, options: [...f.querySelectorAll('option')].map((o) => o.textContent) })),
+      );
+      const nameRow = vars.find((v) => v.name === 'name');
+      const placeRow = vars.find((v) => v.name === 'place');
+      assert(nameRow?.label === fxZhCN.varLabel.Name && placeRow?.label === fxZhCN.varLabel.Position && placeRow.options.join() === ['left', 'center', 'right'].map((o) => fxZhCN.varValue[o]).join(), `vars: ${JSON.stringify(vars)}`);
+      await page.fill(`[data-fkey="var:${tc.id}:name"]`, '嘉宾姓名 Guest');
+      await page.waitForTimeout(600);
+      await settle();
+      assert(htmlOnTop().vars?.name === '嘉宾姓名 Guest', `vars after typing: ${JSON.stringify(htmlOnTop().vars)}`);
+      lines.push(`标题组件 → "${tName}" (poster rendered on request) dragged onto "top" → ${JSON.stringify({ src: tc.src, start: tc.start })}, copied into components/lt-bar/; inspector vars: ${vars.map((v) => v.label + (v.options.length ? ` [${v.options.join('/')}]` : '')).join(' · ')}; typed a name → "vars": ${JSON.stringify(htmlOnTop().vars)}`);
+      // 6) the project file changed on disk: the toast says so in Chinese
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8') + '\n');
+      await page.waitForFunction(() => document.getElementById('toast')!.dataset.kind === 'reloaded', null, { timeout: 10000 });
+      const toast = await page.evaluate(() => document.getElementById('toast')!.textContent ?? '');
+      assert(toast === zh['toast.reloaded'] || toast.startsWith(zh['toast.reloadedBecause'].split('{')[0]), `toast: ${toast}`);
+      lines.push(`file changed on disk → toast "${toast}"`);
+      // 7) the language menu: English (remembered), then back to "follow the browser"
+      await page.selectOption('#lang', 'en');
+      await page.waitForFunction(() => document.documentElement.lang === 'en' && (window as any).__aveEditor, null, { timeout: 30000 });
+      const enUi = await pageTexts();
+      const offEn = [...enUi.texts, ...enUi.titles].filter(([, s]) => !fromCatalog(en, s));
+      const stored = await page.evaluate(() => localStorage.getItem('ave.lang'));
+      assert(!offEn.length && stored === 'en', `English: ${JSON.stringify(offEn.slice(0, 5))}, stored ${stored}`);
+      await page.reload();
+      await page.waitForFunction(() => (window as any).__aveEditor, null, { timeout: 30000 });
+      assert((await page.evaluate(() => document.documentElement.lang)) === 'en', 'English not remembered after a reload');
+      await page.selectOption('#lang', 'auto');
+      await page.waitForFunction(() => document.documentElement.lang === 'zh-CN' && (window as any).__aveEditor, null, { timeout: 30000 });
+      lines.push(`language menu: English → ${enUi.texts.length} texts from the en catalog, remembered ("ave.lang" = en) across a reload; "follow the browser" → 简体中文 again`);
+      await page.screenshot({ path: path.join(outDir, 'editor-zh.png') });
+    } finally {
+      await browser.close();
+    }
+  });
   return lines.join('\n');
 });
 
