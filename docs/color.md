@@ -247,7 +247,9 @@ of clip `shot`: white = the layer acts fully, black = not at all, on black where
 `--highlight` it shows what the layer selects in color and the rest gray. The color page's key view
 (*Key: off / highlight / B/W*) is the same picture (the acceptance compares them pixel for pixel). For an
 adjustment layer the key is computed on what is below it, so that is drawn first; everything above the
-target is left out.
+target is left out. The key takes the place of the clip's picture and is drawn the way the clip is drawn
+(crop, position, opacity and fades, mask, filters), so it lines up with the frame. *Highlight* shows the
+layer's input (what it selects from) in color where it acts and a flat gray picture elsewhere.
 
 **Keys on dark footage.** Noise in the shadows makes a raw key speckle and flicker: each pixel's own
 noise moves it across the range edge. `node scripts/key-stability.ts` measures it over 24 consecutive
@@ -258,6 +260,8 @@ pixels whose neighbourhood did not change, so motion does not count):
 |---|---|---|
 | static dark shot (noise σ ≈ 4 codes, x264) · teal disc (eyedropper) | 0.3 · 0.057 % | 0 · 0 % |
 | the same · deep shadows, `lum` 0.03–0.12 soft 0.05 | 2.2 · 17.6 % | 0 · 0.001 % |
+| generated low-key plate (median luma 2 %, grain, moving light) · warm light (`hue` 145 ± 15, `sat` ≥ 0.03) | 6.8 · 0.22 % | 0.5 · 0.07 % |
+| the same · its lightest parts (`lum` ≥ 0.05, soft 0.03) | 1071 · 0.21 % | 4.7 · 0.03 % |
 | dark 3D plate (1080p, camera moving) · warm tint of the glow (`hue` 157 ± 15, `sat` ≥ 0.03) | 77.8 · 0.11 % | 1.6 · 0 % |
 | the same · glowing bars (eyedropper: `lum` ≥ 0.52) | 101.8 · 0.005 % | 2.4 · 0 % |
 | the same · deep shadows, soft 0.05 | 430.5 · 2.66 % | 2.5 · 0.004 % |

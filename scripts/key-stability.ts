@@ -5,7 +5,8 @@
 //   flicker   pixels whose key jumps by more than 0.2 between two frames although their color
 //             changed by at most 3 codes (noise, not motion) — % of those pixels.
 // Footage: a synthetic static dark shot with temporal noise and compression (every change between
-// frames is noise), and the dark 3D plate promo/assets/plate2.mp4 when it is there (camera moving).
+// frames is noise), the generated low-key plate examples/assets/dark-plate.mp4 (moving light, grain),
+// and the dark 3D plate promo/assets/plate2.mp4 when it is there (camera moving).
 // Usage: node scripts/key-stability.ts [--out dir] [--plate path]      exit 1 when a check fails
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,6 +62,18 @@ interface Shot {
 const shots: Shot[] = [
   { name: 'synthetic static dark shot (noise σ ≈ 4 codes, x264)', src: synth, size: [1280, 720], start: 0, frames: 24, still: true, picks: { 'teal disc': '360,300,120,120', 'warm patch': '880,300,120,100' }, keys: { 'deep shadows (luma 0.03–0.12, soft 0.02)': { lum: { low: 0.03, high: 0.12, soft: 0.02 } }, 'deep shadows (luma 0.03–0.12, soft 0.05)': { lum: { low: 0.03, high: 0.12, soft: 0.05 } } }, reportOnly: ['deep shadows (luma 0.03–0.12, soft 0.02)'] },
 ];
+// the repository's generated low-key plate (moving warm light on navy, grain): always there
+const darkPlate = path.join(root, 'examples', 'assets', 'dark-plate.mp4');
+if (fs.existsSync(darkPlate))
+  shots.push({
+    name: 'generated low-key plate (dark-plate.mp4, 1–1.8 s: median luma 2 %, grain, light moving)',
+    src: darkPlate,
+    size: [1920, 1080],
+    start: 1,
+    frames: 24,
+    picks: {},
+    keys: { 'warm light (hue 145 ± 15, sat ≥ 0.03)': { hue: { center: 145, width: 30, soft: 15 }, sat: { low: 0.03, soft: 0.02 } }, 'the lightest parts (luma ≥ 0.05, soft 0.03)': { lum: { low: 0.05, soft: 0.03 } } },
+  });
 if (fs.existsSync(plate))
   shots.push({
     name: 'dark 3D plate (plate2.mp4, 6.0–6.8 s, camera moving)',

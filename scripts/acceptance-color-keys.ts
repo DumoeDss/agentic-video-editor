@@ -33,7 +33,7 @@ export async function colorKeySteps(step: Step, h: Helpers): Promise<void> {
     return r.stdout.trim();
   });
 
-  await step('keys on dark footage: speckles and flicker of qualifiers, raw and with the matte finesse the eyedropper adds to dark picks (a static noisy dark shot; the dark 3D plate when promo/ is there)', () => {
+  await step('keys on dark footage: speckles and flicker of qualifiers, raw and with the matte finesse the eyedropper adds to dark picks (a static noisy dark shot, the generated low-key plate with moving light; the dark 3D plate when promo/ is there)', () => {
     const plate = path.join(root, 'promo', 'assets', 'plate2.mp4');
     const r = sh(process.execPath, ['scripts/key-stability.ts', '--out', path.join(dir, 'key-stability')], { allowFail: true });
     assert(r.code === 0, r.stdout + r.stderr);
