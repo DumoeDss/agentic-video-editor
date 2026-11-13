@@ -379,7 +379,7 @@ export async function colorSteps(step: Step): Promise<void> {
     return lines.join('\n');
   });
 
-  await step('color page: curves (a point on the luma curve, a hue bump picked on the color bar, Delete, undo) and a LUT layer from a .cube file — all file edits', async () => {
+  await step('color page: curves (a point on the luma curve, a hue bump picked on the color bar, Delete, undo, a hue picked on the picture with Ctrl+click) and a LUT layer from a .cube file — all file edits', async () => {
     const lines: string[] = [];
     const f = write('page-b.json', film({ clipGrade: [{ type: 'curves', name: 'c' }] }));
     fs.rmSync(path.join(dir, 'luts', 'pick.cube'), { force: true });
@@ -446,6 +446,17 @@ export async function colorSteps(step: Step): Promise<void> {
         await settle();
         assert(read().hueSat.length === 3, 'undo did not bring the point back');
         lines.push('Ctrl+Z: the point is back');
+        // Ctrl+click on the picture (the green bar of the test clip): a point at that color's hue
+        const pic = (await (await page.$('#canvas'))!.boundingBox())!;
+        await page.keyboard.down('Control');
+        await page.mouse.click(pic.x + (pic.width * 300) / 1280, pic.y + (pic.height * 150) / 720);
+        await page.keyboard.up('Control');
+        await settle();
+        const picked = read().hueSat as number[][];
+        // green is at about 230° on the vectorscope
+        const greenHue = picked.find((q) => q[0] > 215 && q[0] < 245);
+        assert(picked.length === 6 && greenHue, `Ctrl+click on green: ${JSON.stringify(picked)}`);
+        lines.push(`Ctrl+click on the green bar of the picture → a point at ${greenHue![0]}° (+ neutral points at ±30°)`);
         // + LUT: a .cube picked in the browser → copied into luts/, a LUT layer added
         const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=+ LUT')]);
         await chooser.setFiles(cube);

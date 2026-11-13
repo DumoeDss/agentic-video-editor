@@ -337,7 +337,8 @@ page:
   elsewhere adds nothing), drag it (Shift = fine), double-click a point to remove it, double-click elsewhere
   to reset the curve, Alt+drag a point for Bezier handles, Delete removes the selected point. Under a hue
   curve is a **color bar**: press a color to put a point at that hue (with neutral points on both sides)
-  and drag up or down — the hue is chosen by its color, the readout names it. For a **LUT** layer: the
+  and drag up or down — the hue is chosen by its color, the readout names it; Ctrl+click on the picture
+  puts a point at the hue of the color there. For a **LUT** layer: the
   file (*Choose .cube…*), input / output encoding and interpolation.
 
 Every change is one file edit (one undo step per drag) through the same write path as the Edit page:

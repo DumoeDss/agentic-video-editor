@@ -20,7 +20,7 @@ import { colorWheel, el, scrubField, typeNumber, type W4 } from './controls.ts';
 import { curveEditor } from './curve-ui.ts';
 import { CURVE_INFO, HUE_KEYS, TONE_KEYS } from '../../plugins/grade-layers/curves.ts';
 import { COLOR_SPACE_IDS } from '../../core/grade/spaces.ts';
-import { CHROMA_100 } from '../../core/grade/hue.ts';
+import { CHROMA_100, chroma } from '../../core/grade/hue.ts';
 import { VEC_N, VEC_RANGE, type ScopeData } from '../../core/scopes.ts';
 import type { CurvePoint } from '../../core/grade/curve.ts';
 import { COLOR_CSS } from './style.ts';
@@ -110,6 +110,8 @@ export function createColorPage(h: ColorHost) {
   let lastScopeData: ScopeData | null = null;
   /** curve editors on the page: Delete removes their selected point */
   let curveEditors: Array<{ deleteSelected(): boolean; update(): void }> = [];
+  /** the hue curve editor on screen (Ctrl+click on the picture adds a point at the color's hue) */
+  let hueEditor: { addAt(x: number): void } | null = null;
 
   const style = el('style');
   style.textContent = COLOR_CSS;
@@ -371,6 +373,7 @@ export function createColorPage(h: ColorHost) {
       hit.removeEventListener('pointerup', up);
       if (moved) return;
       const pt = canvasPoint(ev);
+      if (ev.ctrlKey && pt && hueEditor && pickHue(pt)) return;
       const id = pt ? pickAt(pt, ev.altKey) : null;
       if (id && id !== clipId) {
         clipId = id;
@@ -387,6 +390,25 @@ export function createColorPage(h: ColorHost) {
     const b = h.canvas.getBoundingClientRect();
     hit.style.cursor = Math.abs(e.clientX - (b.left + b.width * split)) < 8 ? 'ew-resize' : '';
   });
+
+  /** Ctrl+click on the picture with a hue curve open: a point at the hue of the color there (5×5 px) */
+  function pickHue(pt: [number, number]): boolean {
+    const p = project();
+    if (!p || !hueEditor) return false;
+    const k = h.canvas.width / p.width;
+    const x = Math.max(0, Math.min(h.canvas.width - 5, Math.round(pt[0] * k) - 2));
+    const y = Math.max(0, Math.min(h.canvas.height - 5, Math.round(pt[1] * k) - 2));
+    const d = h.canvas.getContext('2d', { willReadFrequently: true })!.getImageData(x, y, 5, 5).data;
+    const m = [0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) m[c] += d[i + c] / 255 / 25;
+    const c = chroma(m[0], m[1], m[2]);
+    if (c.sat < 0.04) {
+      h.toast(t('grade.pickGray'));
+      return true;
+    }
+    hueEditor.addAt(c.hue);
+    return true;
+  }
 
   // ------------------------------------------------------------------ compare (monitor-only: not saved)
   function bypassSet(): 'all' | Set<string> | null {
@@ -791,6 +813,7 @@ export function createColorPage(h: ColorHost) {
     tool.innerHTML = '';
     updaters = [];
     curveEditors = [];
+    hueEditor = null;
     if (!c || !p) {
       tool.append(el('div', 'cg-note', t('grade.selectClip')));
       return;
@@ -963,6 +986,7 @@ export function createColorPage(h: ColorHost) {
       wrap.append(toneBox, hueBox);
       tool.append(wrap);
       curveEditors = [toneEd, hueEd];
+      if (isHue) hueEditor = hueEd;
       updaters.push(toneEd.update, hueEd.update);
       return;
     }

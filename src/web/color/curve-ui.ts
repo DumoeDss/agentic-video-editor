@@ -66,7 +66,7 @@ function hueName(deg: number): string {
   return best ? t(`grade.hueName.${HUE_KEYS[best] ?? 'red'}` as MessageKey) : '';
 }
 
-export function curveEditor(o: CurveOpts): { root: HTMLElement; update(): void; deleteSelected(): boolean } {
+export function curveEditor(o: CurveOpts): { root: HTMLElement; update(): void; deleteSelected(): boolean; addAt(x: number): void } {
   const self = {};
   const W = o.width;
   const H = o.height;
@@ -385,6 +385,14 @@ export function curveEditor(o: CurveOpts): { root: HTMLElement; update(): void; 
       if (sel >= pts.length) sel = -1;
       f = evaluator(pts);
       draw();
+    },
+    /** a point at x (with neutral neighbours on a hue curve), written at once: a hue picked on the picture */
+    addAt(x: number) {
+      lastPressed = self;
+      sel = addPoint(x, Math.max(y0, Math.min(y1, f(x))));
+      f = evaluator(pts);
+      draw();
+      o.commit(pts.map(rp), 'hue picked on the picture');
     },
     deleteSelected() {
       if (lastPressed !== self || sel < 0 || sel >= pts.length) return false;
