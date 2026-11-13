@@ -15,48 +15,13 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { CACHE_DIR, TOOL_ROOT, cacheSubdir } from './paths.ts';
 import { bundleModule, type ModuleBundle } from './modules.ts';
-import { parseJsonc } from '../core/jsonc.ts';
+import { CONFIG_ENV, configFile, readToolConfig, type ToolConfig } from './config.ts';
 
 export const ENGINE_ENV = 'AVE_LYRIC_ENGINE';
-export const CONFIG_ENV = 'AVE_CONFIG';
 export const ENGINE_NAME = 'JIZURA';
 
-// ------------------------------------------------------------------ tool configuration (machine-local)
-export interface ToolConfig {
-  /** folder of the engine (its repository root, or its src folder) */
-  lyricEngine?: string;
-  /** the config file read, if any */
-  file?: string;
-  /** problems reading it */
-  problems: string[];
-}
-
-/** ave.config.json in the tool folder (or the file named by AVE_CONFIG). Paths in it are relative to the file. */
-export function configFile(): string {
-  return process.env[CONFIG_ENV] ? path.resolve(process.env[CONFIG_ENV]!) : path.join(TOOL_ROOT, 'ave.config.json');
-}
-
-export function readToolConfig(): ToolConfig {
-  const file = configFile();
-  const cfg: ToolConfig = { problems: [] };
-  if (!fs.existsSync(file)) {
-    if (process.env[CONFIG_ENV]) cfg.problems.push(`${CONFIG_ENV} points to a missing file: ${file}`);
-    return cfg;
-  }
-  cfg.file = file;
-  let raw: any;
-  try {
-    raw = parseJsonc(fs.readFileSync(file, 'utf8'));
-  } catch (e) {
-    cfg.problems.push(`${file}: ${(e as Error).message}`);
-    return cfg;
-  }
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    if (typeof raw.lyricEngine === 'string') cfg.lyricEngine = path.resolve(path.dirname(file), raw.lyricEngine);
-    else if (raw.lyricEngine !== undefined) cfg.problems.push(`${file}: "lyricEngine" must be a folder path (string)`);
-  } else cfg.problems.push(`${file}: expected a JSON object`);
-  return cfg;
-}
+// tool configuration (machine-local): src/server/config.ts
+export { readToolConfig, configFile, type ToolConfig };
 
 // ------------------------------------------------------------------ locating the engine
 export interface Engine {

@@ -153,7 +153,7 @@ on this machine (not installed, not mapped) — that text would be drawn with a 
 ## Presets
 
 ```
-<project>/components/<id>/   or   <library>/components/<id>/     (library: AVE_LIBRARY_DIR, default library/ in the tool's folder — not committed)
+<project>/components/<id>/   or   <library>/components/<id>/     (library: AVE_LIBRARY_DIR or "libraryDir" in ave.config.json, default library/ in the tool's folder — not committed)
   component.json   title, category, size, duration, vars, fonts (mapped / requested / falling back), source (registry URL, item, file hashes), license, notes
   clip.html        the converted document — the clip's "src"
   <the item's files, unmodified>

@@ -513,6 +513,7 @@ Writes a small valid starter project (gradient background + animated title).
 | `AVE_GPU` | `hardware` | WebGL for module clips and GPU transitions/effects: `hardware` (the GPU via ANGLE/D3D11), `software` (SwiftShader, identical everywhere), `off`; see `ave gpu` |
 | `AVE_CHROME_ARGS` | – | extra flags for every headless Chrome of the tool (space-separated, `"…"` for spaces); `--enable-features` / `--disable-features` / `--enable-blink-features` are merged with the tool's own |
 | `AVE_LYRIC_ENGINE` | `<tool>/../JIZURA` | folder of the local JIZURA engine for [lyric motion clips](lyric-motion.md) (also `"lyricEngine"` in `ave.config.json`) |
-| `AVE_CONFIG` | `<tool>/ave.config.json` | the machine-local tool configuration (`lyricEngine`) |
+| `AVE_CONFIG` | `<tool>/ave.config.json` | the machine-local tool configuration: JSON with comments, paths relative to the file, not committed (start from `ave.config.example.json`). Settings: `lyricEngine` (= `AVE_LYRIC_ENGINE`), `libraryDir` (= `AVE_LIBRARY_DIR`); the environment variable wins |
+| `AVE_LIBRARY_DIR` | `<tool>/library` | this machine's library of imported components ([hyperframes.md](hyperframes.md)); also `"libraryDir"` in `ave.config.json` |
 | `AVE_GSAP` | on | `off`: GSAP (the default HTML clip driver) is never served or loaded; clips that use it fail validation (docs/html-clips.md) |
 | `AVE_GSAP_DIR` | `node_modules/gsap` | where the GSAP package is |

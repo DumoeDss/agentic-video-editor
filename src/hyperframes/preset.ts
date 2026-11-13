@@ -13,6 +13,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { TOOL_ROOT } from '../server/paths.ts';
+import { readToolConfig } from '../server/config.ts';
 import type { HfCategory, HfConverted, HfAnalysis } from './convert.ts';
 import type { HfSource } from './registry.ts';
 import { TITLE_PRESETS, TITLES_DIR } from '../presets/titles.ts';
@@ -48,7 +49,8 @@ export interface PresetRef {
   meta: ComponentMeta;
 }
 
-export const libraryRoot = () => (process.env.AVE_LIBRARY_DIR ? path.resolve(process.env.AVE_LIBRARY_DIR) : path.join(TOOL_ROOT, 'library'));
+/** this machine's component library: AVE_LIBRARY_DIR, else "libraryDir" in ave.config.json, else library/ in the tool folder */
+export const libraryRoot = () => (process.env.AVE_LIBRARY_DIR ? path.resolve(process.env.AVE_LIBRARY_DIR) : (readToolConfig().libraryDir ?? path.join(TOOL_ROOT, 'library')));
 export const projectComponentsDir = (projectFile: string) => path.join(path.dirname(path.resolve(projectFile)), 'components');
 export const libraryComponentsDir = () => path.join(libraryRoot(), 'components');
 

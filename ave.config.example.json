@@ -1,5 +1,8 @@
 {
   // Copy to ave.config.json (machine-local, not committed) and adjust. Paths are relative to this file.
   // Where the lyric motion engine (your local copy of JIZURA) is; AVE_LYRIC_ENGINE overrides it.
-  "lyricEngine": "../JIZURA"
+  "lyricEngine": "../JIZURA",
+  // This machine's library of imported components (ave import hyperframes); AVE_LIBRARY_DIR overrides it.
+  // Default: library/ in the tool folder.
+  "libraryDir": "library"
 }

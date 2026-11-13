@@ -11,7 +11,8 @@ import { base, check, fakeHtml } from './helpers.ts';
 import { scanHtmlDoc } from '../src/core/html-doc.ts';
 import { allowedUrl, localItem, registryBase, registryUrl, type HfSource } from '../src/hyperframes/registry.ts';
 import { analyzeItem, captionTranscript, categoryOf, convertItem, declaredVariables, timelineRecipe, varDecl } from '../src/hyperframes/convert.ts';
-import { listPresets, usePreset, writePreset } from '../src/hyperframes/preset.ts';
+import { libraryRoot, listPresets, usePreset, writePreset } from '../src/hyperframes/preset.ts';
+import { readToolConfig } from '../src/server/config.ts';
 import { HF_SETUP } from '../src/plugins/html-drivers/hyperframes.ts';
 import { TMP_DIR } from '../src/server/paths.ts';
 
@@ -280,5 +281,27 @@ test('local sources: an .html file with the files it refers to; a folder with re
     assert.throws(() => localItem(tmp), /unsafe file path/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('library folder: AVE_LIBRARY_DIR, else "libraryDir" in ave.config.json (relative to the file), else library/', () => {
+  const dir = (fs.mkdirSync(TMP_DIR, { recursive: true }), fs.mkdtempSync(path.join(TMP_DIR, 'cfg-')));
+  const cf = path.join(dir, 'ave.config.json');
+  fs.writeFileSync(cf, '{ // machine-local\n "libraryDir": "my-lib", "colour": 1 }');
+  const keep = { cfg: process.env.AVE_CONFIG, lib: process.env.AVE_LIBRARY_DIR };
+  try {
+    process.env.AVE_CONFIG = cf;
+    delete process.env.AVE_LIBRARY_DIR;
+    assert.equal(libraryRoot(), path.join(dir, 'my-lib'));
+    assert.match(readToolConfig().problems.join(), /unknown setting "colour" \(known: lyricEngine, libraryDir\)/);
+    process.env.AVE_LIBRARY_DIR = path.join(dir, 'env-lib');
+    assert.equal(libraryRoot(), path.join(dir, 'env-lib'), 'the environment variable wins');
+    fs.writeFileSync(cf, '{ "libraryDir": 3 }');
+    delete process.env.AVE_LIBRARY_DIR;
+    assert.match(readToolConfig().problems[0], /"libraryDir" must be a folder path/);
+    assert.ok(libraryRoot().endsWith('library'), 'a wrong value: the default');
+  } finally {
+    for (const [k, v] of [['AVE_CONFIG', keep.cfg], ['AVE_LIBRARY_DIR', keep.lib]] as const) if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
   }
 });
