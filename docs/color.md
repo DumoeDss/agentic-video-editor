@@ -153,10 +153,18 @@ before anything else, as before, and enter the grade as `rec709`. Not supported:
   frame is usually bit-identical, but not always: on an NVIDIA GPU (Direct3D 11 through ANGLE), about
   3 % of the graded frames rendered in a new browser (4 of ~130 in the tests) came out with 17–130 of
   the 921 600 pixels one code apart. The input texture, the shader text and the uniforms were the
-  same; a float result one bit off flips a dithered (or rounded) code when it sits right at the
-  threshold. The grade uses no random or uninitialized data, and the variation was never seen within
-  one browser (the cause is below the WebGL API). The acceptance checks therefore compare graded frames across browsers with a
-  tolerance (at most one code, at most 0.05 % of the pixels) and print how many pixels differed.
+  same, but in such a browser about 17 % of the float values before the output quantization differ,
+  mostly by 1e-5–1e-4 of a code; every flipped code is one whose dither threshold lies between the two
+  float results. Only frames drawn late in a browser's life were affected (frames 10/45/80 in that
+  order: frame 80 in 5 of 28 browsers; in the order 80/45/10: never in 24), which points at the GPU
+  driver replacing a compiled shader while the page runs. No quantizer can hide this: with an unbiased
+  dither the expected number of flipped codes equals the sum of the float differences (in codes) —
+  measured on a real frame, ±1 / 4 / 16 ulp on every value flips 21 / 93 / 388 codes with this
+  quantizer, 22 / 91 / 386 with value and noise added as 16-bit integers, 18 / 99 / 364 with a fixed
+  rounding direction near the threshold. The grade uses no random or uninitialized data, and the
+  variation was never seen within one browser. The acceptance checks therefore compare graded frames
+  across browsers with a tolerance (at most one code, at most 0.05 % of the pixels) and print how many
+  pixels differed.
 - 8-bit boundaries that remain, because compositing is 8-bit canvas: between a graded clip and the
   layers it is composited with, between two stacked adjustment layers, and the final frame. Each one is
   dithered, so none of them bands.

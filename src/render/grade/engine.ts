@@ -266,7 +266,7 @@ export function runGrade(g: GpuHost, job: GradeJob): GpuTex {
         // the working picture as premultiplied display values, then the effect's own passes
         const disp = take(g.target(W, H, 'f32'));
         g.pass(cached('todisp', () => `${colorLibGlsl()}\nuniform sampler2D aveSrc;\nvec4 effect(vec2 uv) { vec4 s = texelFetch(aveSrc, ivec2(gl_FragCoord.xy), 0); vec3 o = clamp(ave_toDisplay(s.rgb), 0.0, 1.0); return vec4(o * s.a, s.a); }`), `color grade (${job.where})`, disp, { aveSrc: work! }, {}, runEnv);
-        fx = take(g.chainTex(disp, [effectRunOf(l, job, W, H)], null, 1, true));
+        fx = take(g.chainTex(disp, [effectRunOf(l, job, W, H)], null, 1, true, true));
         drop(disp);
         afterFx = l;
         continue;
