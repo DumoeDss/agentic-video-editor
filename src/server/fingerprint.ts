@@ -27,3 +27,12 @@ export function sourceFingerprint(): string {
   walk(path.join(TOOL_ROOT, 'src'));
   return crypto.createHash('sha1').update(parts.join('|')).digest('hex').slice(0, 16);
 }
+
+/** Environment that changes what the warm render daemon does (a client with other values gets a fresh daemon). */
+const DAEMON_ENV = ['AVE_GPU', 'AVE_GSAP', 'AVE_GSAP_DIR', 'AVE_CHROME_ARGS', 'AVE_BROWSER'];
+
+/** Fingerprint of the sources plus the environment the daemon's behaviour depends on. */
+export function daemonFingerprint(): string {
+  const env = DAEMON_ENV.map((k) => `${k}=${process.env[k] ?? ''}`).join('|');
+  return crypto.createHash('sha1').update(sourceFingerprint() + '|' + env).digest('hex').slice(0, 16);
+}

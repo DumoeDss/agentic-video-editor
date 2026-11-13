@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { TOOL_ROOT, cacheSubdir } from '../server/paths.ts';
-import { sourceFingerprint } from '../server/fingerprint.ts';
+import { daemonFingerprint } from '../server/fingerprint.ts';
 import type { FrameJob, JobResult } from './frame-job.ts';
 import type { Issue } from '../core/errors.ts';
 
@@ -66,7 +66,7 @@ export function post(port: number, route: string, body: unknown, timeoutMs: numb
 }
 
 async function ensureDaemon(debug: (m: string) => void): Promise<DaemonState | null> {
-  const fp = sourceFingerprint();
+  const fp = daemonFingerprint();
   let st = readState();
   if (st && alive(st.pid)) {
     if (st.fingerprint === fp) return st;

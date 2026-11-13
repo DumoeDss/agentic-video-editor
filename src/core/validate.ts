@@ -208,6 +208,6 @@ export function* walkInputClips(input: any): Generator<{ clip: any; path: Array<
 }
 
 /** Media kind a clip's `src` must be. */
-export function mediaKindOf(type: string): 'video' | 'image' | 'audio' | 'module' | 'comp' {
+export function mediaKindOf(type: string): 'video' | 'image' | 'audio' | 'module' | 'comp' | 'html' {
   return reg().clipTypes.get(type)?.media ?? 'image';
 }

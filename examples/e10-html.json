@@ -1,0 +1,44 @@
+{
+  // HTML clips (docs/html-clips.md): a mixed Chinese / English title (GSAP), a lower third (GSAP,
+  // window.__timelines), a bar chart driven by its own seek function with animated values, and an
+  // inline badge animated with CSS. Each clip runs in its own document; vars fill their variables.
+  "schemaVersion": 1,
+  "name": "e10 — HTML clips",
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#05070c" },
+  "tracks": [
+    {
+      "id": "bg",
+      "type": "visual",
+      "clips": [
+        { "id": "sky", "type": "shape", "shape": "rect", "size": [1920, 1080], "start": 0, "duration": 12.5,
+          "fill": { "type": "linear", "angle": 160, "stops": [{ "offset": 0, "color": "#0d1430" }, { "offset": 0.55, "color": "#090c1c" }, { "offset": 1, "color": "#140a1e" }] } },
+        { "id": "glow-a", "type": "shape", "shape": "ellipse", "size": [1500, 1100], "start": 0, "duration": 12.5, "opacity": 0.7,
+          "position": [{ "t": 0, "v": [520, 380] }, { "t": "end", "v": [700, 460], "ease": "easeInOutSine" }],
+          "fill": { "type": "radial", "stops": [{ "offset": 0, "color": "#3b2a7acc" }, { "offset": 0.7, "color": "#3b2a7a00" }] } },
+        { "id": "glow-b", "type": "shape", "shape": "ellipse", "size": [1300, 1000], "start": 0, "duration": 12.5, "opacity": 0.55,
+          "position": [{ "t": 0, "v": [1500, 760] }, { "t": "end", "v": [1320, 700], "ease": "easeInOutSine" }],
+          "fill": { "type": "radial", "stops": [{ "offset": 0, "color": "#0f6f7acc" }, { "offset": 0.7, "color": "#0f6f7a00" }] } }
+      ]
+    },
+    {
+      "id": "html",
+      "type": "visual",
+      "clips": [
+        { "id": "title", "type": "html", "src": "html/title.html", "start": 0, "duration": 4 },
+        { "id": "lower", "type": "html", "src": "html/lower-third.html", "start": 4.2, "duration": 4.1,
+          "vars": { "name": "林小雨 Lin Xiaoyu", "role": "动态设计师 · Motion Designer", "accent": "#5ad1c8" } },
+        { "id": "chart", "type": "html", "src": "html/chart.html", "start": 8.5, "duration": 4,
+          "vars": { "title": "月度播放量 Monthly views (k)", "c": [{ "t": 1.6, "v": 34 }, { "t": 2.8, "v": 64, "ease": "easeInOutCubic" }] } }
+      ]
+    },
+    {
+      "id": "badge",
+      "type": "visual",
+      "clips": [
+        { "id": "live", "type": "html", "start": 4.2, "duration": 4.1,
+          "html": "<div class=\"badge\"><i></i>LIVE</div>",
+          "css": ".badge{position:absolute;right:120px;top:96px;display:flex;align-items:center;gap:14px;padding:12px 24px;border-radius:999px;background:rgba(10,12,18,.8);color:#fff;font:700 28px 'Segoe UI',sans-serif;letter-spacing:.2em;box-shadow:0 10px 30px rgba(0,0,0,.4)} .badge i{width:16px;height:16px;border-radius:50%;background:#ff4d5e;animation:pulse 1s ease-in-out infinite alternate} @keyframes pulse{from{opacity:.35;transform:scale(.8)}to{opacity:1;transform:scale(1.15)}}" }
+      ]
+    }
+  ]
+}

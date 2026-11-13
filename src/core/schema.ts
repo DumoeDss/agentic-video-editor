@@ -8,6 +8,15 @@ import { preview } from './strings.ts';
 
 export const SCHEMA_VERSION = 1;
 
+/** Experimental Chrome capabilities a project may switch on ("browser": {"features": [...]}). */
+export const BROWSER_FEATURES = ['html-in-canvas'] as const;
+
+const fontMapEntry = obj({
+  src: z.string().min(1),
+  weight: z.union([z.number().int().min(1).max(1000), z.string()]).optional(),
+  style: z.enum(['normal', 'italic']).optional(),
+});
+
 export type ClipContainer = 'visual' | 'audio' | 'group';
 
 const unions = new Map<ClipContainer, z.ZodType>();
@@ -104,6 +113,12 @@ export function schemas() {
     /** named points in time: seconds or a time expression ("16b", "@intro+2b") */
     markers: z.record(z.string().regex(/^[A-Za-z_][\w-]*$/), z.union([z.number().min(0), z.string().min(1)])).optional(),
     fonts: z.array(z.unknown()).optional(),
+    /** a font family that HTML (or a module) asks for by name -> local font file(s), e.g. a Google Fonts family */
+    fontMap: z.record(z.string().min(1), z.union([z.string().min(1), fontMapEntry, z.array(z.union([z.string().min(1), fontMapEntry])).min(1)])).optional(),
+    /** experimental Chrome capabilities the project needs (Chrome is started with them) */
+    browser: obj({ features: z.array(z.enum(BROWSER_FEATURES)).optional(), notes: z.string().optional() }).optional(),
+    /** requests to other hosts while rendering: "report" (default: listed as warnings), "offline" (blocked), "allow" */
+    network: z.enum(['report', 'offline', 'allow']).optional(),
     tracks: z.array(z.unknown()).min(1),
   });
   cache = { visualTrack, audioTrack, font, shell, master };

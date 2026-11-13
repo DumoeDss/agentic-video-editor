@@ -74,8 +74,11 @@ export class PageMedia implements MediaAccess {
     this.clipsById.clear();
     for (const { clip } of allClips(p)) this.clipsById.set(clipKey(clip), clip);
     for (const comp of Object.values(p.comps ?? {})) for (const { clip } of allClips(comp)) this.clipsById.set(clipKey(clip), clip);
-    this.modules.dispose();
+    const old = this.modules;
     this.modules = new ModuleHost(p);
+    // HTML clips the edit did not change keep running (no reload of their documents)
+    this.modules.adoptFrom(old);
+    old.dispose();
   }
 
   async loadFonts(): Promise<string[]> {

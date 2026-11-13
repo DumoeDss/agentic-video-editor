@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { loadProject, type LoadResult } from './project-loader.ts';
-import { getBundle } from './bundle.ts';
+import { getBundleInfo } from './bundle.ts';
 import { ensureFrames, framePath, frameExt, getPtsIndex } from './vframes.ts';
 import { mixToWavFile } from './audio.ts';
 import { maintainCache } from './cache.ts';
@@ -12,6 +12,10 @@ import { probe } from './probe.ts';
 import { bundleModule, mapStack, type ModuleBundle } from './modules.ts';
 import { createEditor } from './editor.ts';
 import { PREVIEW_HTML, RENDER_HTML } from './pages.ts';
+import { buildClipDocument } from './html-page.ts';
+import { vendorFile } from './vendor.ts';
+import { cacheSubdir } from './paths.ts';
+import { sha1 } from './probe.ts';
 import type { AssetInfo, RProject } from '../core/types.ts';
 
 export type SinkHandler = (key: string, body: Buffer) => Promise<void> | void;
@@ -64,6 +68,24 @@ const MIME: Record<string, string> = {
   '.otf': 'font/otf',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
+  // files that modules and HTML clips load (scripts, styles, data): browsers check these types strictly
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.cjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json',
+  '.map': 'application/json',
+  '.wasm': 'application/wasm',
+  '.txt': 'text/plain; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.xml': 'application/xml',
+  '.glsl': 'text/plain; charset=utf-8',
+  '.vert': 'text/plain; charset=utf-8',
+  '.frag': 'text/plain; charset=utf-8',
+  '.wgsl': 'text/plain; charset=utf-8',
+  '.ico': 'image/x-icon',
 };
 
 function readBody(req: http.IncomingMessage): Promise<Buffer> {
@@ -148,6 +170,9 @@ function svgForCanvas(file: string, asset: AssetInfo): string {
     return `<svg${cleaned}${vb} width="${w * k}" height="${h * k}" preserveAspectRatio="none">`;
   });
 }
+
+/** Identifies this server process (the editor's undo history and other state live in it). */
+const SERVER_INSTANCE = `${process.pid}-${Date.now().toString(36)}`;
 
 export async function startServer(opts: ServerOptions): Promise<AveServer> {
   const log = opts.log ?? (() => {});
@@ -316,21 +341,36 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
     try {
       const url = new URL(req.url ?? '/', 'http://x');
       const p = url.pathname;
-      if (req.method === 'GET' && (p === '/' || p === '/index.html')) return send(res, 200, PREVIEW_HTML, 'text/html; charset=utf-8');
-      if (req.method === 'GET' && p === '/render.html') return send(res, 200, RENDER_HTML, 'text/html; charset=utf-8');
-      if (req.method === 'GET' && p === '/bundle/render.js') return send(res, 200, await getBundle('render'), 'text/javascript; charset=utf-8');
-      if (req.method === 'GET' && p === '/bundle/preview.js') return send(res, 200, await getBundle('preview'), 'text/javascript; charset=utf-8');
+      // pages are never cached and load their script by content hash: a new build is a new URL, so a
+      // browser can never combine a new page with an old script (or keep running an old one: see /api/events)
+      if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
+        const b = await getBundleInfo('preview');
+        return send(res, 200, PREVIEW_HTML.replace('/bundle/preview.js', `/bundle/preview.${b.hash}.js`), 'text/html; charset=utf-8');
+      }
+      if (req.method === 'GET' && p === '/render.html') {
+        const b = await getBundleInfo('render');
+        return send(res, 200, RENDER_HTML.replace('/bundle/render.js', `/bundle/render.${b.hash}.js`), 'text/html; charset=utf-8');
+      }
+      const bm = /^\/bundle\/(render|preview)(?:\.([0-9a-f]{12}))?\.js$/.exec(p);
+      if (req.method === 'GET' && bm) {
+        const b = await getBundleInfo(bm[1] as 'render' | 'preview');
+        const immutable = bm[2] === b.hash;
+        return send(res, 200, b.code, 'text/javascript; charset=utf-8', { 'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-store' });
+      }
       if (req.method === 'GET' && p === '/api/project') {
         return send(
           res,
           200,
-          JSON.stringify({ rev: state.rev, ok: state.load.ok, file: projectFile, issues: state.load.issues, project: state.good ?? null }),
+          JSON.stringify({ rev: state.rev, ok: state.load.ok, file: projectFile, issues: state.load.issues, project: state.good ?? null, instance: SERVER_INSTANCE }),
           'application/json',
         );
       }
       if (req.method === 'GET' && p === '/api/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-        res.write(`event: hello\ndata: ${JSON.stringify({ rev: state.rev })}\n\n`);
+        // build: the preview script this server serves now; instance: this server process. A page
+        // that was loaded from another build or another server process reloads itself.
+        const build = await getBundleInfo('preview').then((b) => b.hash).catch(() => '');
+        res.write(`event: hello\ndata: ${JSON.stringify({ rev: state.rev, build, instance: SERVER_INSTANCE })}\n\n`);
         sse.add(res);
         const ka = setInterval(() => res.write(': ka\n\n'), 15000);
         req.on('close', () => {
@@ -357,6 +397,55 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
         modBundles.set(b.id, b);
         if (mm[2] === 'module.js') return send(res, 200, b.code, 'text/javascript; charset=utf-8');
         return send(res, 200, b.map, 'application/json');
+      }
+      // ---- HTML clips: the clip document, files next to the HTML file, vendor libraries (GSAP)
+      mm = /^\/html\/([0-9a-z]+)\/(?:index\.html|f\/(.+))$/.exec(p);
+      if (req.method === 'GET' && mm) {
+        const a = assetById(mm[1]);
+        if (!a || a.kind !== 'html' || !a.html) return send(res, 404, `unknown HTML clip document ${mm[1]}`);
+        if (!mm[2]) {
+          const fams = url.searchParams.has('remote') ? new Set((state.good?.fonts ?? []).map((x) => x.family.toLowerCase())) : null;
+          return send(res, 200, buildClipDocument(a, state.good, url.searchParams.get('driver') ?? 'css', fams), 'text/html; charset=utf-8');
+        }
+        let rel = mm[2];
+        try {
+          rel = decodeURIComponent(rel);
+        } catch {
+          /* as is */
+        }
+        const f = path.resolve(path.dirname(a.path), rel);
+        const inside = (root: string) => !path.relative(root, f).startsWith('..') && !path.isAbsolute(path.relative(root, f));
+        if (!inside(path.dirname(projectFile)) && !inside(path.dirname(a.path))) return send(res, 403, `outside the project folder: ${rel}`);
+        if (!fs.existsSync(f) || !fs.statSync(f).isFile()) return send(res, 404, `file not found: ${f}`);
+        return sendFile(req, res, f, MIME[path.extname(f).toLowerCase()] ?? 'application/octet-stream', false);
+      }
+      mm = /^\/vendor\/([\w-]+)\/([\w.-]+)$/.exec(p);
+      if (req.method === 'GET' && mm) {
+        const f = vendorFile(mm[1], mm[2]);
+        if (!f) return send(res, 404, `${mm[1]}/${mm[2]} is not available (switched off, not installed or unknown)`);
+        return sendFile(req, res, f, 'text/javascript; charset=utf-8', false);
+      }
+      // ---- an exact frame rendered by the headless renderer (warm daemon): for previews in a browser
+      // that lacks a capability the project needs (HTML-in-Canvas), so paused frames still equal the export
+      mm = /^\/api\/exactframe\/(\d+)$/.exec(p);
+      if (req.method === 'GET' && mm) {
+        const f = parseInt(mm[1], 10);
+        const scale = Math.min(4, Math.max(0.1, Number(url.searchParams.get('scale') ?? '1') || 1));
+        const out = path.join(cacheSubdir('exact'), `${sha1(`${projectFile}|${state.rev}|${f}|${scale}`).slice(0, 20)}.png`);
+        if (!fs.existsSync(out)) {
+          const { daemonFrameJob } = await import('../cli/daemon-client.ts');
+          const r = await daemonFrameJob(projectFile, { mode: 'frames', frames: [f], files: [out], scale, format: 'png', hash: false });
+          if (!r?.result) return send(res, 503, r?.error ?? (r?.invalid ? 'the project file on disk is invalid' : 'the render daemon is not available'));
+          // keep the newest 300 (a preview session scrubbing a long film)
+          try {
+            const dir = path.dirname(out);
+            const files = fs.readdirSync(dir).map((n) => ({ n, t: fs.statSync(path.join(dir, n)).mtimeMs }));
+            if (files.length > 300) for (const x of files.sort((a, b) => b.t - a.t).slice(300)) fs.rmSync(path.join(dir, x.n), { force: true });
+          } catch {
+            /* best effort */
+          }
+        }
+        return sendFile(req, res, out, 'image/png', false);
       }
       if (req.method === 'POST' && p === '/api/mapstack') {
         const { stack } = JSON.parse((await readBody(req)).toString('utf8'));

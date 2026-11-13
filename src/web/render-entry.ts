@@ -9,6 +9,8 @@ import { checkLayout, type LayoutItem } from '../core/layout-check.ts';
 import { drawSheetStrip, drawWaveImage, type WaveImageOpts, type WaveLane } from '../render/wave-draw.ts';
 import type { RProject } from '../core/types.ts';
 import { gpu, gpuStats } from '../render/gpu/host.ts';
+import { frameNeeds } from '../core/timeline.ts';
+import { clipWarnings } from './modules.ts';
 
 let project: RProject | null = null;
 let media: PageMedia | null = null;
@@ -314,6 +316,56 @@ const api = {
 
 /** GPU transitions/effects: time spent uploading, in shader passes and reading back (AVE_PROFILE) */
 (api as any).gpuStats = () => gpuStats();
+
+/**
+ * `ave check`: render frames in the given order; for each, the sha256 of the whole frame and of the
+ * picture of every module / HTML clip shown in it (so a difference can be traced to a clip).
+ */
+(api as any).checkFrames = async (opts: { frames: number[]; scale: number }) => {
+  const r = rendererFor(opts.scale);
+  const { width, height } = outputSize(project!, opts.scale);
+  const canvas = newCanvas(width, height);
+  const ctx = ctx2d(canvas);
+  media!.renderScale = opts.scale;
+  const out: Record<number, { frame: string; clips: Record<string, string> }> = {};
+  const tmp = newCanvas(2, 2);
+  const tctx = ctx2d(tmp);
+  const clipsById = new Map<string, any>();
+  const walk = (p: RProject) => {
+    for (const t of p.tracks) {
+      const rec = (list: any[]) => list.forEach((c) => (clipsById.set(`${c.scope ?? ''}/${c.id}`, c), c.children && rec(c.children)));
+      rec(t.clips);
+    }
+  };
+  walk(project!);
+  for (const cp of Object.values(project!.comps ?? {})) walk(cp);
+  for (const f of opts.frames) {
+    await media!.prepare(f);
+    renderFrame(r, ctx, f);
+    const clips: Record<string, string> = {};
+    for (const n of frameNeeds(project!, f)) {
+      if (n.kind !== 'module') continue;
+      const c = clipsById.get(n.clip);
+      const pic = c ? (media!.modules.frame(c, n.time, opts.scale, true) as HTMLCanvasElement | null) : null;
+      if (!pic) continue;
+      if (tmp.width !== pic.width || tmp.height !== pic.height) {
+        tmp.width = pic.width;
+        tmp.height = pic.height;
+      }
+      tctx.clearRect(0, 0, tmp.width, tmp.height);
+      tctx.drawImage(pic, 0, 0);
+      clips[n.clip] = await sha256(tctx.getImageData(0, 0, tmp.width, tmp.height).data);
+    }
+    out[f] = { frame: await sha256(ctx.getImageData(0, 0, width, height).data), clips };
+  }
+  return out;
+};
+
+/** Warnings module / HTML clips reported in this page (ctx.warn, determinism checks). */
+(api as any).clipWarnings = () => [...clipWarnings];
+
+/** HTML clip timings (AVE_PROFILE / benchmarks): per clip, ms spent seeking, cloning, decoding, drawing. */
+(api as any).htmlStats = () => media?.modules.htmlStats() ?? {};
 
 (window as any).__ave = api;
 (window as any).__aveReady = true;

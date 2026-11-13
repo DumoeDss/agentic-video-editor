@@ -95,6 +95,9 @@ New fields at a glance (all optional; existing projects are unchanged):
 | `motionBlur` | `true` or `{ samples, shutter }` | off | sub-frame motion blur for every moving clip, see [motion blur](#motion-blur) |
 | `bpm`, `beatOffset`, `beatsPerBar` | number | –, `0`, `4` | beat grid for times like `"8b"` / `"2bar"`, see [time expressions](#time-expressions-beats-markers-references) |
 | `markers` | `{ name: time }` | – | named times, used as `"@name"` |
+| `fontMap` | `{ family: file | {src, weight, style} | [...] }` | – | a family that HTML/module code asks for by name (e.g. a Google Font) served from a local file; see [modules.md](modules.md#options-for-third-party-engines) |
+| `browser.features` | `["html-in-canvas"]` | – | experimental Chrome capabilities to start headless Chrome with (HTML clips' `raster: "htmlInCanvas"`) |
+| `network` | `"report"` | `"offline"` | `"allow"` | `"report"` | requests to other hosts while rendering: listed as warnings, blocked, or allowed silently |
 | `name`, `notes`, `$schema` | string | – | free text, ignored by the renderer |
 
 ### fonts
@@ -306,8 +309,20 @@ relative to its own file.
 
 ### module (code)
 `src` = an ES module (`.js`/`.mjs`/`.ts`) in the project folder that draws each frame on its own 2D or
-WebGL canvas; `params` (any JSON, keyframe arrays are animated), `pixelRatio`. See
-[modules.md](modules.md) for the contract.
+WebGL canvas; `params` (any JSON, keyframe arrays are animated), `pixelRatio`, `canvas2d: "cpu"`,
+`sequential: true`. See [modules.md](modules.md) for the contract.
+
+### html (HTML/CSS/SVG + script)
+`src` = an `.html` file (or `html` inline, with optional `css` / `js`), animated to the clip time by a
+`driver` (`"auto"`: GSAP when the document uses it, else CSS/Web Animations; `"gsap"`, `"css"`,
+`"custom"`), `vars` = values for the variables the document declares (numbers may be keyframed),
+`raster` (`"auto"`, `"foreignObject"`, `"htmlInCanvas"`), `allowRemote`, `seed`, `pixelRatio`,
+`sequential`. Box = the canvas unless `size` is given. See [html-clips.md](html-clips.md).
+
+```json
+{ "id": "title", "type": "html", "src": "html/title.html", "start": 0, "duration": 4,
+  "vars": { "title": "光影之间 Between Light", "accent": "#ffb86b" } }
+```
 
 ## Text
 

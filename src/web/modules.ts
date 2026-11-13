@@ -11,6 +11,30 @@
 import { evalDeep } from '../core/anim.ts';
 import { hash32, rand01, rng } from '../core/random.ts';
 import { clipKey, type AssetInfo, type RClip, type RProject } from '../core/types.ts';
+import { htmlClipModule, UNCHANGED } from './html-clip.ts';
+
+/** Warnings of module / HTML clips seen by this page (ctx.warn, determinism checks), oldest first. */
+export const clipWarnings: Array<{ clip: string; kind: 'module' | 'html'; message: string }> = [];
+
+let cpuCanvasPatched = false;
+/**
+ * Module option canvas2d = 'cpu': every 2D context created in this page from now on rasterizes on the
+ * CPU (willReadFrequently), like the renderer's own canvases. Third-party Canvas2D code otherwise
+ * gets GPU canvases that Chrome moves between GPU and CPU by heuristics (pixels then depend on the
+ * rendering history). Harmless for the renderer, whose canvases are CPU canvases anyway.
+ */
+export function forceCpuCanvas2d(): void {
+  if (cpuCanvasPatched) return;
+  cpuCanvasPatched = true;
+  const wrap = (proto: any) => {
+    const orig = proto.getContext;
+    proto.getContext = function (type: string, attrs?: Record<string, unknown>) {
+      return orig.call(this, type, type === '2d' ? { ...(attrs ?? {}), willReadFrequently: true } : attrs);
+    };
+  };
+  wrap(HTMLCanvasElement.prototype);
+  if (typeof OffscreenCanvas !== 'undefined') wrap(OffscreenCanvas.prototype);
+}
 
 export interface ModuleContext {
   /** the canvas to draw into (create a '2d', 'webgl2' or 'webgl' context on it, or use getContext) */
@@ -48,6 +72,12 @@ export interface ModuleContext {
   /** false while the preview is playing (render something quick if you can) */
   exact: boolean;
   clipId: string;
+  /** report a problem (shown by `ave render`, `ave check` and the preview; each message once per clip) */
+  warn(message: string): void;
+  /** the project's fonts ("fonts" and "fontMap"): load them yourself, e.g. new FontFace(f.family, `url(${f.url})`) */
+  fonts: Array<{ family: string; url: string; weight: string; style: string }>;
+  /** experimental Chrome capabilities enabled for this project ("browser": {"features": [...]}) */
+  features: string[];
 }
 
 interface Instance {
@@ -66,6 +96,12 @@ interface Instance {
   lost: boolean;
   /** module instance generation: bumped when the module is re-initialized after a lost context */
   generation: number;
+  /** sequential clips: the clip time last rendered (frames are rendered in time order, skipped ones pre-rolled) */
+  sequential?: boolean;
+  lastLocal?: number;
+  warned?: Set<string>;
+  /** HTML clips draw straight into snapshot canvases (no copy): the canvases of this clip */
+  pool?: HTMLCanvasElement[];
 }
 
 /** A fresh canvas for a module; records the WebGL context it gets and whether that context is lost. */
@@ -134,6 +170,16 @@ export class ModuleHost {
     return inst;
   }
 
+  private warnClip(inst: Instance, message: string): void {
+    inst.warned ??= new Set();
+    if (inst.warned.has(message)) return;
+    inst.warned.add(message);
+    const kind = inst.asset.kind === 'html' ? 'html' : 'module';
+    clipWarnings.push({ clip: inst.clip.id, kind, message });
+    if (clipWarnings.length > 500) clipWarnings.shift();
+    console.warn(`[ave:warn] ${kind === 'html' ? 'HTML' : 'module'} clip "${inst.clip.id}" (${inst.asset.path}): ${message}`);
+  }
+
   private context(inst: Instance, local: number, scale: number, exact: boolean): ModuleContext {
     const { clip, asset, canvas } = inst;
     const p = this.projectOf(clip);
@@ -155,7 +201,7 @@ export class ModuleHost {
       fps: p.fps,
       projectFrame: clip.startFrame + local * p.fps,
       projectTime: clip.start + local,
-      params: evalDeep(clip.props.params ?? {}, local),
+      params: evalDeep((asset.kind === 'html' ? clip.props.vars : clip.props.params) ?? {}, local),
       state: inst.state,
       random: (seed: number | string = 0) => rng(hash32(clip.id, seed)),
       hash: (...keys) => rand01(clip.id, ...keys),
@@ -169,6 +215,9 @@ export class ModuleHost {
       },
       exact,
       clipId: clip.id,
+      warn: (m: string) => this.warnClip(inst, String(m)),
+      fonts: p.fonts.map((f) => ({ family: f.family, url: p.assets[f.asset]?.url ?? '', weight: f.weight, style: f.style })),
+      features: [...(this.project.browserFeatures ?? [])],
     };
   }
 
@@ -177,8 +226,8 @@ export class ModuleHost {
     const stack = await mapStack(String(err?.stack ?? err));
     const f = local * this.projectOf(inst.clip).fps;
     const out = new Error(
-      `module clip "${inst.clip.id}" (${inst.asset.path}) failed in ${phase}() at clip frame ${Number.isInteger(f) ? f : f.toFixed(2)} ` +
-        `(project frame ${Math.round(inst.clip.startFrame + f)}): ${err?.message ?? err}\n${stack.split('\n').filter((l) => !/\/bundle\/(render|preview)\.js/.test(l)).join('\n')}`,
+      `${inst.asset.kind === 'html' ? 'HTML' : 'module'} clip "${inst.clip.id}" (${inst.asset.path}) failed in ${phase}() at clip frame ${Number.isInteger(f) ? f : f.toFixed(2)} ` +
+        `(project frame ${Math.round(inst.clip.startFrame + f)}): ${err?.message ?? err}\n${stack.split('\n').filter((l) => !/\/bundle\/(render|preview)(\.[0-9a-f]+)?\.js/.test(l)).join('\n')}`,
     );
     out.stack = out.message; // the module's own (mapped) stack is in the message; the tool's frames are noise
     throw out;
@@ -189,10 +238,25 @@ export class ModuleHost {
       try {
         // one module instance per clip (and per generation: a lost WebGL context gets a fresh instance)
         const g = inst.generation ? `&g=${inst.generation}` : '';
-        inst.mod = await import(/* @vite-ignore */ `${inst.asset.url}&i=${encodeURIComponent(clipKey(inst.clip))}${g}`);
+        inst.mod =
+          inst.asset.kind === 'html'
+            ? htmlClipModule(inst.asset, inst.clip, this.projectOf(inst.clip))
+            : await import(/* @vite-ignore */ `${inst.asset.url}&i=${encodeURIComponent(clipKey(inst.clip))}${g}`);
       } catch (e) {
         await this.fail(inst, 'import', 0, e);
       }
+      // module options (exports): requires = [features], canvas2d = 'cpu', sequential = true
+      const req: unknown = inst.mod.requires;
+      if (Array.isArray(req)) {
+        const have = this.project.browserFeatures ?? [];
+        const missing = req.filter((f) => !have.includes(String(f)));
+        if (missing.length)
+          throw new Error(
+            `module clip "${inst.clip.id}" (${inst.asset.path}) requires ${missing.join(', ')}: add "browser": {"features": [${missing.map((f) => JSON.stringify(f)).join(', ')}]} to the project file`,
+          );
+      }
+      if (inst.mod.canvas2d === 'cpu' || inst.clip.props.canvas2d === 'cpu') forceCpuCanvas2d();
+      inst.sequential = inst.mod.sequential === true || inst.clip.props.sequential === true;
       if (typeof inst.mod.render !== 'function') throw new Error(`module clip "${inst.clip.id}" (${inst.asset.path}): "render" is not a function`);
       if (typeof inst.mod.init === 'function') {
         try {
@@ -276,10 +340,15 @@ export class ModuleHost {
             this.reset(inst);
           }
           await this.ensureReady(inst, scale);
+          if (inst.sequential) await this.preroll(inst, local, scale);
+          // HTML clips are drawn by the tool's own code into a CPU canvas: draw straight into the
+          // canvas that becomes this frame's snapshot (no read-back / copy of a full-size picture)
+          if (inst.asset.kind === 'html') inst.canvas = this.freeCanvas(inst);
           const ctx = this.context(inst, local, scale, exact);
           let res: any;
           try {
             res = await inst.mod.render(ctx);
+            inst.lastLocal = local;
           } catch (e) {
             if (inst.lost || inst.gl?.isContextLost?.()) {
               inst.lost = true;
@@ -292,9 +361,22 @@ export class ModuleHost {
             inst.lost = true;
             continue;
           }
+          if (res === UNCHANGED && inst.latest && inst.latest.width === inst.canvas.width && inst.latest.height === inst.canvas.height) {
+            // the same picture as the clip's previous frame: share its snapshot (no raster, no copy)
+            src = UNCHANGED;
+            break;
+          }
+          if (res === UNCHANGED) res = undefined;
           // copy NOW, in the same task as the module's last drawing call
           src = res && (res instanceof HTMLCanvasElement || res instanceof ImageBitmap || (typeof OffscreenCanvas !== 'undefined' && res instanceof OffscreenCanvas)) ? res : inst.canvas;
           break;
+        }
+        if (src === UNCHANGED || (inst.asset.kind === 'html' && src === inst.canvas)) {
+          while (inst.snaps.size >= 6) inst.snaps.delete(inst.snaps.keys().next().value as string);
+          const pic = src === UNCHANGED ? inst.latest! : inst.canvas;
+          inst.snaps.set(k, pic);
+          inst.latest = pic;
+          return;
         }
         // reuse the canvas of the snapshot that drops out (6 are kept): no 8 MB canvas per frame
         let snap: HTMLCanvasElement | null = null;
@@ -302,7 +384,8 @@ export class ModuleHost {
           const oldest = inst.snaps.keys().next().value as string;
           const old = inst.snaps.get(oldest)!;
           inst.snaps.delete(oldest);
-          if (old !== inst.latest) snap ??= old;
+          // (an unchanged frame shares the canvas of an earlier one: only reuse it when nothing else shows it)
+          if (old !== inst.latest && ![...inst.snaps.values()].includes(old)) snap ??= old;
         }
         snap ??= document.createElement('canvas');
         if (snap.width !== src.width) snap.width = src.width;
@@ -323,6 +406,45 @@ export class ModuleHost {
     return job;
   }
 
+  /**
+   * Sequential clips (module export sequential = true, or "sequential": true): render the frames
+   * between the last rendered time and `local` first (from the clip start when going back), so a
+   * clip with history always sees its frames in time order, whatever frame a worker starts at.
+   */
+  private async preroll(inst: Instance, local: number, scale: number): Promise<void> {
+    const fps = this.projectOf(inst.clip).fps;
+    const eps = 1e-6;
+    let t = inst.lastLocal !== undefined && inst.lastLocal < local - eps ? inst.lastLocal + 1 / fps : 0;
+    if (inst.lastLocal !== undefined && inst.lastLocal > local + eps) {
+      // going back: the clip starts over (a fresh instance: its history is the clip's own)
+      this.reset(inst);
+      await this.ensureReady(inst, scale);
+      t = 0;
+    }
+    for (; t < local - eps; t += 1 / fps) {
+      const at = Math.round(t * fps) / fps;
+      try {
+        await inst.mod.render(this.context(inst, at, scale, true));
+      } catch (e) {
+        await this.fail(inst, 'render (pre-roll)', at, e);
+      }
+      inst.lastLocal = at;
+    }
+  }
+
+  /** A canvas of the clip's pool that no snapshot shows (the oldest snapshots are dropped first). */
+  private freeCanvas(inst: Instance): HTMLCanvasElement {
+    while (inst.snaps.size >= 6) inst.snaps.delete(inst.snaps.keys().next().value as string);
+    const used = new Set(inst.snaps.values());
+    inst.pool ??= [];
+    let c = inst.pool.find((x) => !used.has(x) && x !== inst.latest);
+    if (!c) {
+      c = document.createElement('canvas');
+      inst.pool.push(c);
+    }
+    return c;
+  }
+
   /** Best effort while playing: start a render unless one is running; never waits. */
   kick(clip: RClip, local: number, scale: number): void {
     const inst = this.instance(clip);
@@ -336,6 +458,40 @@ export class ModuleHost {
     if (!inst) return null;
     const [w, h] = this.sizeFor(clip, scale);
     return inst.snaps.get(this.key(local, w, h)) ?? (exact ? null : inst.latest);
+  }
+
+  /**
+   * After an edit: keep the HTML clips the edit did not touch (same document version and the same clip
+   * settings) — their iframes stay loaded and their pictures cached. Everything else starts fresh.
+   */
+  adoptFrom(old: ModuleHost): void {
+    const clips = new Map<string, RClip>();
+    const walk = (list: RClip[]) => list.forEach((c) => (clips.set(clipKey(c), c), c.children && walk(c.children)));
+    for (const t of this.project.tracks) walk(t.clips);
+    for (const cp of Object.values(this.project.comps ?? {})) for (const t of cp.tracks) walk(t.clips);
+    const sig = (c: RClip) => {
+      const p = c.props;
+      return JSON.stringify([c.asset, c.duration, c.size, p.vars, p.varAssets, p.driver, p.raster, p.seed, p.allowRemote, p.pixelRatio, p.sequential]);
+    };
+    for (const [key, inst] of old.instances) {
+      if (inst.asset.kind !== 'html' || !inst.ready) continue;
+      const clip = clips.get(key);
+      const asset = clip?.asset ? this.project.assets[clip.asset] : undefined;
+      if (!clip || !asset || asset.version !== inst.asset.version || sig(clip) !== sig(inst.clip)) continue;
+      old.instances.delete(key);
+      inst.clip = clip;
+      this.instances.set(key, inst);
+    }
+  }
+
+  /** HTML clips: per clip, how often and how long they were sought, cloned, decoded and drawn */
+  htmlStats(): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const inst of this.instances.values()) {
+      const h = inst.state.__html as { stats?: unknown } | undefined;
+      if (h?.stats) out[inst.clip.id] = h.stats;
+    }
+    return out;
   }
 
   dispose(): void {

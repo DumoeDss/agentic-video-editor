@@ -35,20 +35,80 @@ export function gpuMode(): GpuMode {
   return m === 'software' || m === 'off' ? m : 'hardware';
 }
 
-export function browserArgs(gpu: boolean): string[] {
+export function browserArgs(gpu: boolean, opts: BrowserOptions = {}): string[] {
   const mode = gpu ? gpuMode() : 'off';
-  if (mode === 'off') return ARGS;
-  const base = ARGS.filter((a) => a !== '--disable-gpu');
-  if (mode === 'software') return [...ARGS, '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
-  return [...base, '--ignore-gpu-blocklist', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])];
+  let args: string[];
+  if (mode === 'off') args = ARGS;
+  else if (mode === 'software') args = [...ARGS, '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+  else args = [...ARGS.filter((a) => a !== '--disable-gpu'), '--ignore-gpu-blocklist', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])];
+  const extra: string[] = [];
+  for (const f of opts.features ?? []) extra.push(...(FEATURE_ARGS[f] ?? []));
+  // a project rendering offline: no host name except the local server's resolves
+  if (opts.offline) extra.push('--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1');
+  extra.push(...envChromeArgs());
+  return mergeFeatureFlags([...args, ...extra]);
 }
 
-export async function launchBrowser(opts: { gpu?: boolean } = {}): Promise<Browser> {
+/** Experimental capabilities a project can ask for ("browser": {"features": [...]}) and the Chrome flags they need. */
+export const FEATURE_ARGS: Record<string, string[]> = {
+  // HTML-in-Canvas: drawElementImage(), <canvas layoutsubtree>, the "paint" event
+  'html-in-canvas': ['--enable-blink-features=CanvasDrawElement'],
+};
+
+/** AVE_CHROME_ARGS: extra Chrome flags for every headless browser of the tool (space-separated; "…" for spaces). */
+export function envChromeArgs(): string[] {
+  const s = process.env.AVE_CHROME_ARGS ?? '';
+  return [...s.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]).filter(Boolean);
+}
+
+/**
+ * Chrome honors only the LAST --enable-features / --disable-features / --enable-blink-features /
+ * --disable-blink-features: every occurrence is merged into one flag (values joined), in place of the first.
+ */
+export function mergeFeatureFlags(args: string[]): string[] {
+  const lists = ['--enable-features', '--disable-features', '--enable-blink-features', '--disable-blink-features'];
+  const values = new Map<string, string[]>();
+  const out: string[] = [];
+  for (const a of args) {
+    const k = lists.find((l) => a.startsWith(l + '='));
+    if (!k) {
+      if (!out.includes(a)) out.push(a);
+      continue;
+    }
+    const v = a.slice(k.length + 1).split(',').filter(Boolean);
+    if (!values.has(k)) {
+      values.set(k, []);
+      out.push(k);
+    }
+    for (const x of v) if (!values.get(k)!.includes(x)) values.get(k)!.push(x);
+  }
+  return out.map((a) => (values.has(a) ? `${a}=${values.get(a)!.join(',')}` : a));
+}
+
+export interface BrowserOptions {
+  /** experimental Chrome capabilities ("html-in-canvas") */
+  features?: string[];
+  /** block every host but the local server (project "network": "offline") */
+  offline?: boolean;
+}
+
+/** What a project needs from its browser: GPU, features, network policy (and a key for reusing browsers). */
+export function browserNeeds(p: { assets: Record<string, { kind: string }>; gpu?: boolean; browserFeatures?: string[]; network?: string } | undefined): {
+  gpu: boolean;
+  options: BrowserOptions;
+  key: string;
+} {
+  const gpu = needsGpu(p);
+  const options: BrowserOptions = { features: [...(p?.browserFeatures ?? [])].sort(), offline: p?.network === 'offline' };
+  return { gpu, options, key: `${gpu}|${options.features!.join(',')}|${options.offline ? 'offline' : ''}|${process.env.AVE_CHROME_ARGS ?? ''}` };
+}
+
+export async function launchBrowser(opts: { gpu?: boolean } & BrowserOptions = {}): Promise<Browser> {
   // Playwright creates the throw-away Chrome profile in os.tmpdir(): keep it in the tool's temp dir
   redirectTempDir();
   const tried: string[] = [];
   const exe = process.env.AVE_BROWSER;
-  const args = browserArgs(!!opts.gpu);
+  const args = browserArgs(!!opts.gpu, opts);
   if (exe) {
     if (!fs.existsSync(exe)) throw new BrowserError(`AVE_BROWSER points to a missing file: ${exe}`);
     return chromium.launch({ executablePath: exe, headless: true, args });
@@ -81,13 +141,36 @@ export async function webglRenderer(page: Page): Promise<string> {
   });
 }
 
-/** Open the render page and initialize it. Page console errors are forwarded to `onError`. */
+/** Requests to anything but the local server (and data:/blob:) are reported by the page's owner. */
+export function isLocalUrl(u: string): boolean {
+  return /^(data|blob|about|chrome|devtools):/i.test(u) || /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//i.test(u);
+}
+
+/**
+ * Open the render page and initialize it. Page console errors, clip warnings (ctx.warn, HTML clip
+ * determinism checks: "[ave:warn] …") and requests to other hosts are forwarded to `onError` (the
+ * CLI prints them as warnings).
+ */
 export async function openRenderPage(browser: Browser, baseUrl: string, onError: (msg: string) => void): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => onError(`page error: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error') onError(`page console: ${m.text()}`);
+    else if (m.type() === 'warning' && m.text().startsWith('[ave:warn] ')) onError(m.text().slice(11));
+  });
+  const seen = new Set<string>();
+  page.on('request', (r) => {
+    const u = r.url();
+    if (isLocalUrl(u)) return;
+    const host = /^[a-z]+:\/\/([^/?#]+)/i.exec(u)?.[1] ?? u;
+    if (seen.has(host)) return;
+    seen.add(host);
+    onError(`network: a page requested ${u.length > 120 ? u.slice(0, 117) + '…' : u} (host ${host}); renders should not depend on the network — set "network": "offline" to block such requests`);
+  });
+  page.on('requestfailed', (r) => {
+    const u = r.url();
+    if (!isLocalUrl(u)) onError(`network: blocked/failed: ${u.length > 120 ? u.slice(0, 117) + '…' : u} (${r.failure()?.errorText ?? 'failed'})`);
   });
   await page.goto(`${baseUrl}/render.html`);
   await page.waitForFunction(() => (window as any).__aveReady === true, null, { timeout: 30000 });

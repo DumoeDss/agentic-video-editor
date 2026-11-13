@@ -8,6 +8,7 @@ import { FFMPEG } from '../../server/ffmpeg.ts';
 import { cacheSubdir } from '../../server/paths.ts';
 import { outputSizeFor } from '../../render/size.ts';
 import { formatTime } from '../../core/time.ts';
+import type { RClip, RProject } from '../../core/types.ts';
 import { openSession, prefetchVideoFrames } from '../session.ts';
 import { needsGpu } from '../../server/browser.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseBoundary, printIssues, printJson, splitIssues } from '../util.ts';
@@ -63,6 +64,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
   // fast as 4 (film3: 52 s vs 56 s) at half the GPU memory. GPU transitions/effects alone need only a
   // few textures per worker: those projects use as many workers as projects without GPU features.
   const hasModules = Object.values(p.assets).some((a) => a.kind === 'module');
+  if (hasSequentialClips(p) && !quietFlag(values)) err('note: the project has sequential clips: each worker renders one contiguous part of the film (it pre-rolls once, at its start)');
   const defaultParallel = Math.max(1, Math.min(hasModules ? 2 : 4, Math.floor(cpus / 4)));
   const parallel = values.parallel ? Math.max(1, parseInt(values.parallel, 10)) : defaultParallel;
   const { width, height } = outputSizeFor(p, scale);
@@ -139,6 +141,15 @@ export async function renderCmd(argv: string[]): Promise<number> {
     const BATCH = 8;
     const queue: Job[] = [];
     for (let f = from, id = 0; f < to; f += BATCH, id++) queue.push({ id, frames: Array.from({ length: Math.min(BATCH, to - f) }, (_, i) => f + i), attempts: 0 });
+    // sequential clips (rendered in time order, skipped frames pre-rolled): every worker gets one
+    // contiguous span instead of interleaved batches, so it pre-rolls at most once
+    const seq = hasSequentialClips(p);
+    const queues: Job[][] = Array.from({ length: workers }, () => []);
+    if (seq) {
+      const per = Math.ceil(queue.length / workers);
+      queue.forEach((j, i) => queues[Math.min(workers - 1, Math.floor(i / per))].push(j));
+      queue.length = 0;
+    }
 
     // ---- ordered sink: pages POST frames in any order; we write them to ffmpeg in order
     const WINDOW = workers * BATCH * 2 + BATCH;
@@ -197,8 +208,9 @@ export async function renderCmd(argv: string[]): Promise<number> {
     });
     mark('render start');
     const runWorker = async (w: number) => {
+      const q = seq ? queues[w] : queue;
       while (!fatal) {
-        const job = queue.shift();
+        const job = q.shift();
         if (!job) return;
         try {
           await session.pages[w].evaluate((o) => (window as any).__ave.renderFrames(o), { frames: job.frames, scale, sink: '/api/sink/video', format: 'yuv420' });
@@ -224,7 +236,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
             abort(new Error(`render failed in ${where}: ${why.message}; reopening the page failed: ${(re as Error).message}`));
             return;
           }
-          queue.unshift(job);
+          q.unshift(job);
         }
       }
     };
@@ -241,7 +253,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
       if (round >= 2) throw new Error(`render failed: ${missing.length} frame(s) never reached the encoder (${desc}) although the render pages reported them as sent${seen.length ? `; server side: ${seen.slice(-3).join('; ')}` : ''}`);
       err(`warning: ${missing.length} frame(s) never reached the encoder (${desc}) — rendering them again`);
       retried.push(`frames ${desc}: never reached the encoder`);
-      for (let i = 0; i < missing.length; i += BATCH) queue.push({ id: -1, frames: missing.slice(i, i + BATCH), attempts: 1 });
+      for (let i = 0; i < missing.length; i += BATCH) (seq ? queues[0] : queue).push({ id: -1, frames: missing.slice(i, i + BATCH), attempts: 1 });
     }
     mark('all frames written');
     if (process.env.AVE_PROFILE) {
@@ -249,6 +261,8 @@ export async function renderCmd(argv: string[]): Promise<number> {
         err(`page profile (ms): ${JSON.stringify(await page.evaluate(() => (window as any).__ave.lastProfile))}`);
         const gs = await page.evaluate(() => (window as any).__ave.gpuStats?.());
         if (gs) err(`page GPU (ms): ${JSON.stringify(gs)}`);
+        const hs = await page.evaluate(() => (window as any).__ave.htmlStats?.());
+        if (hs && Object.keys(hs).length) err(`page HTML clips (ms): ${JSON.stringify(hs)}`);
       }
     }
     enc.stdin!.end();
@@ -346,7 +360,7 @@ export function classifyPageError(
     let message = raw
       .slice(m.index + m[0].length)
       .split('\n')
-      .filter((l) => !/^\s+at .*(\/bundle\/(render|preview)\.js|<anonymous>)/.test(l))
+      .filter((l) => !/^\s+at .*(\/bundle\/(render|preview)(\.[0-9a-f]+)?\.js|<anonymous>)/.test(l))
       .join('\n');
     if (m[1] === 'upload' && frame !== undefined) {
       const seen = [...sinkEvents].reverse().find((s) => s.key === String(frame));
@@ -358,4 +372,13 @@ export function classifyPageError(
   if (/Target crashed|Page crashed|has been closed|Target closed|browser has disconnected/i.test(raw))
     return { kind: 'crash', retriable: true, message: `the render page (Chrome) crashed or was closed: ${raw.split('\n')[0]}` };
   return { kind: 'render', retriable: false, message: raw };
+}
+
+const quietFlag = (v: Record<string, unknown>) => !!(v.quiet || v.json);
+
+/** Module clips whose module exports `sequential`, and clips with "sequential": true. */
+export function hasSequentialClips(p: RProject): boolean {
+  const walk = (list: RClip[]): boolean =>
+    list.some((c) => c.props.sequential === true || (!!c.asset && c.type === 'module' && !!p.assets[c.asset]?.exports?.includes('sequential')) || (!!c.children && walk(c.children)));
+  return p.tracks.some((t) => walk(t.clips)) || Object.values(p.comps ?? {}).some((cp) => hasSequentialClips(cp));
 }

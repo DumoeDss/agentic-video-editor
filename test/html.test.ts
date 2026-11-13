@@ -1,0 +1,234 @@
+// Round 8: HTML clips (document scanning, validation, drivers) and the module infrastructure (8B).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { base, check, fakeHtml } from './helpers.ts';
+import { clipDocument, gsapCdnScript, scanHtmlDoc } from '../src/core/html-doc.ts';
+import { reg } from '../src/core/hub.ts';
+import { browserArgs, mergeFeatureFlags } from '../src/server/browser.ts';
+import { vendorFile, vendorStatus, vendorVersion } from '../src/server/vendor.ts';
+import { seekGsap } from '../src/plugins/html-drivers/gsap.ts';
+import { sampleFrames } from '../src/cli/commands/check.ts';
+import { hasSequentialClips } from '../src/cli/commands/render.ts';
+
+const GSAP_DOC = `<!doctype html>
+<html><head>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;700&family=Noto+Sans+JP&display=swap">
+<style>
+  @font-face { font-family: 'Own Face'; src: url(fonts/own.woff2); }
+  h1 { font-family: 'Poppins', "Own Face", sans-serif; background: url(img/bg.png); }
+  .r { background: url("https://example.com/remote.png"); }
+</style>
+<script type="application/json" data-ave-vars>
+{ "title": { "type": "text", "default": "Hello" },
+  "accent": { "type": "color", "default": "#ff0000" },
+  "value": { "type": "number", "default": 5, "min": 0, "max": 10 },
+  "logo": { "type": "image", "default": "logo.png" } }
+</script>
+</head><body>
+<h1 data-ave-text="title">x</h1>
+<img src="img/a.png"><img src="https://cdn.example.org/b.png">
+<script>
+  const tl = gsap.timeline({ paused: true });
+  tl.to('h1', { x: 100, repeatRefresh: true, duration: 1 });
+  requestAnimationFrame(() => {});
+</script>
+</body></html>`;
+
+test('scanHtmlDoc: vars, scripts with lines, CDN GSAP, remote refs, fonts, warnings', () => {
+  const info = scanHtmlDoc(GSAP_DOC);
+  assert.deepEqual(
+    info.vars.map((v) => [v.name, v.type, v.default, v.animatable]),
+    [
+      ['title', 'text', 'Hello', false],
+      ['accent', 'color', '#ff0000', false],
+      ['value', 'number', 5, true],
+      ['logo', 'image', 'logo.png', false],
+    ],
+  );
+  assert.equal(info.vars[2].min, 0);
+  assert.equal(info.provided.length, 1);
+  assert.equal(info.provided[0].name, 'gsap');
+  assert.equal(info.provided[0].version, '3.14.2');
+  assert.ok(info.usesGsap);
+  assert.equal(info.scripts.length, 1);
+  assert.equal(info.scripts[0].line, 19, 'inline script: its line 1 is the line of the <script> tag');
+  assert.deepEqual(info.fontLinks[0].families, ['Poppins', 'Noto Sans JP']);
+  assert.deepEqual(info.families, ['Poppins'], 'own @font-face families are not "missing" families');
+  assert.deepEqual(info.ownFamilies, ['Own Face']);
+  const remote = info.refs.filter((r) => r.remote).map((r) => r.url);
+  assert.deepEqual(remote.sort(), ['https://cdn.example.org/b.png', 'https://example.com/remote.png']);
+  assert.ok(info.refs.some((r) => !r.remote && r.url === 'img/a.png' && r.what === '<img src>'));
+  assert.ok(info.refs.some((r) => !r.remote && r.url === 'fonts/own.woff2'));
+  const w = info.warnings.map((x) => `${x.line}: ${x.message.slice(0, 30)}`);
+  assert.ok(w.some((x) => x.startsWith('21: repeatRefresh')), w.join(' | '));
+  assert.ok(w.some((x) => x.startsWith('22: requestAnimationFrame')), w.join(' | '));
+});
+
+test('scanHtmlDoc: problems and refused plugins', () => {
+  const info = scanHtmlDoc(`<script type="application/json" data-ave-vars>{ "a": { "type": "date" }, "b": { "type": "number", "default": "x" } }</script>
+<iframe src="x.html"></iframe>
+<script>ScrollTrigger.create({}); gsap.to('.a', {x: 1});</script>`);
+  const p = info.problems.map((x) => x.message);
+  assert.ok(p.some((m) => /var "a": unknown type "date"/.test(m)), p.join(' | '));
+  assert.ok(p.some((m) => /var "b" \(number\): "default" must be a number/.test(m)), p.join(' | '));
+  assert.ok(p.some((m) => /<iframe> is not supported/.test(m)), p.join(' | '));
+  assert.ok(info.warnings.some((x) => /GSAP ScrollTrigger is not available/.test(x.message)));
+  assert.deepEqual(info.gsapPlugins, []);
+  assert.ok(scanHtmlDoc('<script type="application/json" data-ave-vars>{ nope</script>').problems[0].message.includes('not valid JSON'));
+});
+
+test('gsapCdnScript recognizes the usual CDNs', () => {
+  assert.deepEqual(gsapCdnScript('https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/SplitText.min.js'), { name: 'SplitText', version: '3.12.5' });
+  assert.deepEqual(gsapCdnScript('https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js'), { name: 'gsap', version: '3.12.2' });
+  assert.equal(gsapCdnScript('https://unpkg.com/lottie-web/build/player/lottie.min.js'), null);
+});
+
+test('clipDocument: injection first in <head>, scripts inert and numbered, provided CDN scripts and font links removed', () => {
+  const info = scanHtmlDoc(GSAP_DOC);
+  const doc = clipDocument(GSAP_DOC, info, '<!--INJECT-->');
+  assert.ok(/<head><!--INJECT-->/.test(doc));
+  assert.ok(!/<script[^>]*src="https:\/\/cdn\.jsdelivr/.test(doc), 'the CDN GSAP is not loaded (a comment notes it)');
+  assert.ok(!doc.includes('fonts.googleapis.com'), 'the Google Fonts stylesheet is dropped');
+  assert.ok(/<script type="text\/ave-script" data-ave-i="0">\n  const tl = gsap/.test(doc), doc);
+  assert.ok(doc.includes('data-ave-vars'), 'the vars block stays (it is data)');
+  const frag = clipDocument('<div>hi</div><script>x()</script>', scanHtmlDoc('<div>hi</div><script>x()</script>'), '<!--I-->');
+  assert.equal(frag, '<!doctype html><html><head><!--I--></head><body><div>hi</div><script type="text/ave-script" data-ave-i="0">x()</script></body></html>');
+  // allowRemote clips keep the font stylesheets of families they do not have
+  const kept = clipDocument(GSAP_DOC, info, '', { keepFontLinks: () => true });
+  assert.ok(kept.includes('fonts.googleapis.com'));
+});
+
+test('HTML clip validation: driver, vars, remote resources, font links, GSAP availability', () => {
+  fakeHtml.set('t.html', GSAP_DOC);
+  const ok = check(
+    { ...base([{ id: 'h', type: 'html', src: 't.html', start: 0, duration: 2, allowRemote: true, vars: { title: 'Hi', value: [{ t: 0, v: 1 }, { t: 1, v: 9 }] } }]), fontMap: { Poppins: 'fonts/p.ttf', 'Noto Sans JP': 'fonts/n.ttf' } },
+    { vendorVersion: () => '3.15.0' },
+  );
+  assert.deepEqual(ok.errors, []);
+  const clip = ok.project!.tracks[0].clips[0];
+  assert.equal(clip.props.driver, 'gsap', 'auto picks GSAP for a document that uses it');
+  assert.ok(ok.project!.html);
+  assert.ok(ok.project!.fonts.some((f) => f.family === 'Poppins'), 'fontMap entries become project fonts');
+  assert.ok(ok.warnings.some((w) => /asks for gsap 3\.14\.2 from a CDN; the tool's own gsap 3\.15\.0 is used/.test(w.message)));
+  assert.ok(ok.warnings.some((w) => /remote resource .* loaded because "allowRemote": true/.test(w.message)));
+  assert.ok(ok.warnings.some((w) => /t\.html:21: repeatRefresh/.test(w.message)));
+
+  const bad = check(base([{ id: 'h', type: 'html', src: 't.html', start: 0, duration: 2, vars: { titel: 'x', value: 11, accent: 'blurple', logo: 'missing.png' } }]));
+  const msgs = bad.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
+  assert.match(msgs, /vars\.titel: t\.html declares no var "titel" \(did you mean "title"\?\)/);
+  assert.match(msgs, /vars\.value: var "value" \(number, t\.html:\d+\): 11 is above its maximum 10/);
+  assert.match(msgs, /vars\.accent: var "accent" \(color, t\.html:\d+\): invalid color "blurple"/);
+  assert.match(msgs, /src: t\.html:\d+: <img src> https:\/\/cdn\.example\.org\/b\.png is a remote resource \(cdn\.example\.org\); HTML clips render offline/);
+  assert.match(msgs, /src: t\.html:\d+: loads the font\(s\) "Poppins", "Noto Sans JP" from fonts\.googleapis\.com; clips render offline: .*"fontMap"/);
+
+  const keyedText = check(base([{ id: 'h', type: 'html', src: 't.html', start: 0, duration: 2, allowRemote: true, vars: { accent: [{ t: 0, v: 1 }, { t: 1, v: 2 }] } }]));
+  assert.ok(keyedText.errors.some((e) => /var "accent" is a color and cannot be animated/.test(e.message)));
+
+  const off = check(base([{ id: 'h', type: 'html', src: 't.html', start: 0, duration: 2, allowRemote: true }]), { vendorStatus: (l) => (l === 'gsap' ? 'GSAP is turned off (AVE_GSAP=off)' : undefined) });
+  assert.ok(off.errors.some((e) => /t\.html needs the "gsap" driver \(it uses gsap\), but GSAP is turned off \(AVE_GSAP=off\)/.test(e.message)), off.errors.map((e) => e.message).join('\n'));
+
+  const unknown = check(base([{ id: 'h', type: 'html', src: 't.html', start: 0, duration: 2, allowRemote: true, driver: 'gasp' }]));
+  assert.ok(unknown.errors.some((e) => /unknown HTML driver "gasp" \(did you mean "gsap"\?\)/.test(e.message)));
+
+  const both = check(base([{ id: 'h', type: 'html', src: 't.html', html: '<p>x</p>', start: 0, duration: 2 }]));
+  assert.ok(both.errors.some((e) => /give either "src" or "html", not both/.test(e.message)));
+});
+
+test('inline HTML clip: an asset of its own, CSS driver, project-wide browser features and network policy', () => {
+  const r = check({
+    ...base([{ id: 'badge', type: 'html', html: '<div class="b">LIVE</div>', css: '.b{animation:p 1s infinite}@keyframes p{to{opacity:.2}}', start: 0, duration: 2 }]),
+    browser: { features: ['html-in-canvas'] },
+    network: 'offline',
+  });
+  assert.deepEqual(r.errors, []);
+  const c = r.project!.tracks[0].clips[0];
+  const a = r.project!.assets[c.asset!];
+  assert.equal(a.kind, 'html');
+  assert.ok(a.html!.inline!.includes('<style>'));
+  assert.equal(c.props.driver, 'css');
+  assert.deepEqual(r.project!.browserFeatures, ['html-in-canvas']);
+  assert.equal(r.project!.network, 'offline');
+  const badFeature = check({ ...base([{ id: 'c', type: 'color', color: '#000', start: 0, duration: 1 }]), browser: { features: ['webgpu'] } });
+  assert.ok(badFeature.errors.length > 0);
+});
+
+test('Chrome flags: features, offline, AVE_CHROME_ARGS — one merged flag per Chrome list switch', () => {
+  assert.deepEqual(mergeFeatureFlags(['--a', '--enable-features=X', '--b', '--enable-features=Y,X', '--disable-features=Z']), ['--a', '--enable-features=X,Y', '--b', '--disable-features=Z']);
+  const prev = process.env.AVE_CHROME_ARGS;
+  process.env.AVE_CHROME_ARGS = '--disable-features=Foo "--lang=de DE"';
+  try {
+    const args = browserArgs(false, { features: ['html-in-canvas'], offline: true });
+    assert.equal(args.filter((a) => a.startsWith('--disable-features=')).length, 1);
+    assert.ok(args.includes('--disable-features=CalculateNativeWinOcclusion,Translate,Foo'), args.join(' '));
+    assert.ok(args.includes('--enable-blink-features=CanvasDrawElement'));
+    assert.ok(args.includes('--lang=de DE'));
+    assert.ok(args.some((a) => a.startsWith('--host-resolver-rules=MAP * ~NOTFOUND')));
+  } finally {
+    if (prev === undefined) delete process.env.AVE_CHROME_ARGS;
+    else process.env.AVE_CHROME_ARGS = prev;
+  }
+  // a project without features: exactly the flags of before
+  assert.ok(!browserArgs(false).some((a) => /blink-features|host-resolver/.test(a)));
+});
+
+test('GSAP can be switched off or be missing: clear status, nothing served', () => {
+  assert.equal(vendorStatus('gsap'), undefined);
+  assert.match(vendorVersion('gsap') ?? '', /^3\./);
+  assert.ok(vendorFile('gsap', 'gsap.min.js'));
+  assert.equal(vendorFile('gsap', '../package.json'), null);
+  process.env.AVE_GSAP = 'off';
+  try {
+    assert.match(vendorStatus('gsap')!, /turned off \(AVE_GSAP=off\)/);
+    assert.equal(vendorFile('gsap', 'gsap.min.js'), null);
+  } finally {
+    delete process.env.AVE_GSAP;
+  }
+  process.env.AVE_GSAP_DIR = 'E:/nonexistent-gsap-dir';
+  try {
+    assert.match(vendorStatus('gsap')!, /not installed/);
+  } finally {
+    delete process.env.AVE_GSAP_DIR;
+  }
+});
+
+test('GSAP seek protocol: rewind without callbacks, then forward with them (t = 0 -> 1e-6)', () => {
+  const calls: Array<[number, boolean]> = [];
+  const tl = { totalTime: (t: number, suppress = false) => calls.push([t, suppress]) };
+  seekGsap(tl, 1.5);
+  seekGsap(tl, 0);
+  seekGsap(tl, -1);
+  assert.deepEqual(calls, [[0, true], [1.5, false], [0, true], [1e-6, false], [0, true]]);
+  const d = reg().htmlDrivers;
+  assert.deepEqual(d.names().sort(), ['css', 'custom', 'gsap']);
+  assert.equal(d.get('gsap')!.vendor!.lib, 'gsap');
+  // GSAP and every allowed plugin (documents name plugins by property: drawSVG, morphSVG …)
+  const files = d.get('gsap')!.vendor!.files(scanHtmlDoc('<script>gsap.to(".a", { drawSVG: "0%" })</script>'));
+  assert.equal(files[0], 'gsap.min.js');
+  for (const f of ['DrawSVGPlugin.min.js', 'SplitText.min.js', 'CustomEase.min.js']) assert.ok(files.includes(f), f);
+  assert.ok(files.indexOf('CustomEase.min.js') < files.indexOf('CustomBounce.min.js'), 'CustomEase loads before the eases that need it');
+  assert.ok(!files.some((f) => /ScrollTrigger|Draggable/.test(f)));
+});
+
+test('legacy library items name a non-legacy replacement', () => {
+  for (const r of [reg().transitions, reg().effects] as const)
+    for (const d of r.list() as Array<{ name: string; legacy?: string }>) {
+      if (!d.legacy) continue;
+      const repl = (r.get(d.legacy) as { legacy?: string } | undefined) ?? undefined;
+      assert.ok(repl, `${d.name} -> ${d.legacy} exists`);
+      assert.ok(!repl.legacy, `${d.legacy} is not legacy itself`);
+    }
+  const shown = reg().transitions.list().filter((d) => !d.legacy && !d.custom).length;
+  assert.ok(shown >= 40, `${shown} transitions in the library`);
+});
+
+test('ave check samples the film and every code clip boundary; sequential clips are detected', () => {
+  fakeHtml.set('s.html', '<p>static</p>');
+  const r = check(base([{ id: 'h', type: 'html', src: 's.html', start: 2, duration: 1, sequential: true }, { id: 'c', type: 'color', color: '#000', start: 0, duration: 5 }]));
+  assert.deepEqual(r.errors, []);
+  const f = sampleFrames(r.project!, 4);
+  for (const x of [0, 50, 99, 149, 60, 61, 75, 89]) assert.ok(f.includes(x), `${x} in ${f}`);
+  assert.ok(hasSequentialClips(r.project!));
+  const plain = check(base([{ id: 'c', type: 'color', color: '#000', start: 0, duration: 5 }]));
+  assert.ok(!hasSequentialClips(plain.project!));
+});

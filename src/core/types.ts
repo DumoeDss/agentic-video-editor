@@ -20,8 +20,10 @@ export interface AssetInfo {
   path: string;
   /** URL the page loads it from */
   url: string;
-  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp' | 'shader';
+  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp' | 'shader' | 'html';
   version: string;
+  /** HTML clip document: what it declares and references (src/core/html-doc.ts) */
+  html?: import('./html-doc.ts').HtmlDocInfo;
   /** custom shader file: its parsed contents (sent to the page with the project) */
   shader?: import('./shader-source.ts').ShaderFileInfo;
   /** module: export names of the bundled module; deps: its source files (watched by the preview) */
@@ -174,6 +176,12 @@ export interface RProject {
   timing?: { bpm?: number; beatOffset: number; beatsPerBar: number; markers: Record<string, number> };
   /** uses GPU transitions/effects (here or in a nested composition): rendered with WebGL */
   gpu?: boolean;
+  /** has HTML clips (here or in a nested composition) */
+  html?: boolean;
+  /** experimental Chrome capabilities the project asks for ("browser": {"features": [...]}) */
+  browserFeatures?: string[];
+  /** requests to hosts other than the local server: reported (default), blocked (offline) or allowed silently */
+  network?: 'report' | 'offline' | 'allow';
 }
 
 export type MediaNeed =

@@ -4,6 +4,10 @@ import type { Issue } from '../src/core/errors.ts';
 import { collectMediaRefs, resolveProject, type MediaLookup } from '../src/core/resolve.ts';
 import type { AssetInfo, RProject } from '../src/core/types.ts';
 import { parseShaderFile } from '../src/core/shader-source.ts';
+import { scanHtmlDoc } from '../src/core/html-doc.ts';
+
+/** Documents of fake HTML clip files (".html" srcs), by src. */
+export const fakeHtml = new Map<string, string>();
 
 /** Sources of fake custom shader files (".glsl" srcs), by src. */
 export const fakeShaders = new Map<string, string>();
@@ -16,6 +20,11 @@ export function fakeAsset(src: string): AssetInfo {
     const text = fakeShaders.get(src);
     if (text === undefined) throw new Error('missing');
     return { id, path: '/abs/' + src, url: '', kind: 'shader', version: '1', shader: parseShaderFile(text), deps: ['/abs/' + src] };
+  }
+  if (src.endsWith('.html')) {
+    const text = fakeHtml.get(src);
+    if (text === undefined) throw new Error('missing');
+    return { id, path: '/abs/' + src, url: `/html/${id}/index.html?v=1`, kind: 'html', version: '1', html: scanHtmlDoc(text), deps: ['/abs/' + src] };
   }
   if (src.endsWith('.png')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'image', version: '1', width: 800, height: 400 };
   if (src.endsWith('.wav')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'audio', version: '1', duration: 4, hasAudio: true };
@@ -32,7 +41,7 @@ export interface Checked {
 }
 
 /** Validate + resolve a raw project object exactly like the loader does, with fake media. */
-export function check(raw: unknown): Checked {
+export function check(raw: unknown, opts: { vendorStatus?(lib: string): string | undefined; vendorVersion?(lib: string): string | undefined } = {}): Checked {
   const v = validateProject(raw);
   let project: RProject | undefined;
   if (v.input) {
@@ -44,7 +53,7 @@ export function check(raw: unknown): Checked {
         media.set(ref.src, { abs: '/abs/' + ref.src, error: `file not found: /abs/${ref.src}` });
       }
     }
-    project = resolveProject(v.input, v.rep, '/abs/project.json', media, v).project;
+    project = resolveProject(v.input, v.rep, '/abs/project.json', media, { ...v, ...opts }).project;
   }
   const issues: Issue[] = v.rep.issues;
   return {

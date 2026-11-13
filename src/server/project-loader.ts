@@ -11,6 +11,8 @@ import { assetFromProbe, probe, sha1 } from './probe.ts';
 import { getPtsIndex } from './vframes.ts';
 import { bundleModule } from './modules.ts';
 import { parseShaderFile } from '../core/shader-source.ts';
+import { loadHtmlAsset } from './html-assets.ts';
+import { vendorStatus, vendorVersion } from './vendor.ts';
 import type { RClip, RProject } from '../core/types.ts';
 
 export interface LoadResult {
@@ -120,6 +122,14 @@ export async function loadProject(file: string, stack: string[] = [], text?: str
         }
         return;
       }
+      if (kindOf.get(src) === 'html') {
+        try {
+          media.set(src, { abs: p, asset: loadHtmlAsset(p) });
+        } catch (e) {
+          media.set(src, { abs: p, error: `HTML file "${src}" cannot be read: ${(e as Error).message}` });
+        }
+        return;
+      }
       if (kindOf.get(src) === 'module') {
         try {
           const b = await bundleModule(p);
@@ -145,7 +155,7 @@ export async function loadProject(file: string, stack: string[] = [], text?: str
       }
     }),
   );
-  const res = resolveProject(input, v.rep, abs, media, v);
+  const res = resolveProject(input, v.rep, abs, media, { ...v, vendorStatus, vendorVersion });
   if (res.project && nestedProjects.size) {
     attachComps(res.project, nestedProjects);
     for (const t of res.project.tracks)
@@ -182,6 +192,9 @@ function attachComps(p: RProject, nested: Map<string, RProject>): void {
   for (const [id, np] of nested) {
     p.comps[id] = np;
     if (np.gpu) p.gpu = true;
+    if (np.html) p.html = true;
+    if (np.browserFeatures) p.browserFeatures = [...new Set([...(p.browserFeatures ?? []), ...np.browserFeatures])];
+    if (np.network === 'offline' || (np.network === 'allow' && !p.network)) p.network = np.network;
     for (const [k, v] of Object.entries(np.comps ?? {})) p.comps[k] = v;
     Object.assign(p.assets, np.assets);
     for (const f of np.fonts) if (!p.fonts.some((x) => x.asset === f.asset && x.family === f.family && x.weight === f.weight && x.style === f.style)) p.fonts.push(f);

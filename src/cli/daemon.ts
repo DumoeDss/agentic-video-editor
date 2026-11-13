@@ -10,10 +10,10 @@ import http from 'node:http';
 import path from 'node:path';
 import type { Browser, Page } from 'playwright-core';
 import { CACHE_DIR } from '../server/paths.ts';
-import { sourceFingerprint } from '../server/fingerprint.ts';
+import { daemonFingerprint } from '../server/fingerprint.ts';
 import { loadProject } from '../server/project-loader.ts';
 import { startServer, type AveServer } from '../server/server.ts';
-import { launchBrowser, needsGpu, openRenderPage } from '../server/browser.ts';
+import { browserNeeds, launchBrowser, openRenderPage } from '../server/browser.ts';
 import { prefetchVideoFrames } from './session.ts';
 import { runFrameJob, type FrameJob } from './frame-job.ts';
 import { maintainCache } from '../server/cache.ts';
@@ -43,26 +43,27 @@ interface ProjectSession {
 
 export async function daemonMain(): Promise<number> {
   const log = (m: string) => fs.appendFileSync(logFile(), `${new Date().toISOString()} [${process.pid}] ${m}\n`);
-  const fingerprint = sourceFingerprint();
+  const fingerprint = daemonFingerprint();
   // one browser without GPU (the default, pixel-stable) and, when a project has module clips, one with WebGL on the GPU
-  const browsers = new Map<boolean, Promise<Browser>>();
+  // (and one per other combination of Chrome features / network policy a project asks for)
+  const browsers = new Map<string, Promise<Browser>>();
   const sessions = new Map<string, ProjectSession>();
   let lastActivity = Date.now();
   let stopping = false;
 
-  const getBrowser = (gpu = false) => {
-    let b = browsers.get(gpu);
+  const getBrowser = (need: ReturnType<typeof browserNeeds>) => {
+    let b = browsers.get(need.key);
     if (!b) {
-      b = launchBrowser({ gpu });
-      browsers.set(gpu, b);
-      b.catch(() => browsers.delete(gpu));
+      b = launchBrowser({ gpu: need.gpu, ...need.options });
+      browsers.set(need.key, b);
+      b.catch(() => browsers.delete(need.key));
     }
     return b;
   };
 
   async function sessionFor(file: string, load: Awaited<ReturnType<typeof loadProject>>): Promise<ProjectSession> {
-    const gpu = needsGpu(load.project);
-    const key = `${file.toLowerCase()}|${gpu}`;
+    const need = browserNeeds(load.project);
+    const key = `${file.toLowerCase()}|${need.key}`;
     let s = sessions.get(key);
     if (s && !s.page.isClosed()) {
       s.server.setLoad(load);
@@ -79,7 +80,7 @@ export async function daemonMain(): Promise<number> {
     }
     const server = await startServer({ projectFile: file, initial: load });
     const pageErrors: string[] = [];
-    const page = await openRenderPage(await getBrowser(gpu), server.url, (m) => pageErrors.push(m));
+    const page = await openRenderPage(await getBrowser(need), server.url, (m) => pageErrors.push(m));
     s = { server, page, pageErrors, lastUsed: Date.now() };
     sessions.set(key, s);
     return s;
@@ -155,7 +156,7 @@ export async function daemonMain(): Promise<number> {
   await new Promise<void>((r) => http_.listen(0, '127.0.0.1', () => r()));
   const port = (http_.address() as { port: number }).port;
   // warm up Chrome before announcing, so the first job does not pay for it
-  await getBrowser().catch((e) => log(`browser launch failed: ${e.message}`));
+  await getBrowser(browserNeeds(undefined)).catch((e) => log(`browser launch failed: ${e.message}`));
   fs.writeFileSync(stateFile(), JSON.stringify({ pid: process.pid, port, fingerprint } satisfies DaemonState));
   log(`listening on ${port} (cache ${CACHE_DIR})`);
   setInterval(() => {

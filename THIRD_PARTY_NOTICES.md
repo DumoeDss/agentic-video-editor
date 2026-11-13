@@ -37,6 +37,7 @@ Users' own shader files (`"type": "shader"`) are their own material and not part
 | `playwright-core` 1.x | driving the installed Chrome/Edge (render, frame, acceptance) | Apache-2.0 |
 | `esbuild` | bundling the page code and module clips | MIT |
 | `typescript`, `@types/node` (dev) | type checking | Apache-2.0, MIT |
+| `gsap` 3.15.0 (optional dependency) | the default animation driver of HTML clips — see the GSAP section below | GSAP Standard "no charge" license (proprietary, **not open source**) |
 
 ## Fonts and media in `examples/`
 
@@ -45,5 +46,20 @@ Users' own shader files (`"type": "shader"`) are their own material and not part
 | `examples/assets/fonts/CascadiaCode.ttf` | Cascadia Code by Microsoft, copied from the local Windows font folder by `scripts/make-test-assets.mjs` (`examples/assets/` is not committed) | SIL Open Font License 1.1 |
 | other files in `examples/assets/` | generated locally by `scripts/make-test-assets.mjs` / `make-edge-assets.mjs` with ffmpeg (not committed) | – |
 
-Not used (license review, round 7): GSAP (its license restricts visual animation tools; not a
-dependency in any form, also not for preview or thumbnail animation).
+## GSAP (GreenSock Animation Platform)
+
+- **What**: the npm package `gsap` 3.15.0, an **optional** dependency (`optionalDependencies` in
+  package.json). Used only as the default animation driver of HTML clips: its distribution files
+  (`node_modules/gsap/dist/*.min.js`) are served **unmodified, with their copyright and license
+  headers**, into the iframe of an HTML clip whose document uses GSAP. GSAP is never bundled into the
+  tool's own pages or scripts, and never modified.
+- **License**: GSAP Standard "no charge" license — <https://gsap.com/standard-license> (GreenSock,
+  owned by Webflow, Inc.; proprietary, **not open source**). Copyright notice in the files:
+  "Copyright 2026, GreenSock. All rights reserved. Subject to the terms at https://gsap.com/standard-license."
+- **Compliance note**: using it inside the company to make videos is fine. The license restricts
+  products that are visual animation tools: **before this tool is distributed to others or offered
+  as a service, the GSAP license must be reviewed again, or the GSAP driver removed.**
+- **Removing it**: `AVE_GSAP=off` (GSAP is then never served or loaded; clips that use GSAP fail
+  validation with a message that says so; everything else works), or install without it
+  (`npm install --omit=optional`), or delete the driver line in `src/plugins/html-drivers/index.ts`.
+  No other code depends on GSAP (docs/html-clips.md, "Drivers").

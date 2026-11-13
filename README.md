@@ -72,6 +72,10 @@ project/media, `2` usage error, `3` runtime failure (ffmpeg/Chrome).
 - [docs/cli.md](docs/cli.md) — all commands, flags, outputs, environment variables.
 - [docs/modules.md](docs/modules.md) — **module clips**: your own ES module (2D canvas or WebGL, npm packages
   such as three.js) drawn every frame as a layer; contract, determinism rules, GPU, errors.
+- [docs/html-clips.md](docs/html-clips.md) — **HTML clips**: HTML/CSS/SVG with GSAP, CSS animations or
+  your own seek function as a layer; variables editable in the editor; determinism rules and
+  `ave check`; `examples/e10-html.json` (title, lower third, chart). GSAP is an optional dependency
+  under a proprietary license: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - [docs/shaders.md](docs/shaders.md) — **GPU transitions and effects** (WebGL shaders: 40 built-in
   transitions, 30 built-in effects, next to 6 + 18 canvas ones), adjustment layers, switching effects
   off, motion trail, your own `.glsl` files, color/alpha conventions, determinism, measured cost.
@@ -211,4 +215,9 @@ few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the
   hear while dragging follows the edit with ~0.2–1 s latency (the server re-mixes with the render code).
   Undo after the file was changed elsewhere reverts only what still holds the edit's value; otherwise it
   refuses, writes nothing and clears the history.
+- **HTML clips** (foreignObject, the default): animations of `::before`/`::after` are not shown;
+  web fonts are embedded in every frame (large CJK web fonts are slow — installed fonts are not);
+  `<video>`/`<audio>` inside a document are not driven by the clip time. HTML-in-Canvas is an
+  experimental Chrome API. Determinism of a document's own script is its author's job: `ave check`
+  finds what differs.
 - **Platform**: developed and verified on Windows 11 only.

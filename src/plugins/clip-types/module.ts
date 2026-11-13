@@ -47,6 +47,10 @@ const moduleClip: ClipTypeDef = {
     params: paramsSchema.optional(),
     /** render resolution multiplier (1 = box size × render scale; 2 = supersampled) */
     pixelRatio: z.number().min(0.1).max(4).optional(),
+    /** "cpu": every 2D canvas created from now on rasterizes on the CPU (same as the module export canvas2d = 'cpu') */
+    canvas2d: z.enum(['cpu', 'default']).optional(),
+    /** render this clip's frames in time order in every worker (module export sequential = true) */
+    sequential: z.boolean().optional(),
   }),
   needs(clip, local) {
     return [{ kind: 'module', asset: clip.asset!, clip: clipKey(clip), time: local }];

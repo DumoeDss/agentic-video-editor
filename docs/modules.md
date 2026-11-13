@@ -65,6 +65,9 @@ export function dispose(ctx) {}                  // optional (project reloaded i
 | `url(path)` | URL of a file relative to the module (textures, HDR environment maps, fonts, models); limited to the project folder and the module's folder |
 | `exact` | `false` while the preview is playing (you may skip expensive work) |
 | `clipId` | the clip's id |
+| `warn(message)` | report a problem: printed once per clip as `warning: module clip "x" (file): message` by `frame`, `render` and `ave check`, and shown in the preview's console |
+| `fonts` | the project's fonts (`"fonts"` and `"fontMap"`): `[{family, url, weight, style}]`; load them yourself, e.g. `new FontFace(f.family, `url(${f.url})`)` |
+| `features` | experimental Chrome capabilities on for this project (`"browser": {"features": [...]}`), e.g. `['html-in-canvas']` |
 
 Each clip gets its **own instance** of the module (module-level variables are per clip, two clips
 can use the same file). Calls are strictly sequential per clip, in frame order within a batch.
@@ -80,6 +83,47 @@ re-initialized on a fresh canvas (new instance, `init` again) and the frame rend
 warning `module clip "x": WebGL context lost before clip frame 20 …; re-initializing the module`. If it
 is lost again right away, the render stops with the clip, module file, frame and advice — never with
 black frames.
+
+## Options for third-party engines
+
+A module can declare options as **exports** (or the clip can set the matching field):
+
+| export | clip field | effect |
+|---|---|---|
+| `export const canvas2d = 'cpu'` | `"canvas2d": "cpu"` | every 2D canvas created in the page from then on rasterizes on the CPU (`willReadFrequently`), like the renderer's own canvases. Third-party Canvas2D code otherwise gets GPU canvases that Chrome moves between GPU and CPU by heuristics — the pixels then depend on what was rendered before (the main cause of order-dependent ±1 differences). Harmless for the renderer. |
+| `export const sequential = true` | `"sequential": true` | for engines with history: the clip's frames are rendered **in time order** in every worker. When a worker (or the preview) is asked for a later frame, the frames in between are rendered first ("pre-roll", not shown); going back starts the clip over (a fresh instance, `init` again). `ave render` then gives each worker one contiguous part of the film, so it pre-rolls at most once, at its start. Cost: the pre-roll (up to the clip's length per worker; in the preview, every backwards jump). |
+| `export const requires = ['html-in-canvas']` | — | the project must enable these capabilities (`"browser": {"features": [...]}`); otherwise `init` fails with a message that says which line to add |
+
+Project fields that go with them (docs/schema.md):
+
+- `"browser": {"features": ["html-in-canvas"]}` — headless Chrome is started with the capability
+  (`--enable-blink-features=CanvasDrawElement`); one browser per combination of features. Extra
+  Chrome flags for every browser of the tool: `AVE_CHROME_ARGS` (space-separated). Chrome honours
+  only the last `--enable-features` / `--disable-features` / `--enable-blink-features` flag: the tool
+  merges all of them (its own, the features', `AVE_CHROME_ARGS`) into one each.
+- `"network"`: requests to anything but the local server are **reported** as warnings by default
+  (`warning: network: a page requested https://… (host …)`), **blocked** with `"offline"` (no host name
+  but the local server resolves; blocked requests are reported too), or allowed silently with `"allow"`.
+- `"fontMap": {"Poppins": "fonts/Poppins-Regular.ttf", "Inter": [{"src": "fonts/Inter.ttf", "weight": "100 900"}]}`
+  — a family that code asks for by name (a Google Font of an HTML document, an engine's font list)
+  served from a local file: it becomes a project font of that family (`ctx.fonts`, HTML clips, text
+  clips can use it).
+
+Files next to the module (`ctx.url(path)`, `/mod/<id>/file?p=…`) are served with their real MIME
+types (`.js`/`.mjs` as JavaScript, `.css`, `.json`, `.wasm`, `.html` …), so `<script src>`, module
+`import`s, stylesheets and `WebAssembly.instantiateStreaming` accept them.
+
+**Determinism self-check: `ave check <project>`** renders sample frames (24 spread over the film plus
+the first, second, middle and last frame of every module/HTML clip) in two separate Chrome
+processes — one in time order, one shuffled — and compares the whole frame and every module/HTML
+clip's picture. Differences name the clip and the frames; exit code 1 when anything differs:
+
+```
+checked 40 frames at scale 1 in two separate browsers (one in time order, one shuffled) in 9.2s
+clips drawn by code: "title" (html, html/title.html), "engine" (module, engine/clip.mjs)
+NOT deterministic: 3 of 40 frames differ
+  clip "engine" (module, engine/clip.mjs): 3 frame(s) differ: 160, 171, 199
+```
 
 ## Rules (determinism is the module's job)
 

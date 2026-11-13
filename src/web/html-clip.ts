@@ -1,0 +1,658 @@
+// HTML clips in the page (render page and preview): each clip runs in its own same-origin iframe
+// (its own document, CSS, globals, GSAP instance: clips cannot affect each other), is put at the
+// clip time by its animation driver, and is rasterized into the clip's canvas. Implements the module
+// contract (init / render / dispose) so the ModuleHost (./modules.ts) queues, snapshots and reports
+// it like a module clip. See docs/html-clips.md.
+//
+// Rasterizers:
+//   foreignObject  the document's <body> is cloned (images and canvases inlined as data: URIs, values
+//                  of running CSS/Web Animations written into the clone), serialized into an SVG
+//                  <foreignObject> together with the document's CSS (url()s and the fonts in use
+//                  inlined) and drawn as an image. Works in any Chrome.
+//   htmlInCanvas   Chrome's HTML-in-Canvas: the document is laid out inside <canvas layoutsubtree>
+//                  and painted with drawElementImage() into a CPU (willReadFrequently) canvas. Needs
+//                  Chrome started with the CanvasDrawElement feature ("browser": {"features":
+//                  ["html-in-canvas"]}); falls back to foreignObject (with a warning) without it.
+import { reg } from '../core/hub.ts';
+import { hash32 } from '../core/random.ts';
+import { pinAnimations } from '../plugins/html-drivers/css.ts';
+import { runSeekHooks } from '../plugins/html-drivers/custom.ts';
+import type { HtmlDriverInstance } from '../core/plugin-types.ts';
+import type { HtmlDocInfo, HtmlVarDecl } from '../core/html-doc.ts';
+import type { AssetInfo, RClip, RProject } from '../core/types.ts';
+
+/** render() result: the picture did not change since the clip's previous frame (no new raster). */
+export const UNCHANGED = Symbol('ave.html.unchanged');
+
+export interface HtmlRenderCtx {
+  canvas: HTMLCanvasElement;
+  width: number;
+  height: number;
+  boxWidth: number;
+  boxHeight: number;
+  time: number;
+  frame: number;
+  fps: number;
+  duration: number;
+  /** the clip's vars evaluated at this time */
+  params: Record<string, any>;
+  state: Record<string, any>;
+  warn(msg: string): void;
+  getContext(type: '2d', attrs?: Record<string, unknown>): CanvasRenderingContext2D;
+}
+
+let host: HTMLDivElement | null = null;
+/** Where clip iframes live: laid out but invisible (htmlInCanvas iframes must be painted: below the page). */
+function hostElement(): HTMLDivElement {
+  if (host && host.isConnected) return host;
+  host = document.createElement('div');
+  host.id = 'ave-html-clips';
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:-2147483647;';
+  document.body.appendChild(host);
+  return host;
+}
+
+export function hasDrawElement(win: any = window): boolean {
+  return typeof win.CanvasRenderingContext2D !== 'undefined' && 'drawElementImage' in win.CanvasRenderingContext2D.prototype && 'requestPaint' in win.HTMLCanvasElement.prototype;
+}
+
+const kebab = (p: string) => (p.startsWith('--') ? p : p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()).replace(/^css-/, ''));
+const unquote = (f: string) => f.trim().replace(/^["']|["']$/g, '');
+
+function cdata(s: string): string {
+  return `<![CDATA[${s.replace(/]]>/g, ']]]]><![CDATA[>')}]]>`;
+}
+
+function xmlAttr(v: string): string {
+  return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/\n/g, '&#10;');
+}
+
+async function blobToDataUri(b: Blob): Promise<string> {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(b);
+  });
+}
+
+/** A value of a declared var as CSS (custom property --name). */
+function cssValue(d: HtmlVarDecl | undefined, v: unknown, url?: string): string {
+  if (url !== undefined) return `url("${url.replace(/"/g, '\\"')}")`;
+  if (typeof v === 'number') return String(v);
+  if (typeof v === 'boolean') return v ? '1' : '0';
+  if (d?.type === 'color') return String(v);
+  return JSON.stringify(String(v ?? ''));
+}
+
+export class HtmlClipInstance {
+  private iframe!: HTMLIFrameElement;
+  private win: any;
+  private doc!: Document;
+  private drivers: HtmlDriverInstance[] = [];
+  private seedBase = 0;
+  private decls = new Map<string, HtmlVarDecl>();
+  private varUrls: Record<string, string> = {};
+  private lastVars = '';
+  private lastSvg = '';
+  private lastSize = '';
+  private css: { key: string; text: string } | null = null;
+  private dataUris = new Map<string, Promise<string>>();
+  private warned = new Set<string>();
+  private hic: { canvas: HTMLCanvasElement; root: HTMLElement } | null = null;
+  readonly info: HtmlDocInfo;
+  stats = { initMs: 0, frames: 0, rasters: 0, unchanged: 0, seekMs: 0, cloneMs: 0, cssMs: 0, decodeMs: 0, drawMs: 0 };
+
+  private asset: AssetInfo;
+  private clip: RClip;
+  private project: RProject;
+
+  constructor(asset: AssetInfo, clip: RClip, project: RProject) {
+    this.asset = asset;
+    this.clip = clip;
+    this.project = project;
+    this.info = asset.html!;
+  }
+
+  private label(): string {
+    return this.clip.props.src !== undefined ? String(this.clip.props.src) : `"html" of clip "${this.clip.id}"`;
+  }
+
+  /** "file:line:col" for a location in one of the document's scripts. */
+  private mapLocation(url: string, line: number, col: number): string {
+    const m = /ave-html\/[^/]*\/script(\d+)\.js/.exec(url);
+    if (m) {
+      const s = this.info.scripts[Number(m[1])];
+      if (s) return `${this.label()}:${s.line + line - 1}:${col}`;
+    }
+    const f = /\/html\/[0-9a-z]+\/f\/([^?#:]+)/.exec(url);
+    if (f) return `${decodeURIComponent(f[1])}:${line}:${col}`;
+    return `${url}:${line}:${col}`;
+  }
+
+  /** "file:line:col: TypeError: message" + the mapped stack of an error thrown by the document's code. */
+  private describe(e: unknown): string {
+    const err = e as Error;
+    const msg = `${err?.name && err.name !== 'Error' ? `${err.name}: ` : ''}${err?.message ?? err}`;
+    if (!err?.stack) return msg;
+    const lines = this.mapStack(String(err.stack)).split('\n').slice(1, 6);
+    const at = lines.map((l) => /(\S+\.html?:\d+:\d+|\S+\.m?js:\d+:\d+)/.exec(l)?.[1]).find((x) => x && !/^https?:/.test(x));
+    return `${at ? `${at}: ` : ''}${msg}\n${lines.join('\n')}`;
+  }
+
+  private mapStack(stack: string): string {
+    return stack
+      .split('\n')
+      .filter((l) => !/\/vendor\/|\/bundle\/(render|preview)(\.[0-9a-f]+)?\.js/.test(l))
+      .map((l) => l.replace(/((?:https?:\/\/[^\s)]+)|ave-html\/[^\s):]+):(\d+):(\d+)/g, (_a, u: string, ln: string, cn: string) => this.mapLocation(u, Number(ln), Number(cn))))
+      .join('\n');
+  }
+
+  /** Throw the first error the document reported since `from` (script errors, rejected promises). */
+  private checkErrors(from: number, phase: string): void {
+    const errs: any[] = this.win.__aveErrors ?? [];
+    if (errs.length <= from) return;
+    const e = errs[from];
+    const where = e.file ? this.mapLocation(e.file, e.line, e.col) : '';
+    const stack = e.stack ? this.mapStack(e.stack).split('\n').slice(1, 6).join('\n') : '';
+    throw new Error(`${phase}: ${where ? `${where}: ` : ''}${e.message}${stack ? `\n${stack}` : ''}`);
+  }
+
+  private warn(ctx: { warn(m: string): void }, msg: string): void {
+    if (this.warned.has(msg)) return;
+    this.warned.add(msg);
+    ctx.warn(msg);
+  }
+
+  async init(ctx: HtmlRenderCtx): Promise<void> {
+    const t0 = performance.now();
+    try {
+      await this.initInner(ctx);
+    } finally {
+      this.stats.initMs = performance.now() - t0;
+    }
+  }
+
+  private async initInner(ctx: HtmlRenderCtx): Promise<void> {
+    const info = this.info;
+    const p = this.clip.props;
+    const W = Math.max(1, Math.round(ctx.boxWidth));
+    const H = Math.max(1, Math.round(ctx.boxHeight));
+    const driver = String(p.driver ?? 'css');
+    const wantHic = p.raster === 'htmlInCanvas' || (p.raster !== 'foreignObject' && !!this.project.browserFeatures?.includes('html-in-canvas'));
+    const canHic = wantHic && hasDrawElement();
+    if (wantHic && !canHic)
+      this.warn(ctx, `HTML-in-Canvas is not available in this browser (Chrome needs the CanvasDrawElement feature: "browser": {"features": ["html-in-canvas"]}); drawing with foreignObject instead`);
+    this.iframe = document.createElement('iframe');
+    this.iframe.tabIndex = -1;
+    this.iframe.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;border:0;margin:0;padding:0;background:transparent;${canHic ? '' : 'visibility:hidden;'}`;
+    const url = `${this.asset.url}${this.asset.url.includes('?') ? '&' : '?'}driver=${encodeURIComponent(driver)}${p.allowRemote ? '&remote=1' : ''}`;
+    await new Promise<void>((resolve, reject) => {
+      this.iframe.onload = () => resolve();
+      this.iframe.onerror = () => reject(new Error(`could not load ${url}`));
+      this.iframe.src = url;
+      hostElement().appendChild(this.iframe);
+    });
+    this.win = this.iframe.contentWindow;
+    this.doc = this.win.document;
+    if (typeof this.win.__aveSeed !== 'function') throw new Error(`the clip document did not load (${url}): ${String(this.doc.body?.textContent ?? '').slice(0, 300)}`);
+    this.seedBase = hash32('html', this.clip.id, String(p.seed ?? ''));
+    const ave = this.win.ave;
+    Object.assign(ave, { duration: this.clip.duration, fps: ctx.fps, width: W, height: H, clipId: this.clip.id });
+    for (const d of info.vars) this.decls.set(d.name, d);
+    // image vars given in the project are project media; defaults are files next to the document
+    for (const [k, id] of Object.entries((p.varAssets ?? {}) as Record<string, string>)) {
+      const a = this.project.assets[id];
+      if (a) this.varUrls[k] = new URL(a.url, location.href).href;
+    }
+    this.applyVars(ctx.params, true);
+    if (canHic) this.wrapForHtmlInCanvas(W, H);
+
+    // fonts first: the document's scripts may measure text (SplitText, fitting)
+    await this.loadFonts();
+
+    // the document's scripts, in order (inert until now)
+    const errorsBefore = () => (this.win.__aveErrors ?? []).length;
+    this.win.__aveSeed(this.seedBase);
+    const imp = new this.win.Function('u', 'return import(u)');
+    for (const el of [...this.doc.querySelectorAll('script[type="text/ave-script"]')] as HTMLScriptElement[]) {
+      const i = Number(el.dataset.aveI);
+      const isModule = el.hasAttribute('data-ave-module');
+      const from = errorsBefore();
+      const src = el.dataset.aveSrc;
+      const where = src !== undefined ? src : `${this.label()} script #${i + 1} (line ${info.scripts[i]?.line ?? '?'})`;
+      try {
+        if (src !== undefined) {
+          const abs = new URL(src, this.doc.baseURI).href;
+          if (isModule) await imp(abs);
+          else
+            await new Promise<void>((resolve) => {
+              const s = this.doc.createElement('script');
+              s.onload = () => resolve();
+              s.onerror = () => {
+                this.win.__aveErrors.push({ message: `could not load ${src}`, file: '', line: 0, col: 0, stack: '' });
+                resolve();
+              };
+              s.src = abs;
+              el.replaceWith(s);
+            });
+        } else {
+          const code = `${el.textContent ?? ''}\n//# sourceURL=ave-html/${encodeURIComponent(this.clip.id)}/script${i}.js`;
+          if (isModule) {
+            const u = this.win.URL.createObjectURL(new this.win.Blob([code], { type: 'text/javascript' }));
+            try {
+              await imp(u);
+            } finally {
+              this.win.URL.revokeObjectURL(u);
+            }
+          } else {
+            const s = this.doc.createElement('script');
+            s.textContent = code;
+            el.replaceWith(s);
+          }
+        }
+      } catch (e) {
+        throw new Error(`script ${where}: ${this.describe(e)}`);
+      }
+      this.checkErrors(from, `script ${where}`);
+    }
+    // the document's scripts ran after the document finished loading: replay the events they may wait for
+    const from = errorsBefore();
+    this.doc.dispatchEvent(new this.win.Event('DOMContentLoaded', { bubbles: true }));
+    this.win.dispatchEvent(new this.win.Event('load'));
+    this.checkErrors(from, 'DOMContentLoaded / load handlers');
+    await this.loadFonts();
+
+    // drivers: the chosen one (GSAP …), then CSS / Web Animations pinning and ave.onSeek hooks (always)
+    const env = { warn: (m: string) => this.warn(ctx, m) };
+    const drivers = reg().htmlDrivers;
+    const def = drivers.get(driver);
+    if (def && driver !== 'css' && driver !== 'custom') this.drivers.push(def.attach(this.win, env));
+    this.drivers.push(drivers.get('css')?.attach(this.win, env) ?? { seek: (t: number) => pinAnimations(this.doc, t) });
+    this.drivers.push(driver === 'custom' && drivers.get('custom') ? drivers.get('custom')!.attach(this.win, env) : { seek: (t: number) => runSeekHooks(this.win, t) });
+    // warm-up: GSAP initializes a tween (function-based values, random staggers, SplitText …) on its
+    // FIRST render. Play the library driver's timelines to the clip end and back once, now, with the
+    // clip's seed: every tween is initialized in time order, the same way whatever frame is rendered
+    // first later. (CSS animations and the document's own seek functions need no warm-up: an error
+    // there is reported at the frame where it happens.)
+    if (def?.vendor) {
+      const fromW = errorsBefore();
+      this.win.__aveSeed(this.seedBase ^ 0x5bd1e995);
+      try {
+        this.drivers[0].seek(this.clip.duration);
+        this.drivers[0].seek(0);
+      } catch (e) {
+        throw new Error(`warm-up (the timeline is played to the clip end once before the first frame): ${this.describe(e)}`);
+      }
+      this.checkErrors(fromW, 'warm-up (the timeline is played to the clip end once before the first frame)');
+    }
+    this.forwardWarnings(ctx);
+    for (const fam of info.families) if (!this.fontAvailable(fam)) this.warn(ctx, `font "${fam}" is not available (not in the project's "fonts" / "fontMap" and not installed): that text is drawn with a fallback font`);
+    const d = this.drivers.map((x) => x.duration?.()).filter((x): x is number => typeof x === 'number');
+    if (d.length && Math.max(...d) > this.clip.duration + 0.5 / ctx.fps)
+      this.warn(ctx, `its animation is ${Math.max(...d).toFixed(2)}s long but the clip only ${this.clip.duration.toFixed(2)}s: the end is cut off`);
+  }
+
+  private warnSeen = 0;
+  /** ave.warn() / console.warn() of the document since the last call -> the warning channel (once each). */
+  private forwardWarnings(ctx: { warn(m: string): void }): void {
+    const list: string[] = this.win.__aveWarnings ?? [];
+    for (; this.warnSeen < list.length; this.warnSeen++) {
+      const m = list[this.warnSeen];
+      this.warn(ctx, m.startsWith('console.warn: ') ? m : `ave.warn: ${m}`);
+    }
+  }
+
+  /** Load the fonts the document names (its CSS) before anything is measured; wait for pending loads. */
+  private async loadFonts(): Promise<void> {
+    const named = new Set([...this.info.families, ...this.info.ownFamilies].map((f) => f.toLowerCase()));
+    const loads: Promise<unknown>[] = [];
+    for (const f of this.doc.fonts as any as Iterable<FontFace>) if (f.status === 'unloaded' && named.has(unquote(f.family).toLowerCase())) loads.push(f.load().catch(() => {}));
+    await Promise.all(loads);
+    if (this.doc.fonts.status !== 'loaded') await this.doc.fonts.ready;
+  }
+
+  private fontAvailable(family: string): boolean {
+    for (const f of this.doc.fonts as any as Iterable<FontFace>) if (unquote(f.family).toLowerCase() === family.toLowerCase() && f.status === 'loaded') return true;
+    const c = this.doc.createElement('canvas').getContext('2d')!;
+    const probe = 'mmmmmmmmmmlli WW 永字八法 あア';
+    for (const generic of ['monospace', 'serif']) {
+      c.font = `72px ${generic}`;
+      const base = c.measureText(probe).width;
+      c.font = `72px "${family.replace(/"/g, '')}", ${generic}`;
+      if (Math.abs(c.measureText(probe).width - base) > 0.01) return true;
+    }
+    return false;
+  }
+
+  /** CSS custom properties --name on <html>, ave.vars, and data-ave-text / data-ave-src bindings. */
+  private applyVars(values: Record<string, unknown>, first: boolean): void {
+    const all: Record<string, unknown> = {};
+    for (const d of this.decls.values()) all[d.name] = d.default;
+    for (const [k, v] of Object.entries(values ?? {})) if (this.decls.has(k)) all[k] = v;
+    const key = JSON.stringify(all);
+    if (!first && key === this.lastVars) return;
+    this.lastVars = key;
+    const ave = this.win.ave;
+    ave.vars = { ...all };
+    const root = this.doc.documentElement as HTMLElement;
+    for (const [k, v] of Object.entries(all)) {
+      const d = this.decls.get(k);
+      const url = d?.type === 'image' ? (this.varUrls[k] ?? (v ? new URL(String(v), this.doc.baseURI).href : '')) : undefined;
+      if (d?.type === 'image') ave.vars[k] = url;
+      root.style.setProperty(`--${k}`, cssValue(d, v, url));
+    }
+    if (!first) return; // text bindings are set once, before the scripts run (they may split / measure the text)
+    for (const el of this.doc.querySelectorAll('[data-ave-text]') as any as Iterable<HTMLElement>) {
+      const k = el.dataset.aveText!;
+      if (k in all) el.textContent = String(all[k]);
+    }
+    for (const el of this.doc.querySelectorAll('[data-ave-src]') as any as Iterable<Element>) {
+      const k = (el as HTMLElement).dataset.aveSrc!;
+      const u = ave.vars[k];
+      if (typeof u === 'string' && u) el.setAttribute(el.tagName.toLowerCase() === 'image' ? 'href' : 'src', u);
+    }
+  }
+
+  /** htmlInCanvas: the body's content goes into <canvas layoutsubtree> (drawElementImage draws a child of the canvas). */
+  private wrapForHtmlInCanvas(W: number, H: number): void {
+    const canvas = this.doc.createElement('canvas');
+    canvas.setAttribute('layoutsubtree', '');
+    canvas.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;display:block;`;
+    const root = this.doc.createElement('div');
+    root.id = 'ave-hic-root';
+    root.style.cssText = `position:relative;width:${W}px;height:${H}px;overflow:hidden;`;
+    const body = this.doc.body;
+    while (body.firstChild) root.appendChild(body.firstChild);
+    canvas.appendChild(root);
+    body.appendChild(canvas);
+    this.hic = { canvas, root };
+  }
+
+  async render(ctx: HtmlRenderCtx): Promise<typeof UNCHANGED | undefined> {
+    const t0 = performance.now();
+    this.stats.frames++;
+    this.applyVars(ctx.params, false);
+    const ave = this.win.ave;
+    ave.time = ctx.time;
+    ave.frame = ctx.frame;
+    // randomness used while seeking (callbacks, ScrambleText …) depends on the frame only
+    this.win.__aveSeed(hash32(this.seedBase, Math.round(ctx.time * 1e6)));
+    const from = (this.win.__aveErrors ?? []).length;
+    try {
+      for (const d of this.drivers) d.seek(ctx.time);
+    } catch (e) {
+      throw new Error(`seek: ${this.describe(e)}`);
+    }
+    this.checkErrors(from, 'seek');
+    this.forwardWarnings(ctx);
+    // text that appears at this time may need a font that is not loaded yet
+    if (this.doc.fonts.status !== 'loaded') await this.doc.fonts.ready;
+    this.stats.seekMs += performance.now() - t0;
+    return this.hic ? this.rasterHic(ctx) : this.rasterForeignObject(ctx);
+  }
+
+  private async rasterHic(ctx: HtmlRenderCtx): Promise<undefined> {
+    const { canvas, root } = this.hic!;
+    const cw = ctx.width;
+    const ch = ctx.height;
+    if (canvas.width !== cw) canvas.width = cw;
+    if (canvas.height !== ch) canvas.height = ch;
+    const t0 = performance.now();
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('HTML-in-Canvas: no "paint" event within 5 s')), 5000);
+      (canvas as any).onpaint = () => {
+        clearTimeout(timer);
+        try {
+          const g = canvas.getContext('2d', { willReadFrequently: true, alpha: true, colorSpace: 'srgb' }) as any;
+          g.setTransform(1, 0, 0, 1, 0, 0);
+          g.clearRect(0, 0, cw, ch);
+          g.drawElementImage(root, 0, 0, cw, ch);
+          resolve();
+        } catch (e) {
+          reject(e);
+        }
+      };
+      (canvas as any).requestPaint();
+    });
+    const g = ctx.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'copy';
+    g.drawImage(canvas, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    this.stats.rasters++;
+    this.stats.drawMs += performance.now() - t0;
+    return undefined;
+  }
+
+  private dataUri(url: string): Promise<string> {
+    let p = this.dataUris.get(url);
+    if (!p) {
+      p = fetch(url)
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then(blobToDataUri)
+        .catch(() => url);
+      this.dataUris.set(url, p);
+    }
+    return p;
+  }
+
+  /** url(...) in CSS text -> data: URIs (relative to `base`). */
+  private async inlineUrls(css: string, base: string): Promise<string> {
+    const re = /url\(\s*(["']?)([^"')]*?)\1\s*\)/g;
+    const found = new Map<string, string>();
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(css))) {
+      const raw = m[2].trim();
+      if (!raw || /^(data:|#)/i.test(raw)) continue;
+      let abs: string;
+      try {
+        abs = new URL(raw, base).href;
+      } catch {
+        continue;
+      }
+      if (new URL(abs).origin !== location.origin) continue; // remote (allowRemote): an SVG image cannot load it
+      found.set(raw, abs);
+    }
+    if (!found.size) return css;
+    const uris = new Map<string, string>();
+    await Promise.all([...found].map(async ([raw, abs]) => uris.set(raw, await this.dataUri(abs))));
+    return css.replace(re, (all, _q, raw: string) => (uris.has(raw.trim()) ? `url("${uris.get(raw.trim())}")` : all));
+  }
+
+  /** The document's CSS for the SVG copy: url()s inlined, @font-face only for faces in use. */
+  private async snapshotCss(): Promise<string> {
+    const doc = this.doc;
+    const loaded = [...(doc.fonts as any as Iterable<FontFace>)].filter((f) => f.status === 'loaded');
+    const faceKey = (fam: string, w: string, s: string) => `${unquote(fam).toLowerCase()}|${w || 'normal'}|${s || 'normal'}`;
+    const loadedKeys = new Set(loaded.map((f) => faceKey(f.family, f.weight, f.style)));
+    const loadedFams = new Set(loaded.map((f) => unquote(f.family).toLowerCase()));
+    let count = 0;
+    for (const sh of doc.styleSheets as any as Iterable<CSSStyleSheet>) {
+      try {
+        count += sh.cssRules.length;
+      } catch {
+        /* cross-origin */
+      }
+    }
+    const key = `${[...loadedKeys].sort().join(',')}#${doc.styleSheets.length}#${count}`;
+    if (this.css?.key === key) return this.css.text;
+    const t0 = performance.now();
+    const walk = async (rules: CSSRuleList, base: string): Promise<string> => {
+      let out = '';
+      for (const r of rules as any as Iterable<CSSRule>) {
+        if (r instanceof this.win.CSSImportRule) {
+          const ir = r as CSSImportRule;
+          try {
+            if (ir.styleSheet) out += await walk(ir.styleSheet.cssRules, ir.href ? new URL(ir.href, base).href : base);
+          } catch {
+            /* cross-origin */
+          }
+        } else if (r instanceof this.win.CSSFontFaceRule) {
+          const st = (r as CSSFontFaceRule).style;
+          const fam = st.getPropertyValue('font-family');
+          // faces in use only (an unused CJK font would add megabytes to every frame)
+          if (!loadedKeys.has(faceKey(fam, st.getPropertyValue('font-weight'), st.getPropertyValue('font-style'))) && !loadedFams.has(unquote(fam).toLowerCase())) continue;
+          out += (await this.inlineUrls(r.cssText, base)) + '\n';
+        } else if (r instanceof this.win.CSSMediaRule) {
+          out += `@media ${(r as CSSMediaRule).conditionText}{${await walk((r as CSSMediaRule).cssRules, base)}}\n`;
+        } else if (r instanceof this.win.CSSSupportsRule) {
+          out += `@supports ${(r as CSSSupportsRule).conditionText}{${await walk((r as CSSSupportsRule).cssRules, base)}}\n`;
+        } else out += (await this.inlineUrls(r.cssText, base)) + '\n';
+      }
+      return out;
+    };
+    let text = '';
+    for (const sh of doc.styleSheets as any as Iterable<CSSStyleSheet>) {
+      try {
+        text += await walk(sh.cssRules, sh.href ?? doc.baseURI);
+      } catch {
+        /* cross-origin sheet (allowRemote): left out */
+      }
+    }
+    // the copy is a still: its CSS animations are replaced by the values written into the clone
+    text += '\n*,*::before,*::after{animation:none!important;transition:none!important}';
+    this.css = { key, text };
+    this.stats.cssMs += performance.now() - t0;
+    return text;
+  }
+
+  private async rasterForeignObject(ctx: HtmlRenderCtx): Promise<typeof UNCHANGED | undefined> {
+    const doc = this.doc;
+    const W = Math.max(1, Math.round(ctx.boxWidth));
+    const H = Math.max(1, Math.round(ctx.boxHeight));
+    let t0 = performance.now();
+    const css = await this.snapshotCss();
+    const body = doc.body;
+    const clone = body.cloneNode(true) as HTMLElement;
+    const orig: Element[] = [body, ...(body.querySelectorAll('*') as any as Iterable<Element>)];
+    const copy: Element[] = [clone, ...(clone.querySelectorAll('*') as any as Iterable<Element>)];
+    const index = new Map<Element, number>();
+    orig.forEach((e, i) => index.set(e, i));
+    // running CSS animations / Web Animations: their current values become inline styles of the copy
+    for (const a of doc.getAnimations() as any as Iterable<Animation>) {
+      const eff = a.effect as KeyframeEffect | null;
+      const target = eff?.target as Element | null;
+      if (!eff || !target) continue;
+      if (eff.pseudoElement) {
+        this.warn(ctx, `an animation of ${eff.pseudoElement} is not shown (foreignObject draws pseudo-elements without their animations); animate an element instead`);
+        continue;
+      }
+      const i = index.get(target);
+      if (i === undefined) continue;
+      const cs = this.win.getComputedStyle(target);
+      const st = (copy[i] as HTMLElement).style;
+      for (const kf of eff.getKeyframes())
+        for (const prop of Object.keys(kf)) {
+          if (prop === 'offset' || prop === 'easing' || prop === 'composite' || prop === 'computedOffset') continue;
+          const k = kebab(prop);
+          st.setProperty(k, cs.getPropertyValue(k));
+        }
+    }
+    const waits: Promise<void>[] = [];
+    for (let i = 0; i < orig.length; i++) {
+      const o = orig[i];
+      const c = copy[i];
+      const tag = o.localName;
+      if (tag === 'script' || tag === 'noscript') {
+        c.remove();
+        continue;
+      }
+      if (tag === 'img') {
+        const src = (o as HTMLImageElement).currentSrc || (o as HTMLImageElement).src;
+        c.removeAttribute('srcset');
+        c.removeAttribute('loading');
+        if (src && !src.startsWith('data:')) waits.push(this.dataUri(src).then((u) => c.setAttribute('src', u)));
+      } else if (tag === 'canvas' && o !== this.hic?.canvas) {
+        // canvas content is not part of the markup: a picture of it stands in
+        const img = doc.createElement('img');
+        for (const at of c.getAttributeNames()) if (at !== 'width' && at !== 'height') img.setAttribute(at, c.getAttribute(at)!);
+        const oc = o as HTMLCanvasElement;
+        try {
+          img.setAttribute('src', oc.toDataURL('image/png'));
+        } catch {
+          /* tainted */
+        }
+        const r = oc.getBoundingClientRect();
+        if (!img.style.width) img.style.width = `${r.width || oc.width}px`;
+        if (!img.style.height) img.style.height = `${r.height || oc.height}px`;
+        c.replaceWith(img);
+      } else if (tag === 'image' || tag === 'feimage') {
+        for (const at of ['href', 'xlink:href']) {
+          const v = o.getAttribute(at);
+          if (v && !v.startsWith('data:') && !v.startsWith('#')) waits.push(this.dataUri(new URL(v, doc.baseURI).href).then((u) => c.setAttribute(at, u)));
+        }
+      } else if (tag === 'video') {
+        c.replaceWith(doc.createElement('span'));
+      }
+    }
+    await Promise.all(waits);
+    // comments may contain "--" (not well-formed XML): the copy does not need them
+    const tw = doc.createTreeWalker(clone, NodeFilter.SHOW_COMMENT);
+    const comments: Node[] = [];
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) comments.push(n);
+    for (const n of comments) n.parentNode?.removeChild(n);
+    const html = doc.documentElement;
+    let attrs = '';
+    for (const at of html.getAttributeNames()) if (at !== 'xmlns') attrs += ` ${at}="${xmlAttr(html.getAttribute(at) ?? '')}"`;
+    const bodyXml = new XMLSerializer().serializeToString(clone);
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+      `<foreignObject x="0" y="0" width="${W}" height="${H}">` +
+      `<html xmlns="http://www.w3.org/1999/xhtml"${attrs}><head><style>${cdata(css)}</style></head>${bodyXml}</html>` +
+      `</foreignObject></svg>`;
+    this.stats.cloneMs += performance.now() - t0;
+    const size = `${ctx.width}x${ctx.height}`;
+    if (svg === this.lastSvg && size === this.lastSize) {
+      this.stats.unchanged++;
+      return UNCHANGED;
+    }
+    t0 = performance.now();
+    // a data: URL (a blob: URL SVG with <foreignObject> taints the canvas: its pixels could not be read)
+    const img = new Image();
+    img.decoding = 'sync';
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    try {
+      await img.decode();
+    } catch {
+      throw new Error(`the document could not be drawn (its SVG/foreignObject copy failed to decode: markup that is not well-formed XML?)`);
+    }
+    this.stats.decodeMs += performance.now() - t0;
+    t0 = performance.now();
+    const g = ctx.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, ctx.width, ctx.height);
+    g.drawImage(img, 0, 0, ctx.width, ctx.height);
+    this.stats.drawMs += performance.now() - t0;
+    this.stats.rasters++;
+    this.lastSvg = svg;
+    this.lastSize = size;
+    return undefined;
+  }
+
+  dispose(): void {
+    try {
+      this.iframe?.remove();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/** The module-contract object for an HTML clip (used by the ModuleHost instead of importing a module). */
+export function htmlClipModule(asset: AssetInfo, clip: RClip, project: RProject) {
+  return {
+    async init(ctx: HtmlRenderCtx) {
+      const inst = new HtmlClipInstance(asset, clip, project);
+      ctx.state.__html = inst;
+      await inst.init(ctx);
+    },
+    render(ctx: HtmlRenderCtx) {
+      return (ctx.state.__html as HtmlClipInstance).render(ctx);
+    },
+    dispose(ctx: HtmlRenderCtx) {
+      (ctx.state.__html as HtmlClipInstance | undefined)?.dispose();
+    },
+  };
+}

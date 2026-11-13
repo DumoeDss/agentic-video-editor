@@ -1,0 +1,84 @@
+<!doctype html>
+<!--
+  Bar chart (an HTML clip, see docs/html-clips.md) driven by its own seek function: no library.
+  ave.onSeek(t, vars) sets every bar from the clip time and the values — a pure function of both,
+  so frames can be rendered in any order. The values are number vars: give them keyframes in the
+  project and the bars move with them.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<script type="application/json" data-ave-vars>
+{
+  "title": { "type": "text",   "default": "月度播放量 Monthly views (k)" },
+  "a":     { "type": "number", "default": 42, "min": 0, "max": 100, "description": "first bar" },
+  "b":     { "type": "number", "default": 28, "min": 0, "max": 100 },
+  "c":     { "type": "number", "default": 64, "min": 0, "max": 100 },
+  "d":     { "type": "number", "default": 18, "min": 0, "max": 100 },
+  "e":     { "type": "number", "default": 51, "min": 0, "max": 100 },
+  "accent": { "type": "color", "default": "#7aa7ff" }
+}
+</script>
+<style>
+  :root { --accent: #7aa7ff; }
+  body { font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif; color: #e9edf5; }
+  .card { position: absolute; left: 260px; top: 170px; width: 1400px; height: 740px; border-radius: 26px;
+          background: linear-gradient(160deg, rgba(20, 26, 40, .92), rgba(12, 15, 24, .92)); box-shadow: 0 30px 90px rgba(0, 0, 0, .5); }
+  h2 { position: absolute; left: 70px; top: 50px; margin: 0; font-size: 46px; font-weight: 700; letter-spacing: .01em; }
+  .plot { position: absolute; left: 110px; right: 80px; top: 170px; height: 440px; }
+  .grid { position: absolute; left: 0; right: 0; height: 1px; background: rgba(255, 255, 255, .08); }
+  .grid span { position: absolute; left: -64px; top: -11px; width: 50px; text-align: right; font-size: 18px; color: rgba(233, 237, 245, .45); }
+  .bars { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-around; }
+  .col { position: relative; width: 150px; height: 100%; }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 0; border-radius: 12px 12px 4px 4px;
+         background: linear-gradient(180deg, var(--accent), rgba(122, 167, 255, .35)); box-shadow: 0 0 40px rgba(122, 167, 255, .25); }
+  .col.hi .bar { background: linear-gradient(180deg, #ffb86b, rgba(255, 184, 107, .35)); box-shadow: 0 0 40px rgba(255, 184, 107, .3); }
+  .val { position: absolute; left: 0; right: 0; text-align: center; font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .lbl { position: absolute; left: -20px; right: -20px; top: 452px; text-align: center; font-size: 24px; color: rgba(233, 237, 245, .7); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h2 data-ave-text="title">Chart</h2>
+    <div class="plot">
+      <div class="grid" style="top: 0"><span>100</span></div>
+      <div class="grid" style="top: 25%"><span>75</span></div>
+      <div class="grid" style="top: 50%"><span>50</span></div>
+      <div class="grid" style="top: 75%"><span>25</span></div>
+      <div class="grid" style="top: 100%"><span>0</span></div>
+      <div class="bars">
+        <div class="col" data-k="a"><div class="bar"></div><div class="val"></div><div class="lbl">一月 Jan</div></div>
+        <div class="col" data-k="b"><div class="bar"></div><div class="val"></div><div class="lbl">二月 Feb</div></div>
+        <div class="col hi" data-k="c"><div class="bar"></div><div class="val"></div><div class="lbl">三月 Mar</div></div>
+        <div class="col" data-k="d"><div class="bar"></div><div class="val"></div><div class="lbl">四月 Apr</div></div>
+        <div class="col" data-k="e"><div class="bar"></div><div class="val"></div><div class="lbl">五月 May</div></div>
+      </div>
+    </div>
+  </div>
+<script>
+  const H = 440;
+  const cols = [...document.querySelectorAll('.col')];
+  const clamp = (x) => Math.max(0, Math.min(1, x));
+  const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+  ave.onSeek((t, vars) => {
+    // the card fades and lifts in, then out
+    const inn = easeOut(clamp(t / 0.6));
+    const out = clamp((t - (ave.duration - 0.5)) / 0.5);
+    const card = document.querySelector('.card');
+    card.style.opacity = String(inn * (1 - out));
+    card.style.transform = `translateY(${(1 - inn) * 40 + out * -20}px)`;
+    cols.forEach((col, i) => {
+      // each bar grows in turn; its height follows the (possibly animated) value
+      const g = easeOut(clamp((t - 0.35 - i * 0.12) / 0.9));
+      const v = Number(vars[col.dataset.k]) || 0;
+      const h = (v / 100) * H * g;
+      col.querySelector('.bar').style.height = `${h.toFixed(2)}px`;
+      const val = col.querySelector('.val');
+      val.textContent = (v * g).toFixed(0);
+      val.style.bottom = `${(h + 12).toFixed(2)}px`;
+      val.style.opacity = String(clamp((g - 0.2) / 0.3));
+    });
+  });
+</script>
+</body>
+</html>

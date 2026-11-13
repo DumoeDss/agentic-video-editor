@@ -11,13 +11,17 @@ import { evalTime, TimeExprError, type BeatGrid, type TimeRefs } from './timeexp
 import type { AssetInfo, RAudioTrack, RClip, RFont, RMaster, RProject, RTrack, RTransition, RVisualTrack, TrackMix, Vec2 } from './types.ts';
 import { didYouMean } from './strings.ts';
 import { checkValue } from './shader-source.ts';
+import { inlineDocument, scanHtmlDoc } from './html-doc.ts';
+import { checkHtmlClip } from './html-check.ts';
+import { hash32 } from './random.ts';
+import { colorSchema } from './schema-parts.ts';
 
 export interface MediaRef {
   /** the src string as written in the project */
   src: string;
   /** JSON path of the field */
   path: PropertyKey[];
-  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp' | 'shader';
+  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp' | 'shader' | 'html';
 }
 
 export interface MediaLookup {
@@ -31,7 +35,16 @@ export interface MediaLookup {
 export function collectMediaRefs(input: any): MediaRef[] {
   const refs: MediaRef[] = [];
   (input.fonts ?? []).forEach((f: any, i: number) => f && refs.push({ src: f.src, path: ['fonts', i, 'src'], kind: 'font' }));
+  for (const [fam, e] of Object.entries((input.fontMap ?? {}) as Record<string, any>))
+    for (const [i, x] of (Array.isArray(e) ? e : [e]).entries()) {
+      const src = typeof x === 'string' ? x : x?.src;
+      if (typeof src === 'string') refs.push({ src, path: ['fontMap', fam, ...(Array.isArray(e) ? [i] : []), ...(typeof x === 'string' ? [] : ['src'])], kind: 'font' });
+    }
   for (const { clip, path } of walkInputClips(input)) {
+    // HTML clips: image files given as var values (whether a var is an image is known after the document is read)
+    if (clip.type === 'html' && clip.vars && typeof clip.vars === 'object')
+      for (const [k, v] of Object.entries(clip.vars as Record<string, unknown>))
+        if (typeof v === 'string' && IMAGE_FILE_RE.test(v)) refs.push({ src: v, path: [...path, 'vars', k], kind: 'image' });
     // custom shader files of filters and transitions ("type": "shader", "src": "fx/x.glsl")
     if (Array.isArray(clip.filters))
       clip.filters.forEach((f: any, i: number) => f?.type === 'shader' && typeof f.src === 'string' && refs.push({ src: f.src, path: [...path, 'filters', i, 'src'], kind: 'shader' }));
@@ -43,6 +56,8 @@ export function collectMediaRefs(input: any): MediaRef[] {
   }
   return refs;
 }
+
+const IMAGE_FILE_RE = /.(png|jpe?g|webp|gif|svg|avif|bmp)$/i;
 
 /** Is this transition / effect type drawn on the GPU (a shader)? */
 export function isGpuType(kind: 'transition' | 'effect', type: string | undefined): boolean {
@@ -83,6 +98,9 @@ export interface ResolveOptions {
   clipMeta?: Map<string, ClipMeta>;
   /** validation dropped or degraded something: report issues, but produce no project */
   incomplete?: boolean;
+  /** HTML clips: why a vendor library ("gsap") cannot be used, or undefined (server: src/server/vendor.ts) */
+  vendorStatus?(lib: string): string | undefined;
+  vendorVersion?(lib: string): string | undefined;
 }
 
 export interface ResolveResult {
@@ -163,6 +181,10 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
         return undefined;
       }
     }
+    if (kind === 'html' && a.kind !== 'html') {
+      err(path, `"${src}" is not an HTML file (.html / .htm)`);
+      return undefined;
+    }
     if (kind === 'shader' && a.kind !== 'shader') {
       err(path, `"${src}" is not a shader file (.glsl / .frag)`);
       return undefined;
@@ -232,6 +254,13 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     const a = lookup(f.src, ['fonts', i, 'src'], 'font');
     if (a) fonts.push({ family: f.family, asset: a.id, weight: String(f.weight ?? 'normal'), style: f.style ?? 'normal' });
   });
+  // fontMap: a family asked for by name (an HTML document's Google Font …) served from a local file
+  for (const [fam, e] of Object.entries((input.fontMap ?? {}) as Record<string, any>))
+    for (const [i, x] of (Array.isArray(e) ? e : [e]).entries()) {
+      const src = typeof x === 'string' ? x : x.src;
+      const a = lookup(src, ['fontMap', fam, ...(Array.isArray(e) ? [i] : []), ...(typeof x === 'string' ? [] : ['src'])], 'font');
+      if (a) fonts.push({ family: fam, asset: a.id, weight: String((typeof x === 'object' && x.weight) || 'normal'), style: (typeof x === 'object' && x.style) || 'normal' });
+    }
 
   // ---------------------------------------------------------------- beat grid, markers, clip references
   const grid: BeatGrid = { bpm: input.bpm, offset: input.beatOffset ?? 0, beatsPerBar: input.beatsPerBar ?? 4, fps };
@@ -287,6 +316,13 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       if (typeof c.src === 'string') {
         asset = lookup(c.src, [...path, 'src'], def?.media ?? 'image');
         mediaOk = !!asset;
+      } else if (c.type === 'html' && typeof c.html === 'string') {
+        // inline HTML: the document lives in the project file (relative URLs: the project folder)
+        const text = inlineDocument(c.html, c.css, c.js);
+        const version = hash32(text).toString(16).padStart(8, '0');
+        const id = 'h' + hash32(file.toLowerCase(), JSON.stringify(path), text).toString(16).padStart(8, '0');
+        asset = { id, path: file, url: `/html/${id}/index.html?v=${version}`, kind: 'html', version, html: { ...scanHtmlDoc(text), inline: text }, deps: [] };
+        assets[id] = asset;
       }
       const plan: Plan = { c, path, end: null, asset, skip: untimed || !!m?.noTiming };
       plans.push(plan);
@@ -696,6 +732,30 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     if (t.mix?.pan !== undefined) t.mix.pan = resolveKeyframes(t.mix.pan, duration, ['tracks', t.index, 'pan'], rep);
   }
 
+  // ---------------------------------------------------------------- HTML clips
+  let usesHtml = false;
+  const provided = new Set<string>([...fonts.map((f) => f.family.toLowerCase())]);
+  const htmlEnv = {
+    err,
+    warn,
+    families: provided,
+    vendorStatus: opts.vendorStatus,
+    vendorVersion: opts.vendorVersion,
+    isColor: (v: string) => colorSchema.safeParse(v).success,
+    image: (src: string, p: JsonPath) => lookup(src, [...p], 'image'),
+  };
+  const walkHtml = (list: RClip[]) => {
+    for (const c of list) {
+      if (c.type === 'html' && c.asset && assets[c.asset]?.kind === 'html') {
+        usesHtml = true;
+        checkHtmlClip(c, assets[c.asset], htmlEnv);
+      }
+      if (c.children) walkHtml(c.children);
+      if (c.maskClip) walkHtml([c.maskClip]);
+    }
+  };
+  for (const t of tracks) walkHtml(t.clips);
+
   // ---------------------------------------------------------------- master audio
   const a = input.audio ?? {};
   const master: RMaster = {
@@ -727,6 +787,9 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
   if (mb === true) project.motionBlur = { samples: 8, shutter: 0.5 };
   else if (mb && typeof mb === 'object') project.motionBlur = { samples: mb.samples ?? 8, shutter: mb.shutter ?? 0.5 };
   if (usesGpu) project.gpu = true;
+  if (usesHtml) project.html = true;
+  if (input.browser?.features?.length) project.browserFeatures = [...new Set<string>(input.browser.features)];
+  if (input.network && input.network !== 'report') project.network = input.network;
   return { project };
 }
 

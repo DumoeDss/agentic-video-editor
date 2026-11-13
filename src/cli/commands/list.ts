@@ -2,7 +2,7 @@ import { reg } from '../../core/hub.ts';
 import { EXIT, UsageError, out, parse, printJson } from '../util.ts';
 import { describeParam, paramMeta } from '../../core/param-meta.ts';
 
-export const usage = 'ave list [transitions|effects|text-animations|easings|clip-types] [--json]';
+export const usage = 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers] [--json]';
 
 /** Short human description of a zod schema (params of plugins). */
 export function describeSchema(s: any): string {
@@ -68,10 +68,12 @@ export async function listCmd(argv: string[]): Promise<number> {
       description: e.description,
       category: e.category ?? 'basic',
       engine: engine(e),
+      ...(e.legacy ? { legacy: e.legacy } : {}),
       defaultEase: e.defaultEase,
       params: { duration: 'number (seconds, required)', ease: `easing name = "${e.defaultEase}"`, align: '"center" | "start" | "end" = "center"', ...params(e.params) },
     })),
-    effects: r.effects.list().map((e) => ({ name: e.name, description: e.description, category: e.category ?? 'basic', engine: engine(e), params: params(e.params) })),
+    effects: r.effects.list().map((e) => ({ name: e.name, description: e.description, category: e.category ?? 'basic', engine: engine(e), ...(e.legacy ? { legacy: e.legacy } : {}), params: params(e.params) })),
+    'html-drivers': r.htmlDrivers.list().map((e) => ({ name: e.name, description: e.description, ...(e.vendor ? { library: e.vendor.lib } : {}) })),
     'text-animations': r.textAnimations.list().map((e) => ({
       name: e.name,
       description: e.description,
@@ -92,7 +94,7 @@ export async function listCmd(argv: string[]): Promise<number> {
   for (const [kind, items] of Object.entries(sel)) {
     out(`${kind}:`);
     for (const it of items as any[]) {
-      out(`  ${it.name}${it.unit ? ` [${it.unit}]` : ''}${it.track ? ` [${it.track} track]` : ''}${it.category ? ` [${it.category}, ${it.engine}]` : ''} — ${it.description}`);
+      out(`  ${it.name}${it.unit ? ` [${it.unit}]` : ''}${it.track ? ` [${it.track} track]` : ''}${it.category ? ` [${it.category}, ${it.engine}]` : ''}${it.library ? ` [loads ${it.library}]` : ''}${it.legacy ? ` [legacy: use ${it.legacy}; not in the library]` : ''} — ${it.description}`);
       if (it.params) for (const [k, v] of Object.entries(it.params)) out(`      ${k}: ${v}`);
     }
     out('');

@@ -1,0 +1,98 @@
+// The document an HTML clip's iframe loads (/html/<asset>/index.html): the clip's HTML with the
+// clip runtime's prelude, base CSS, the project's fonts and the driver's library put first into
+// <head>, and its scripts made inert (the page runs them after the fonts are loaded; see
+// src/web/html-clip.ts). Relative URLs resolve against /html/<asset>/f/ = the HTML file's folder.
+import fs from 'node:fs';
+import { reg } from '../core/hub.ts';
+import { clipDocument } from '../core/html-doc.ts';
+import type { AssetInfo, RProject } from '../core/types.ts';
+
+/**
+ * Runs before anything else in the clip document. Nothing in a clip may depend on the wall clock or
+ * on unseeded randomness: Math.random is a seeded stream (seeded by the page before the document's
+ * scripts and again before every seek), requestAnimationFrame never fires, 2D canvases rasterize on
+ * the CPU, errors are collected for the page, and window.ave is the clip API.
+ */
+export const CLIP_PRELUDE = `(function () {
+  'use strict';
+  var w = window;
+  var s = 0x9e3779b9 >>> 0;
+  Math.random = function random() {
+    s = (s + 0x6d2b79f5) >>> 0;
+    var t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  w.__aveSeed = function (k) { s = k >>> 0; };
+  w.__aveErrors = [];
+  w.addEventListener('error', function (e) {
+    w.__aveErrors.push({ message: String(e.message), file: e.filename || '', line: e.lineno || 0, col: e.colno || 0, stack: e.error && e.error.stack ? String(e.error.stack) : '' });
+  });
+  w.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    w.__aveErrors.push({ message: 'unhandled promise rejection: ' + (r && r.message ? r.message : String(r)), file: '', line: 0, col: 0, stack: r && r.stack ? String(r.stack) : '' });
+  });
+  // what the document (or a library such as GSAP: "Missing plugin?") warns about reaches the tool
+  var cw = console.warn;
+  console.warn = function () {
+    try { (w.__aveWarnings = w.__aveWarnings || []).push('console.warn: ' + Array.prototype.map.call(arguments, String).join(' ')); } catch (e) {}
+    return cw.apply(console, arguments);
+  };
+  w.requestAnimationFrame = function () { return 0; };
+  w.cancelAnimationFrame = function () {};
+  var hc = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+    if (type === '2d') attrs = Object.assign({ willReadFrequently: true }, attrs || {});
+    else if (type === 'webgl' || type === 'webgl2') attrs = Object.assign({ preserveDrawingBuffer: true }, attrs || {});
+    return hc.call(this, type, attrs);
+  };
+  if (w.OffscreenCanvas) {
+    var oc = OffscreenCanvas.prototype.getContext;
+    OffscreenCanvas.prototype.getContext = function (type, attrs) {
+      if (type === '2d') attrs = Object.assign({ willReadFrequently: true }, attrs || {});
+      return oc.call(this, type, attrs);
+    };
+  }
+  w.ave = {
+    vars: {}, time: 0, frame: 0, duration: 0, fps: 30, width: 0, height: 0, clipId: '',
+    __timelines: [], __seek: [],
+    timeline: function (tl) { this.__timelines.push(tl); return tl; },
+    onSeek: function (fn) { if (typeof fn === 'function') this.__seek.push(fn); },
+    warn: function (m) { (w.__aveWarnings = w.__aveWarnings || []).push(String(m)); }
+  };
+})();`;
+
+/** CSS transitions run on the wall clock: never in a clip. The page is transparent and unscrolled. */
+export const CLIP_BASE_CSS =
+  'html,body{margin:0;padding:0;background:transparent;width:100%;height:100%;overflow:hidden}' +
+  '*,*::before,*::after{transition:none!important;caret-color:transparent!important}';
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+export function buildClipDocument(asset: AssetInfo, project: RProject | undefined, driverName: string, fontFamilies: Set<string> | null): string {
+  const info = asset.html!;
+  const text = info.inline ?? fs.readFileSync(asset.path, 'utf8');
+  const driver = reg().htmlDrivers.get(driverName);
+  const parts: string[] = [];
+  parts.push('<meta charset="utf-8">');
+  parts.push(`<base href="/html/${asset.id}/f/">`);
+  parts.push(`<script id="ave-prelude">${CLIP_PRELUDE}</script>`);
+  parts.push(`<style id="ave-base">${CLIP_BASE_CSS}</style>`);
+  const faces = (project?.fonts ?? [])
+    .map((f) => {
+      const a = project!.assets[f.asset];
+      if (!a) return '';
+      return `@font-face{font-family:"${f.family.replace(/"/g, '')}";src:url("${a.url}");font-weight:${f.weight};font-style:${f.style};font-display:block}`;
+    })
+    .filter(Boolean);
+  if (faces.length) parts.push(`<style id="ave-fonts">${faces.join('\n')}</style>`);
+  if (driver?.vendor) {
+    for (const file of driver.vendor.files(info)) parts.push(`<script src="/vendor/${esc(driver.vendor.lib)}/${esc(file)}"></script>`);
+    if (driver.vendor.setup) parts.push(`<script id="ave-driver-setup">${driver.vendor.setup}</script>`);
+  }
+  return clipDocument(text, info, parts.join('\n'), {
+    // an allowRemote clip keeps the font stylesheets of families the project does not provide
+    keepFontLinks: fontFamilies ? (url) => info.fontLinks.some((l) => l.url === url && l.families.some((f) => !fontFamilies.has(f.toLowerCase()))) : undefined,
+  });
+}

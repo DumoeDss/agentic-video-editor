@@ -1,0 +1,201 @@
+# HTML clips: HTML / CSS / SVG + animation as a layer
+
+An `html` clip shows a document — markup, CSS, SVG, and script such as a GSAP timeline — as an
+ordinary layer: position, scale, opacity, blend modes, effects, masks, transitions, groups and
+adjustment layers apply to it like to any clip. Every frame the document is **put at the clip
+time** and turned into pixels, so the same frame is the same picture in the preview, in `ave frame`
+and in `ave render`, in any order and in any worker.
+
+```json
+{ "id": "title", "type": "html", "src": "html/title.html", "start": 0, "duration": 4,
+  "vars": { "title": "光影之间 Between Light", "accent": "#ffb86b" } }
+```
+
+Inline, without a file (`css` and `js` are added to the markup):
+
+```json
+{ "id": "live", "type": "html", "start": 4, "duration": 4,
+  "html": "<div class=\"badge\">LIVE</div>",
+  "css": ".badge { … animation: pulse 1s infinite alternate } @keyframes pulse { … }" }
+```
+
+Examples: `examples/e10-html.json` with `examples/html/title.html` (mixed Chinese/English title,
+GSAP + SplitText + DrawSVG), `lower-third.html` (GSAP, `window.__timelines`) and `chart.html` (its own
+seek function, animated values).
+
+| field | default | meaning |
+|---|---|---|
+| `src` / `html` | one of them | an `.html` file (relative to the project file) or inline markup (a fragment or a whole document) |
+| `css`, `js` | – | added to an inline `html` |
+| `driver` | `"auto"` | how the document is put at the clip time, see [drivers](#drivers) |
+| `vars` | – | values for the variables the document declares, see [variables](#variables) |
+| `raster` | `"auto"` | `"foreignObject"`, `"htmlInCanvas"` (or `"auto"`: HTML-in-Canvas when the project enables it), see [rasterizers](#rasterizers) |
+| `size` | the canvas | the layout box in CSS pixels (= project pixels) |
+| `allowRemote` | `false` | allow `http(s)://` resources (off: clips render offline) |
+| `seed` | the clip id | seed of the clip's `Math.random` |
+| `pixelRatio` | `1` | render resolution multiplier (2 = supersampled) |
+| `sequential` | `false` | render the clip's frames in time order (documents with history; see modules.md) |
+
+## The document
+
+Any HTML: a fragment (`<div>…</div><style>…</style><script>…</script>`) or a full document. The page
+is transparent; `html, body` fill the box. Relative URLs (images, stylesheets, fonts, scripts) are
+files next to the HTML file; nothing may come from the network unless `allowRemote` is set. GSAP
+loaded from a CDN (`<script src="https://cdn.jsdelivr.net/npm/gsap@3…/dist/gsap.min.js">`, also its
+plugins) is recognized and replaced by the tool's own GSAP — nothing is downloaded.
+
+**When things run.** The document's scripts run **after** it has loaded and after the fonts it names
+in its CSS are loaded (so text can be measured and split correctly), in document order. Handlers for
+`DOMContentLoaded` / `load` run too (the events are replayed after the scripts). `window.ave` is
+there from the start:
+
+| `ave.…` | meaning |
+|---|---|
+| `vars` | the variables' values (numbers follow their keyframes every frame) |
+| `time`, `frame` | the clip time of the frame being drawn |
+| `duration`, `fps`, `width`, `height`, `clipId` | the clip |
+| `timeline(tl)` | register a GSAP timeline that follows the clip time (returns it) |
+| `onSeek((t, vars) => …)` | register a function called with the clip time every frame |
+| `warn(message)` | report a problem (shown by `render`, `check` and the preview) |
+
+## Drivers
+
+A driver puts the document at the clip time. `ave list html-drivers` lists them; the registry is
+`src/plugins/html-drivers/` (one file per driver, one line in `index.ts`).
+
+| driver | when | what it does |
+|---|---|---|
+| `gsap` | `"auto"` picks it when the document uses GSAP | loads GSAP into the clip (`gsap` and the plugins the code names: SplitText, DrawSVGPlugin, MorphSVGPlugin, MotionPathPlugin, TextPlugin, ScrambleTextPlugin, CustomEase …), stops GSAP's ticker, and every frame puts the clip's timelines at the clip time |
+| `css` | `"auto"` for documents without GSAP | CSS animations and Web Animations (`element.animate`) are paused and set to the clip time |
+| `custom` | `"auto"` when the document registers a seek function and uses no GSAP | the document positions itself: `ave.onSeek((t, vars) => …)` or `window.__seek = (t) => …` |
+
+CSS / Web Animations pinning and `ave.onSeek` functions are active for **every** clip, whatever the
+driver (otherwise CSS animations would run on the wall clock).
+
+**Which GSAP animations follow the clip time:** timelines registered with `ave.timeline(tl)` or in
+`window.__timelines = { id: tl }` (the convention of hyperframes compositions); otherwise every
+**paused** top-level timeline (`gsap.timeline({ paused: true })`); otherwise — when nothing is paused
+or registered — every top-level animation, from its own start. Anything outside is **frozen** at its
+start, with a warning.
+
+**GSAP is replaceable.** It is an optional npm dependency, loaded only into the iframes of clips that
+use it (never into the tool's own pages). Without it — `AVE_GSAP=off`, `npm install --omit=optional`,
+or the `gsap` line removed from `src/plugins/html-drivers/index.ts` — everything else works and a
+clip that uses GSAP fails validation:
+
+```
+error: tracks[1].clips[0].src: html/title.html needs the "gsap" driver (it uses gsap), but GSAP is turned off (AVE_GSAP=off): clips that use GSAP cannot be rendered in this setup
+```
+
+GSAP's license is **not open source**: see THIRD_PARTY_NOTICES.md before distributing the tool.
+
+## Determinism rules
+
+What the clip runtime does for you, and what remains the document's job:
+
+| problem (measured in the spike, REPORT.md §1.1) | what the runtime does | check |
+|---|---|---|
+| `Math.random`, `gsap.utils.random`, `stagger: { from: "random" }`, `"random(…)"` differ per page / worker | `Math.random` is a seeded stream (seed = clip id or `seed`), seeded before the scripts run and again before every frame | `ave check` |
+| GSAP initializes a tween on its first render: random/function-based values would depend on which frame was rendered first | **warm-up**: right after the scripts, every timeline is played to the clip end and back once, with the clip's seed | `ave check` |
+| tweens outside the timeline run on the wall clock | GSAP's ticker is stopped before the document runs; animations outside the clip's timelines stay frozen at their start | warning: `N GSAP animation(s) are outside the clip's … timeline(s) and stay frozen` |
+| CSS transitions interpolate on the wall clock | `transition: none !important` on everything | – |
+| CSS animations / Web Animations run on the wall clock | paused and set to the clip time every frame | – |
+| `seek(t)` skips callbacks; other ways of seeking depend on the order | every frame: rewind to 0 **without** callbacks, then play to `t` **with** callbacks; at t = 0 to 1e-6, so a zero-length `tl.set()` at 0 always applies | – |
+| text measured before its font loaded (SplitText …) | the fonts the document names are loaded before its scripts; text that needs a font that is still loading is waited for before drawing | warning when a named font is missing |
+| `repeatRefresh` re-randomizes in rendering order | – (cannot be fixed) | warning (static and at run time): remove it |
+| callbacks (`onStart`, `onUpdate`, `call()`) that change the page: going back does not undo them | – | warning with the count; use `tl.set(el, {…})` for state changes |
+| `requestAnimationFrame` | never fires | warning |
+| `setTimeout` / `setInterval`, `Date.now()`, `performance.now()`, `crypto.getRandomValues` | – | warnings with the line |
+| 2D canvases inside the document move between GPU and CPU | every 2D canvas in a clip rasterizes on the CPU | – |
+
+Not detectable, so: **anything a script computes must depend only on the clip time and the vars** —
+not on what was drawn before, the frame rate of the machine, the network, or the wall clock. Run
+**`ave check <project>`** after writing a document: it renders sample frames in two separate
+browsers (in order / shuffled) and names the clip that differs.
+
+## Rasterizers
+
+| | `foreignObject` (default) | `htmlInCanvas` |
+|---|---|---|
+| needs | any Chrome | `"browser": {"features": ["html-in-canvas"]}` (Chrome's CanvasDrawElement; started with it by the tool) |
+| how | the body is cloned (images and `<canvas>` contents inlined as data: URIs, values of running CSS/Web Animations written into the clone) and drawn as an SVG `<foreignObject>` image with the document's CSS (url()s and the fonts **in use** inlined) | Chrome paints the document itself (`drawElementImage`) into a CPU canvas |
+| shows | HTML, CSS, SVG, images, 2D/WebGL canvases (as pictures) | everything Chrome paints (incl. animated pseudo-elements) |
+| limits | animations of `::before` / `::after` are not shown (warning); web fonts are embedded in every frame (large CJK fonts make it slow — prefer installed fonts or subsetted files) | experimental Chrome API (may change); the document's body content is placed inside a `<canvas layoutsubtree>` (selectors like `body > .x` do not match) |
+
+Without the capability a `htmlInCanvas` clip falls back to `foreignObject` with a warning. **The
+preview** runs in your own Chrome, which normally lacks HTML-in-Canvas: for such projects paused
+frames are rendered by the headless renderer (the warm daemon) and shown in the preview — exactly
+the exported frame, ~0.2–0.5 s per new frame — while playback shows the `foreignObject` version.
+Projects without `htmlInCanvas` clips are drawn in the preview itself (same Chrome build: the same
+pixels as the export).
+
+## Variables
+
+A document declares its variables in a JSON block:
+
+```html
+<script type="application/json" data-ave-vars>
+{ "title":  { "type": "text",   "default": "Hello", "description": "the headline" },
+  "accent": { "type": "color",  "default": "#ff7ab6" },
+  "value":  { "type": "number", "default": 42, "min": 0, "max": 100 },
+  "logo":   { "type": "image",  "default": "logo.png" },
+  "dark":   { "type": "bool",   "default": false } }
+</script>
+```
+
+The clip gives values in `"vars"`; **numbers can have keyframes** (`"value": [{"t": 0, "v": 10}, {"t": 2, "v": 80}]`)
+unless declared `"animatable": false`. The document reads them as:
+
+- CSS custom properties on `<html>`: `var(--accent)`, `var(--value)` (a number), `var(--title)` (a quoted string), `var(--logo)` (`url("…")`);
+- bindings: `<h1 data-ave-text="title">` gets the text before the scripts run (so SplitText splits the real text), `<img data-ave-src="logo">` the image;
+- `ave.vars.title` in scripts, and the `vars` argument of `ave.onSeek`.
+
+Image values in the project are paths relative to the project file; defaults in the document are
+relative to the HTML file. Validation checks names (did-you-mean), types, ranges and colors:
+
+```
+error: tracks[0].clips[0].vars.titel: t.html declares no var "titel" (did you mean "title"?); its vars: title, accent, value, logo
+error: tracks[0].clips[0].vars.value: var "value" (number, t.html:14): 11 is above its maximum 10
+```
+
+In the editor (`ave preview`) the inspector of an HTML clip lists the variables: text fields write
+the file while you type (the picture follows ~0.3 s later), colors, images and bools on change,
+numbers with a slider and ◆/◇ keyframe buttons.
+
+## Isolation
+
+Each HTML clip runs in **its own iframe** (same origin as the page): its own document, CSS, global
+variables, GSAP instance and timelines. Two clips with the same class names, the same global
+variable names or the same file do not affect each other (checked by the acceptance test). An edit
+in the editor keeps the clips it does not change running.
+
+## Checks and errors
+
+`validate` (static): the file exists; every script parses (`file:line`); local files it references
+exist; remote resources are errors unless `allowRemote` (each with its line); font stylesheets from
+Google Fonts are dropped when the project provides the families (`fonts` or `fontMap`), errors
+otherwise; the driver exists and its library is available; vars as above; the determinism warnings
+above.
+
+At run time, errors name the clip, the frame and the place in the document:
+
+```
+error: HTML clip "chart" (E:\…\html\chart.html) failed in render() at clip frame 36 (project frame 291): seek: html/chart.html:43:13: TypeError: Cannot read properties of null (reading 'style')
+```
+
+## Performance
+
+Measured with `node scripts/bench-html.ts` (1920×1080, one worker, 300 frames, three interleaved
+rounds, medians; other renders were running on the machine at the same time, so absolute times are
+high): the background alone **30.9 ms/frame**; with the animated full-screen title
+(`examples/html/title.html`) **40.5 ms/frame (+9.6 ms)**; with a static full-screen HTML card
+**32.6 ms/frame (+1.7 ms)**. Per animated frame the clip itself spends ≈0.8 ms putting the
+document at the time, ≈0.4 ms cloning/serializing, ≈3 ms decoding the SVG and ≈1 ms drawing; the
+rest is compositing a full-size layer. (The spike measured ≈30 ms for a 1600×640 title.)
+
+- **Unchanged pictures are not rasterized again**: when the serialized document is the same as the
+  clip's previous frame, the previous picture is reused (the static card: 1 raster in 300 frames).
+- HTML clips draw straight into the picture the renderer composites (no read-back / copy).
+- A clip's box is the whole canvas by default: give small elements (badges, bugs) a `size` and
+  `position` so less is drawn.
+- Each worker loads each HTML clip once (≈0.1–0.7 s: the document, its fonts and scripts).

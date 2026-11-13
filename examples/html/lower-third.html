@@ -1,0 +1,51 @@
+<!doctype html>
+<!--
+  Lower third: name + role bar (an HTML clip, see docs/html-clips.md). GSAP timeline in
+  window.__timelines (the convention hyperframes compositions use); clip-path text reveal.
+  Variables: name, role, accent, x (horizontal position, px, animatable).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<script type="application/json" data-ave-vars>
+{
+  "name":   { "type": "text",   "default": "林小雨 Lin Xiaoyu" },
+  "role":   { "type": "text",   "default": "动态设计师 · Motion Designer" },
+  "accent": { "type": "color",  "default": "#5ad1c8" },
+  "x":      { "type": "number", "default": 120, "min": 0, "max": 1200, "description": "left edge of the bar (px)" }
+}
+</script>
+<style>
+  :root { --accent: #5ad1c8; --x: 120; }
+  body { font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif; }
+  .lt { position: absolute; left: calc(var(--x) * 1px); bottom: 150px; }
+  .bar { position: relative; display: inline-block; padding: 22px 46px 22px 40px; background: rgba(12, 16, 24, .82);
+         border-radius: 4px 18px 18px 4px; box-shadow: 0 18px 50px rgba(0, 0, 0, .45); overflow: hidden; }
+  .bar::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 8px; background: var(--accent); }
+  .name { margin: 0; font-size: 60px; font-weight: 700; color: #fff; letter-spacing: .01em; white-space: nowrap; }
+  .role { margin: 6px 0 0; font-size: 30px; font-weight: 400; color: rgba(255, 255, 255, .78); letter-spacing: .06em; white-space: nowrap; }
+  .reveal { display: block; clip-path: inset(0 100% 0 0); }
+  .tag { position: absolute; left: 40px; top: -42px; padding: 6px 14px; border-radius: 6px; background: var(--accent); color: #0b1418;
+         font-size: 20px; font-weight: 700; letter-spacing: .2em; }
+</style>
+</head>
+<body>
+  <div class="lt">
+    <div class="tag">ON AIR</div>
+    <div class="bar">
+      <p class="name"><span class="reveal" data-ave-text="name">Name</span></p>
+      <p class="role"><span class="reveal" data-ave-text="role">Role</span></p>
+    </div>
+  </div>
+<script>
+  const tl = gsap.timeline({ paused: true, defaults: { ease: 'expo.out' } });
+  tl.from('.bar', { xPercent: -110, opacity: 0, duration: 0.9 }, 0)
+    .from('.tag', { y: 20, opacity: 0, duration: 0.5, ease: 'back.out(2)' }, 0.35)
+    .to('.name .reveal', { clipPath: 'inset(0 0% 0 0)', duration: 0.8, ease: 'power3.out' }, 0.3)
+    .to('.role .reveal', { clipPath: 'inset(0 0% 0 0)', duration: 0.8, ease: 'power3.out' }, 0.5)
+    // out
+    .to('.lt', { x: -60, opacity: 0, duration: 0.5, ease: 'power2.in' }, 3.4);
+  window.__timelines = { main: tl };
+</script>
+</body>
+</html>

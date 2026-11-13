@@ -10,3 +10,4 @@ export { default as module } from './module.ts';
 export { default as path } from './path.ts';
 export { default as comp } from './comp.ts';
 export { default as adjustment } from './adjustment.ts';
+export { default as html } from './html.ts';

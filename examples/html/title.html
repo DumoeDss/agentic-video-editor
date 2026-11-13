@@ -1,0 +1,64 @@
+<!doctype html>
+<!--
+  Title card, mixed Chinese / English (an HTML clip, see docs/html-clips.md).
+  GSAP timeline (paused: the clip time drives it), SplitText per character, DrawSVG underline.
+  Variables: title, subtitle, kicker, accent — set them in the project ("vars") or in the editor.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<script type="application/json" data-ave-vars>
+{
+  "kicker":   { "type": "text",  "default": "ROUND 8 · HTML CLIPS", "description": "small line above the title" },
+  "title":    { "type": "text",  "default": "光影之间 Between Light", "description": "the title (Chinese and Latin mix freely)" },
+  "subtitle": { "type": "text",  "default": "每一帧都由时间轴决定 · every frame is set by the timeline" },
+  "accent":   { "type": "color", "default": "#ffb86b", "description": "underline and kicker color" }
+}
+</script>
+<style>
+  :root { --accent: #ffb86b; }
+  body { font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif; color: #fff; }
+  .wrap { position: absolute; left: 0; right: 0; top: 330px; text-align: center; }
+  .kicker { display: inline-block; font-size: 26px; font-weight: 600; letter-spacing: .42em; color: var(--accent);
+            padding-left: .42em; text-transform: uppercase; }
+  .title { margin: 26px 0 0; font-size: 132px; font-weight: 700; line-height: 1.12; letter-spacing: .01em; white-space: nowrap;
+           text-shadow: 0 10px 40px rgba(0, 0, 0, .55); }
+  .title .ch { display: inline-block; will-change: transform; }
+  .title .ch.cjk { font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-weight: 700; letter-spacing: .04em; }
+  .line { display: block; margin: 18px auto 0; width: 980px; height: 40px; overflow: visible; }
+  .sub { margin: 18px 0 0; font-size: 34px; font-weight: 400; letter-spacing: .08em; color: rgba(255, 255, 255, .78); }
+  .glow { position: absolute; left: 50%; top: 520px; width: 1500px; height: 520px; margin-left: -750px; margin-top: -260px; border-radius: 50%;
+          background: radial-gradient(closest-side, rgba(255, 184, 107, .28), rgba(255, 120, 160, .10) 55%, rgba(0, 0, 0, 0)); filter: blur(30px); }
+</style>
+</head>
+<body>
+  <div class="glow"></div>
+  <div class="wrap">
+    <div class="kicker" data-ave-text="kicker">ROUND 8</div>
+    <h1 class="title" data-ave-text="title">Title</h1>
+    <svg class="line" viewBox="0 0 980 40" xmlns="http://www.w3.org/2000/svg">
+      <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" style="stop-color: var(--accent); stop-opacity: 0"/><stop offset=".25" style="stop-color: var(--accent)"/><stop offset=".75" stop-color="#ff7ab6"/><stop offset="1" stop-color="#ff7ab6" stop-opacity="0"/></linearGradient></defs>
+      <path class="stroke" d="M10 26 C 220 6, 420 34, 560 20 S 860 10, 970 22" fill="none" stroke="url(#g)" stroke-width="6" stroke-linecap="round"/>
+    </svg>
+    <p class="sub" data-ave-text="subtitle">subtitle</p>
+  </div>
+<script>
+  const title = document.querySelector('.title');
+  const split = SplitText.create(title, { type: 'chars', charsClass: 'ch' });
+  // CJK characters get their own font settings
+  for (const c of split.chars) if (/[　-鿿＀-￯]/.test(c.textContent)) c.classList.add('cjk');
+
+  const tl = gsap.timeline({ paused: true, defaults: { ease: 'power3.out' } });
+  tl.from('.glow', { opacity: 0, scale: 0.7, duration: 1.6, ease: 'power2.out' }, 0)
+    .from('.kicker', { opacity: 0, letterSpacing: '1.1em', duration: 1.0 }, 0.1)
+    .from(split.chars, { opacity: 0, yPercent: 70, rotationX: -80, transformPerspective: 700, filter: 'blur(12px)', duration: 0.8, stagger: 0.045 }, 0.35)
+    .fromTo('.stroke', { drawSVG: '50% 50%' }, { drawSVG: '0% 100%', duration: 1.1, ease: 'power2.inOut' }, 0.9)
+    .from('.sub', { opacity: 0, y: 16, duration: 0.8 }, 1.3)
+    // out
+    .to(split.chars, { opacity: 0, y: -30, filter: 'blur(8px)', duration: 0.45, stagger: 0.02, ease: 'power2.in' }, 3.15)
+    .to(['.kicker', '.sub', '.line'], { opacity: 0, duration: 0.4, ease: 'power2.in' }, 3.25)
+    .to('.glow', { opacity: 0, duration: 0.6 }, 3.3);
+  ave.timeline(tl);
+</script>
+</body>
+</html>

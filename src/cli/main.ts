@@ -28,11 +28,12 @@ const USAGE = {
   audio: 'ave audio <project.json> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]',
   render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--json]',
   preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',
-  list: 'ave list [transitions|effects|text-animations|easings|clip-types] [--json]',
+  list: 'ave list [transitions|effects|text-animations|easings|clip-types|html-drivers] [--json]',
   init: 'ave init <new-project.json> [--width 1920] [--height 1080] [--fps 30] [--force]',
   daemon: 'ave daemon [status|stop] [--json]',
   cache: 'ave cache [status | clear [vframes|vindex|probe|audio|bundle|tmp|all] | prune | limit [size]] [--json]',
   gpu: 'ave gpu [--json]',
+  check: 'ave check <project.json> [--frames N] [--scale s] [--json]',
 };
 
 const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage: string; about: string }> = {
@@ -48,6 +49,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   init: { run: lazy('init', 'initCmd'), usage: USAGE.init, about: 'write a minimal starter project' },
   daemon: { run: lazy('daemon', 'daemonCmd'), usage: USAGE.daemon, about: 'status / stop of the warm render daemon that `frame` keeps for 10 idle minutes' },
   cache: { run: lazy('cache', 'cacheCmd'), usage: USAGE.cache, about: 'cache size per kind, clear it, or set the size limit of extracted video frames (LRU eviction)' },
+  check: { run: lazy('check', 'checkCmd'), usage: USAGE.check, about: 'determinism self-check: sample frames in two separate browsers (in order / shuffled); names the module/HTML clip that differs' },
   gpu: { run: lazy('gpu', 'gpuCmd'), usage: USAGE.gpu, about: 'which WebGL implementation (GPU or software) headless Chrome uses for module clips; AVE_GPU switches it' },
 };
 
@@ -88,7 +90,7 @@ async function main(): Promise<number> {
       .replace(/^(?:page|frame)\.evaluate: (?:Error: )?/, '')
       .replace(/\[ave:\w+:(?:retry|fatal):[^\]]*\] ?/g, '') // classification tags of render pages
       .split('\n')
-      .filter((l) => !/^\s+at .*(\/bundle\/(render|preview)\.js|<anonymous>)/.test(l)) // the tool's own page code
+      .filter((l) => !/^\s+at .*(\/bundle\/(render|preview)(\.[0-9a-f]+)?\.js|<anonymous>)/.test(l)) // the tool's own page code
       .filter((l) => !/^\s+at /.test(l) || (!seen.has(l) && !!seen.add(l)))
       .join('\n');
     err(`error: ${msg}`);

@@ -93,6 +93,8 @@ export type EffectCategory = 'basic' | 'color' | 'light' | 'blur' | 'film' | 'st
 export interface TransitionDef extends EntryBase {
   /** zod shape of the extra params accepted next to {type, duration, ease, align} */
   params: z.ZodRawShape;
+  /** kept for existing projects but not offered in the library: the name of what replaces it */
+  legacy?: string;
   /** easing applied to progress when the project does not specify one */
   defaultEase: string;
   /** canvas 2D transition (CPU; identical on every machine) */
@@ -115,6 +117,8 @@ export interface EffectEnv {
 
 export interface EffectDef extends EntryBase {
   params: z.ZodRawShape;
+  /** kept for existing projects but not offered in the library: the name of what replaces it */
+  legacy?: string;
   /**
    * CSS filter function(s) appended to ctx.filter, e.g. `blur(4px)`.
    * Lengths in params are project pixels: multiply by env.scale.
@@ -213,7 +217,7 @@ export interface ClipTypeDef extends EntryBase {
   /** full zod schema of the clip object (use helpers from src/core/schema-parts.ts) */
   schema: z.ZodType;
   /** if the clip has `src`, what kind of media it must be */
-  media?: 'video' | 'image' | 'audio' | 'module' | 'comp';
+  media?: 'video' | 'image' | 'audio' | 'module' | 'comp' | 'html';
   /** box size when `size` is omitted: full canvas, required, or measured at render time (text) */
   defaultSize: 'canvas' | 'required' | 'measured';
   /** true when draw() paints with one drawing operation, so opacity/filters apply directly */
@@ -237,4 +241,34 @@ export interface ClipTypeDef extends EntryBase {
    * line-height slack). Used by `ave layout` / `frame --boxes` for overlap checks; default = the box.
    */
   ink?(clip: RClip, env: DrawEnv): { x: number; y: number; w: number; h: number } | null;
+}
+
+// ---------------------------------------------------------------- HTML clip animation drivers
+/** A driver attached to one HTML clip's document. */
+export interface HtmlDriverInstance {
+  /** put the document at clip time `t` (seconds); must not depend on the previous position */
+  seek(t: number): void;
+  /** length of the animation (seconds) when the driver knows it */
+  duration?(): number | undefined;
+}
+
+export interface HtmlDriverEnv {
+  /** report a determinism / usage problem (shown by `ave render`, `ave check`, the preview) */
+  warn(message: string): void;
+}
+
+/**
+ * An animation driver for HTML clips (src/plugins/html-drivers/). It runs in the page, on the clip's
+ * iframe window, after the document's scripts ran. CSS animations / Web Animations are always pinned
+ * to the clip time and ave.onSeek(fn) hooks always run, whatever the driver.
+ */
+export interface HtmlDriverDef extends EntryBase {
+  /**
+   * A library the driver loads into the clip's document before its scripts: files of a vendor folder
+   * the tool serves (src/server/vendor.ts), and a setup script run right after them.
+   */
+  vendor?: { lib: string; files(info: import('./html-doc.ts').HtmlDocInfo): string[]; setup?: string };
+  /** "auto" picks the first driver whose detect() says the document needs it */
+  detect?(info: import('./html-doc.ts').HtmlDocInfo): boolean;
+  attach(win: any, env: HtmlDriverEnv): HtmlDriverInstance;
 }
