@@ -10,7 +10,20 @@ renderer failed. Every command has `--json` for machine-readable output.
 ave probe media/a.mp4 media/b.mov media/song.mp3
 ```
 
-Read: duration, size, fps, whether there is audio, rotation, HDR. Plan clip lengths from it: a `video`
+Read: duration, size, fps, whether there is audio, rotation, HDR. Then look and listen — no project
+needed:
+
+```sh
+ave frame media/a.mp4 --sheet auto -o out/a.png
+ave audio media/song.mp3
+ave frame media/song.mp3 --sheet 8 --waveform -o out/song.png
+ave beats media/song.mp3
+```
+
+`frame` on a media file shows it as it is (12 frames over it with `--sheet auto`); `audio` measures a song
+to its end; `beats` gives the tempo, the first downbeat, the sections (bar lines where the music changes)
+and the strongest hits, and prints the `"bpm"`, `"beatOffset"` and `"markers"` to paste into the project
+(a low confidence means: check it on the `--waveform` sheet). Plan clip lengths from it: a `video`
 clip longer than its media holds the last frame (a warning says by how much). Give `in` (the source
 in-point) to skip a slate or a bad start. Vertical phone video: a 1080×1920 canvas, or `fit: "contain"`
 on a landscape canvas.
@@ -75,6 +88,7 @@ wrong crops (`fit`, `crop`, `anchor`).
 
 ```sh
 ave layout film.json --time 4.2
+ave layout film.json --every 1
 ave layout film.json --time 1,4.2,8 --json
 ```
 
@@ -82,9 +96,11 @@ Every visible clip with its box in canvas pixels after position, anchor, scale a
 measured text (`ink` = where the glyphs really are). Warnings name overlaps and text past an edge, with
 the pixels. Fix by moving `position`, setting `anchor`, a smaller `fontSize`, or `maxWidth` to wrap.
 
-What `layout` does not see: the **picture content**. It compares clip boxes, so a text over a logo, a sign
-or lettering that is part of the footage, or over a bright sky, is "no overlap" — check those on the
-frames. A full-frame or full-width background (≥ 90 % of the canvas, e.g. a gradient scrim behind
+It also renders the frames with text twice (with and without the texts) and reports text that is **hard
+to read** on the picture right behind it — white on a bright sky, a caption on a busy shot — with the
+contrast, the area and the fix. `--every 1` samples the whole film and prints only the problems: run it
+after every round of edits. What it does not see: a text over a logo, a sign or lettering that is part of
+the footage, when the contrast is fine — check those on the frames. A full-frame or full-width background (≥ 90 % of the canvas, e.g. a gradient scrim behind
 captions) and an element fully inside another (a text on its card) are not reported as overlaps.
 
 ## audio — the sound, in numbers
@@ -143,6 +159,15 @@ ave render film.json -o out/film.mp4
 ave render film.json -o out/part.mp4 --from 10 --to 20
 ```
 
-`--preview` is half size with a fast encode: watch the timing and the sound. The full render uses several
-browsers in parallel; it prints warnings again (audio level, held frames). A human can follow along in the
+`--preview` is half size with a fast encode. The first render of a film extracts its video frames and
+starts the render browsers (seconds to a minute), later renders reuse both — a first `--preview` can take
+longer than a later full render. The render prints warnings again (audio level, held frames). Then check
+the file itself, not the project:
+
+```sh
+ave frame out/film.mp4 --every 1 --width 240 -o out/check.png
+ave audio out/film.mp4
+```
+
+Slow motion that stutters (`speed` < 1 repeats source frames): `"frameBlend": true` on the video clip. A human can follow along in the
 editor: `ave preview film.json` opens a page at `http://127.0.0.1:4870/` that reloads when the file changes.

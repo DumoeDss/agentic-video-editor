@@ -95,7 +95,15 @@ node ave.mjs frame <project.json> --sheet <N> -o <sheet.png> [--from t] [--to t]
 node ave.mjs frame <project.json> --every <sec> -o <sheet.png> [--from t] [--to t] …
 node ave.mjs frame <project.json> --at 1,4.0,10.967 -o <sheet.png> …          # chosen times on one sheet
 node ave.mjs frame <project.json> --sheet auto -o <sheet.png> [--waveform] …    # clip starts + transition midpoints
+node ave.mjs frame media/a.mp4 --sheet auto -o a.png                          # a media file as it is (12 frames over it)
 ```
+- **A media file** instead of a project — footage, a song (a dark frame with `--waveform`), the mp4 a render
+  made: it is shown as it is (its size, fps and length; a project of its own in `<cache>/media-projects`).
+  `--sheet auto` then takes 12 frames over it. The same works for `ave audio` and `ave scope`, so the finished
+  film can be checked as a file: `ave frame out/film.mp4 --every 1 --width 240 -o out/check.png`,
+  `ave audio out/film.mp4`.
+- `--width` is the width of **each thumbnail** (default 400; 320 with 5 columns), not of the sheet. A sheet
+  stays under 8000 px wide and 40 megapixels: larger requests get smaller thumbnails and a note.
 - `--sheet auto`: one thumbnail shortly after every visual clip starts (`min(0.5 s, half its length)`;
   starts closer than ~0.35 s are merged) and one in the middle of every transition — the frames to check
   scene changes. Each thumbnail is numbered and labeled with why it was picked (`start s2-head, s2-code` /
@@ -143,7 +151,8 @@ Typical cost without the daemon: ~2 s to start Chrome + ~0.1 s per 1080p frame +
 ## layout — boxes and collisions
 
 ```
-node ave.mjs layout <project.json> --time <t> [--time <t> …] [--all] [--json]
+node ave.mjs layout <project.json> --time <t> [--time <t> …] [--all] [--no-contrast] [--json]
+node ave.mjs layout <project.json> --every <sec> [--no-contrast] [--json]      # sample the whole film: only the problems
 ```
 Every clip visible at the time, in draw order (groups indented), with its box on the canvas after
 position/anchor/scale/rotation/groups, the **measured** text size and the area its glyphs actually cover
@@ -161,8 +170,18 @@ frame 30 @ 00:01.000 — 4 visible clip(s), canvas 1280×720
     overlap: "num" and "head" overlap by 8×41 px at x 201–209, y 173–214 (same track "t", both text)
 ```
 - Overlaps: visible clips (opacity ≥ 0.05) whose areas (text: ink) partly cover each other, on the same
-  or different tracks. Not reported: full-canvas backgrounds (≥ 90 % of the canvas), one element fully
-  inside another (a text on its card) unless both are texts, and the two sides of a running transition.
+  or different tracks. Not reported: full-canvas backgrounds (≥ 90 % of the canvas — this includes a
+  full-width gradient scrim behind captions), one element fully inside another (a text on its card)
+  unless both are texts, and the two sides of a running transition.
+- **Readability** (`readability:` warnings): the frames with text are rendered twice — as they are and
+  with every text clip invisible — and each text clip's glyphs are compared with the pixels right around
+  them in the final frame (where a shadow, a stroke or a plate would be). A contrast below 3:1 (4.5:1 for
+  text under ~28 px at 1080p), or an outline that mostly touches areas as bright as the text, is reported
+  with the area and what to do: `hard to read: "title" 1.7:1 against the picture right around it (needs
+  3:1 …)`. This sees the picture (a title on a bright sky), which box geometry cannot; it covers `text`
+  clips (not the text inside HTML clips). `--no-contrast` skips the two renders. `--json`: `readability`
+  per frame (`id, ratio, need, touching, busy, rect, message`).
+- `--every <sec>`: frames over the whole film; the output lists only the problems, and a summary.
 - Off-canvas: the area runs past an edge, or is entirely outside.
 - `--json`: `{ ok, file, canvas, frames: [{ frame, time, items: [{ id, type, track, trackIndex, groups,
   path, local, opacity, size{w,h}, corners[[x,y]×4], bounds{x,y,w,h}, ink?, text?, group?, transition? }],
@@ -173,8 +192,10 @@ frame 30 @ 00:01.000 — 4 visible clip(s), canvas 1280×720
 ## audio — levels without rendering pictures
 
 ```
-node ave.mjs audio <project.json> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]
+node ave.mjs audio <project.json | media> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]
 ```
+A media file (a song, a video, the mp4 a render made) is measured as it is, to its end — a project is
+measured **up to its duration** (the end of its last picture, or `duration`).
 Mixes the audio exactly as `render` does (including the [master stage](schema.md#master-audio-loudness-normalization-and-limiter)) and measures it:
 
 ```
@@ -201,6 +222,30 @@ warning: audio: the mix is quiet: -24.8 LUFS integrated, …; add "audio": {"lou
   samplePeakAt, oversBeforeLimiter}, output{integrated, loudnessRange, momentaryMax, shortTermMax,
   samplePeakDb, truePeakDb, truePeakAt}, tracks[{id, integrated, samplePeakDb}], clips[{id, track, start,
   end, integrated, samplePeakDb}], levels{step, start, mix[], tracks{id: []}}, warnings[], files }`.
+
+## beats — tempo, downbeat, sections and hits of a song
+
+```
+node ave.mjs beats <audio or video file> [--json]
+```
+Reads the sound (offline, deterministic) and prints the tempo, the first downbeat (`beatOffset`), the
+number of beats and bars, the sections (bar lines where loudness and timbre change) and the strongest
+hits with their beat, then the fields for the project:
+
+```
+tempo    120 BPM · beat 0.500 s · bar 2.000 s (4/4) · confidence 0.84
+downbeat first at 0 s (beat 0) · 69 beats, 18 bars
+sections (where loudness and timbre change, on bar lines)
+  bar 0    0:00.00–0:08.00  -11.5 dB
+  bar 4    0:08.00–0:24.00  -9.7 dB  change 0.37
+  …
+for the project:
+  "bpm": 120, "beatOffset": 0,
+  "markers": {"section2":"4bar","section3":"12bar","hit":"24b"}
+```
+A fixed grid (ave's beat grid is one tempo): music that speeds up or slows down drifts. The bar phase is a
+4/4 guess from the low end and harmonic changes; a low `confidence` (speech, free time, noise) means:
+check by ear or on `ave frame <song> --sheet 8 --waveform`. `--json` adds every beat and downbeat time.
 
 ## render — mp4
 

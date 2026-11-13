@@ -7,6 +7,8 @@
 - 同名替换：把新文件用同样的名字放进 `media/`（或工程里写的位置），编辑器自动重新载入。
 - 换文件名：把片段的 `"src"` 改成新文件（路径相对于工程文件）。
 - 素材比片段短时，最后一帧会定格，校验会警告差多少秒；把片段改短，或者用 `"in"`（素材入点，秒）从更早的地方开始。
+- 先看素材：`node ave.mjs frame media/a.mp4 --sheet auto -o a.png` 直接给一段视频出联系表（不需要工程），`node ave.mjs audio media/song.mp3` 量一首歌的响度。
+- 慢放（`"speed"` 小于 1）有顿挫感时，给视频片段加 `"frameBlend": true`：每一帧由前后两帧按比例混合，更顺滑、稍软。
 - 竖拍的手机视频放进横屏工程：`"fit": "contain"`（完整显示，两边透明）或 `"cover"`（铺满，裁掉多余部分，默认）。
 
 ## 改字幕、标题
@@ -31,6 +33,8 @@
 { "id": "c2", "type": "video", "src": "media/b.mp4", "duration": "2b" }   // 2 拍长
 { "start": "@drop", … }                                                   // 放在标记处
 ```
+
+配乐的速度和第一个强拍不用自己量：`node ave.mjs beats media/music.mp3` 会给出速度、第一个强拍、段落和最强的重音，并直接打印可以填进工程的 `bpm`、`beatOffset` 和 `markers`。
 
 把镜头放在依次排列的轨道上（`"sequence": true`），每个镜头的长度用拍子写，切点自然落在拍点上。拖动片段时也会吸附到拍点。`node ave.mjs info 工程.json` 会列出每个时间换算成的秒数和帧号。
 
@@ -76,9 +80,12 @@ node ave.mjs render 工程.json -o 小样.mp4 --preview     # 半尺寸、快速
 node ave.mjs render 工程.json -o 片段.mp4 --from 10 --to 20
 ```
 
-导出时会再报告一次警告（定格、响度），没有警告再交付。交付前用联系表和响度复查一遍：
+导出时会再报告一次警告（定格、响度），没有警告再交付。交付前直接检查成片文件本身：
 
 ```
-node ave.mjs frame 工程.json --every 1 --width 240 -o 检查.png
-node ave.mjs audio 工程.json
+node ave.mjs frame 成片.mp4 --every 1 --width 240 -o 检查.png
+node ave.mjs audio 成片.mp4
+node ave.mjs layout 工程.json --every 1
 ```
+
+第三条按秒抽样整部片子，列出重叠、出画和难以看清的文字。

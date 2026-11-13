@@ -24,22 +24,25 @@ The full reference, one document or heading at a time: `ave guide ref schema`, `
 
 ```sh
 ave probe media/a.mp4 media/song.mp3     # 1 what the media is: length, size, fps, audio
+ave frame media/a.mp4 --sheet auto -o out/a.png   #   look at a clip (12 frames over it; no project needed)
+ave beats media/song.mp3                 #   tempo, first downbeat, sections, hits → "bpm", "beatOffset", markers
 ave init film.json --template promo      # 2 a commented project with placeholder media (ave list templates)
 ave validate film.json                   # 3 errors name the JSON path, what was found, what is expected
 ave info film.json                       #   every clip with its resolved start/end
 ave frame film.json --sheet auto -o out/sheet.png        # 4 look: a frame after every cut and transition
 ave frame film.json --time 2.5 --boxes -o out/f.png      #   one frame, with clip boxes drawn
-ave layout film.json --time 2.5          # 5 boxes in pixels; overlaps and off-canvas text
+ave layout film.json --every 1           # 5 overlaps, text off the canvas, text hard to read on the picture
 ave audio film.json                      # 6 loudness, peaks, per-track levels
 ave scope film.json --time 2.5           # 7 exposure, clipping, color casts (when grading)
 ave check film.json                      # 8 determinism (only for HTML / module / lyric clips)
 ave render film.json -o out/draft.mp4 --preview   # 9 fast half-size draft
 ave render film.json -o out/film.mp4              # 10 the film
+ave frame out/film.mp4 --every 1 --width 240 -o out/check.png   # 11 check the file itself (and: ave audio out/film.mp4)
 ```
 
 Repeat 3–7 after every edit. Fix every `error`; read every `warning` (they are about real problems:
-a quiet mix, media too short for its clip, missing fonts, unused styles; `layout` adds text off the
-canvas and overlaps). Look at the pictures you render — a valid file can still be an ugly or unreadable
+a quiet mix, media too short for its clip or its transition, missing fonts, unused styles; `layout`
+adds overlaps, text off the canvas and text hard to read on the picture behind it). Look at the pictures you render — a valid file can still be an ugly or unreadable
 film. Details per step: `ave guide loop`.
 
 ## A project in one screen

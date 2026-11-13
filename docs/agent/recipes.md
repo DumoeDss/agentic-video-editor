@@ -105,7 +105,8 @@ One style, one clip per caption on a sequence track: each caption starts where t
 
 ## beat-cut — cuts on the beat
 
-`bpm` + `beatOffset` (the time of the first downbeat in the song) make a grid; `"2b"` is two beats long,
+`bpm` + `beatOffset` (the time of the first downbeat in the song: `ave beats media/music.mp3` prints both,
+and markers for the sections and the strongest hit) make a grid; `"2b"` is two beats long,
 `"8b"` as an end is beat 8. A marker names the drop; the white flash sits on it.
 
 ```jsonc project

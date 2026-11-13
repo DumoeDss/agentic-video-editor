@@ -21,7 +21,7 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
 | clip type | fields |
 |---|---|
 | (visual) | `position` `anchor` `size` `scale` `rotation` `opacity` `radius` `flipX` `flipY` `blend` `filters` `grade` `transitionIn` `mask` `motionBlur` `rotateX` `rotateY` `perspective` |
-| `video` | `src` `in` `speed` `fit` `crop` `colorSpace` `volume` `muted` `pan` `eq` |
+| `video` | `src` `in` `speed` `frameBlend` `fit` `crop` `colorSpace` `volume` `muted` `pan` `eq` |
 | `image` | `src` `fit` `crop` `colorSpace` |
 | `text` | `text` `fontFamily` `fontSize` `fontWeight` `fontStyle` `color` `align` `lineHeight` `letterSpacing` `maxWidth` `stroke` `shadow` `background` `animIn` `animOut` `counter` `highlight` `underline` `strike` |
 | `shape` | `shape` `fill` `stroke` |
@@ -59,7 +59,7 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
 - **Audio editing** — `in` is the source in-point (seconds into the file); `duration` or `end` how much
   is used; `speed` changes the tempo (pitch kept). Two clips of the same song on one track, the second
   with `"crossfade": 0.3`, cut a song shorter: the crossfade is centered on the cut (each clip plays
-  0.15 s beyond it). `volume` is a linear factor (`0.5` ≈ −6 dB, `2` ≈ +6 dB); `fadeIn` / `fadeOut` in
+  0.15 s beyond it; `ave info` shows it). `volume` is a linear factor (`0.5` ≈ −6 dB, `2` ≈ +6 dB); `fadeIn` / `fadeOut` in
   seconds. Recipe: `ave guide recipes music-edit`.
 - **Placement** — `position` puts the `anchor` point (fractions of the box, default `[0.5, 0.5]`) at canvas
   pixels; `"anchor": [0, 0.5]` + `"align": "left"` for left-aligned text.

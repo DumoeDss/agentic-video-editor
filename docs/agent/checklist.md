@@ -12,8 +12,8 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
    text on a bright or busy area needs help: a `shadow`, a `background` plate, a darker picture under it
    (`filters: [{ "type": "brightness", "value": 0.6 }]`) or a dark gradient band behind it (`scrim` in
    `ave guide fields`). Look at the frame where the picture is brightest, not at the first frame.
-   `ave layout` cannot see the picture: text over a logo, a sign or lettering in the footage is "no
-   overlap" there — only the frames show it.
+   `ave layout film.json --every 1` reports text hard to read on the picture behind it; a text over a logo
+   or lettering in the footage with enough contrast still needs a look at the frames.
 4. **Nothing collides.** `ave layout` lists overlaps; `--boxes` shows them in red. A caption and a lower
    third at the same time need different heights.
 5. **Rhythm.** Shots of 2–5 s for most films (shorter on music, longer for interviews); cuts on beats when
@@ -34,9 +34,9 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
 11. **The end.** The last frame is intended (an end card, or a fade to black), the music ends with it,
     nothing runs past the project's `duration`.
 12. **Look at the whole film.** You cannot watch a video, so sample it: a sheet every second over the
-    whole film (`ave frame film.json --every 1 --width 240 -o out/every.png`), the cuts and transitions
-    (`--sheet auto --waveform`), and `ave audio film.json` for the sound. After the render, read the
-    warnings it prints (held frames, audio level) once more.
+    whole film, the cuts and transitions (`--sheet auto --waveform`), the sound — and after the render, the
+    same on the finished file itself (`ave frame out/film.mp4 --every 1 --width 240 -o out/check.png`,
+    `ave audio out/film.mp4`), plus the warnings the render prints (held frames, audio level).
 
 ## Mistakes we made before
 
