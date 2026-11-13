@@ -765,18 +765,34 @@ await step('round-3 examples (groups/comp, paths, masks, effects, text, beats, r
   return lines.join('\n');
 });
 
-/** Largest private memory (MB) of our headless Chrome browser processes (they hold the uploaded frames' blob storage). */
-function browserProcessMB(): number {
-  const r = spawnSync(
-    'powershell',
-    [
-      '-NoProfile',
-      '-Command',
-      `Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'agent-video-editor' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { [int]($_.PrivatePageCount/1MB) }`,
-    ],
-    { encoding: 'utf8', windowsHide: true },
-  );
-  return Math.max(0, ...r.stdout.split(/\s+/).filter(Boolean).map(Number));
+/**
+ * Largest private memory (MB) of our headless Chrome browser processes (they hold the uploaded frames'
+ * blob storage). Three outcomes kept apart: a reading (`mb`, may be 0), no such process right now
+ * (`none`: Chrome not started yet, or between batches), and a failed query (`failed`: PowerShell/WMI
+ * errors, timeouts, output that is not a number) — retried twice before it counts as failed.
+ */
+type MemSample = { kind: 'mb'; mb: number } | { kind: 'none' } | { kind: 'failed'; error: string };
+function browserProcessMB(): MemSample {
+  let error = '';
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const r = spawnSync(
+      'powershell',
+      [
+        '-NoProfile',
+        '-Command',
+        `$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'agent-video-editor' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { [int]($_.PrivatePageCount/1MB) }; 'end'`,
+      ],
+      { encoding: 'utf8', windowsHide: true, timeout: 20000 },
+    );
+    const words = (r.stdout ?? '').split(/\s+/).filter(Boolean);
+    // the query ran to its end ('end' printed) and every other word is a number
+    if (!r.error && r.status === 0 && words[words.length - 1] === 'end' && words.slice(0, -1).every((w) => /^\d+$/.test(w))) {
+      const vals = words.slice(0, -1).map(Number);
+      return vals.length ? { kind: 'mb', mb: Math.max(...vals) } : { kind: 'none' };
+    }
+    error = r.error ? r.error.message : `exit ${r.status}: ${(r.stderr || r.stdout || '').trim().split('\n')[0].slice(0, 160)}`;
+  }
+  return { kind: 'failed', error };
 }
 
 await step('heavy module clip, long film: 936 frames at 1080p in ONE worker with flat memory; cut uploads retried; lost WebGL context recovered or explained', async () => {
@@ -813,18 +829,30 @@ await step('heavy module clip, long film: 936 frames at 1080p in ONE worker with
   child.stdout!.on('data', (d) => (so += d));
   child.stderr!.on('data', (d) => (se += d));
   let peak = 0;
+  const samples = { mb: 0, none: 0, failed: 0, lastError: '' };
   const done = new Promise<number>((res) => child.on('close', (c) => res(c ?? -1)));
   for (;;) {
     const r = await Promise.race([done, new Promise<null>((res) => setTimeout(() => res(null), 3000))]);
     if (r !== null) break;
-    peak = Math.max(peak, browserProcessMB());
+    const s = browserProcessMB();
+    if (s.kind === 'mb') {
+      samples.mb++;
+      peak = Math.max(peak, s.mb);
+    } else if (s.kind === 'none') samples.none++;
+    else {
+      samples.failed++;
+      samples.lastError = s.error;
+    }
   }
   const code = await done;
   assert(code === 0, `render failed (exit ${code}):\n${se.slice(-1500)}`);
   const frames = sh('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', mp4]).stdout.trim();
   assert(frames === '936', `frames in the mp4: ${frames}`);
-  assert(peak > 0 && peak < 1000, `browser process memory peaked at ${peak} MB (blob storage not released?)`);
-  lines.push(`1920x1080 936 frames, --parallel 1: ok in ${((Date.now() - t0) / 1000).toFixed(1)} s; 936 frames in the mp4; render browser process peaked at ${peak} MB (before the fix: grew 3.1 MB per frame to 2 GB, upload failed at ~frame 690)`);
+  const sampled = `${samples.mb} reading(s), ${samples.none} with no render browser, ${samples.failed} failed quer${samples.failed === 1 ? 'y' : 'ies'}${samples.lastError ? ` (last: ${samples.lastError})` : ''}`;
+  // not measured is not the same as measured 0 MB
+  assert(samples.mb > 0, `the render browser's memory was never measured: ${sampled}`);
+  assert(peak > 0 && peak < 1000, `browser process memory peaked at ${peak} MB (${sampled}; blob storage not released?)`);
+  lines.push(`1920x1080 936 frames, --parallel 1: ok in ${((Date.now() - t0) / 1000).toFixed(1)} s; 936 frames in the mp4; render browser process peaked at ${peak} MB over ${sampled} (before the fix: grew 3.1 MB per frame to 2 GB, upload failed at ~frame 690)`);
 
   // 2) uploads cut by the server: retried inside the page (2 cuts) and as a whole batch (5 cuts)
   const short = (extra: string[], env: Record<string, string>) => spawnSync(process.execPath, ['ave.mjs', 'render', film, '--from', '13', '--to', '14.5', ...extra], { encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env } });
