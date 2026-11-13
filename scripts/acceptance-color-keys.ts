@@ -82,6 +82,15 @@ export async function colorKeySteps(step: Step, h: Helpers): Promise<void> {
       assert(Math.hypot(got.x - want[0], got.y - want[1]) < 2 && Math.abs(got.n / area - 1) < 0.05, `t ${t}: key centroid ${got.x.toFixed(1)},${got.y.toFixed(1)} (${got.n} px), expected ${want.map((v: number) => v.toFixed(1))} (${Math.round(area)} px)`);
       lines.push(`t ${t} s: the window (keyframed in the clip) is at ${got.x.toFixed(1)}, ${got.y.toFixed(1)} on the canvas, expected ${want.map((v: number) => v.toFixed(1)).join(', ')} through the clip's position / scale ${scale.toFixed(3)} / rotation 15° (area ${got.n} px, expected ${Math.round(area)})`);
     }
+    // a cropped clip (a source rectangle, cover): windows stay in the box, whatever part of the source it shows
+    const cropped = write('keys-crop.json', film({ clipGrade: [{ type: 'primary', offset: [0, 0, 0, 2], windows: [{ type: 'ellipse', center: [960, 200], radius: 80 }] }] }));
+    const cj = JSON.parse(fs.readFileSync(cropped, 'utf8'));
+    cj.tracks[0].clips[0].crop = { rect: [200, 100, 480, 270] };
+    fs.writeFileSync(cropped, JSON.stringify(cj, null, 1));
+    ave('frame', cropped, '--time', '1', '--matte', 'shot:0', '-o', path.join(dir, 'keys-crop.png'));
+    const cc = centroid(path.join(dir, 'keys-crop.png'), 1280, 720);
+    assert(Math.hypot(cc.x - 960, cc.y - 200) < 1.5 && Math.abs(cc.n / (Math.PI * 80 * 80) - 1) < 0.05, `cropped clip: key at ${cc.x.toFixed(1)},${cc.y.toFixed(1)} (${cc.n} px), expected 960,200`);
+    lines.push(`a clip cropped to a source rectangle: its window stays where the box says (${cc.x.toFixed(1)}, ${cc.y.toFixed(1)}, expected 960, 200)`);
     // qualifier × window: reds, only in the top half (the test clip's red bar is at the left)
     const qw = write('keys-qw.json', film({ clipGrade: [{ type: 'primary', saturation: 0, qualifier: { hue: { center: 103, width: 30, soft: 10 } }, windows: [{ type: 'rect', rect: [0, 0, 1280, 360] }] }] }));
     ave('frame', qw, '--time', '1', '--matte', 'shot:0', '-o', path.join(dir, 'keys-qw.png'));

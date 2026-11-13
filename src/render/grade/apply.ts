@@ -361,12 +361,12 @@ function sourceBox(clip: RClip, local: number, env: DrawEnv, box: Box, nw: numbe
   const dims = clip.type === 'comp' ? env.project.comps?.[clip.asset!] : env.project.assets[clip.asset!];
   const srcW = dims?.width ?? nw;
   const srcH = dims?.height ?? nh;
-  const crop = p.crop ?? {};
-  const cv = (v: any) => (v === undefined ? 0 : (evalAnim(v, local) as number));
-  const l = cv(crop.left);
-  const t = cv(crop.top);
-  const sw = srcW * (1 - l - cv(crop.right));
-  const sh = srcH * (1 - t - cv(crop.bottom));
+  // the same crop as the drawing (fractions, a source rect, or an aspect + center: src/core/crop.ts)
+  const c = cropAt(p.crop, local, srcW, srcH, box.w, box.h);
+  const l = c.l;
+  const t = c.t;
+  const sw = srcW * (1 - l - c.r);
+  const sh = srcH * (1 - t - c.b);
   const dest = fitRect(p.fit ?? 'cover', box, sw, sh);
   const ax = ((srcW / nw) * dest.w) / sw;
   const ay = ((srcH / nh) * dest.h) / sh;
