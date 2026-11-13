@@ -315,6 +315,24 @@ Handling (timeline):
 - **Add**: *+ Clip* (text, color, shape, media from disk) at the playhead on the selected picture
   track; *+ Track*; drop a media file on the picture. Media files are copied into `assets/` next to the
   project (never overwriting).
+- **Library (7C)**: the *Library* tab next to *Inspector* lists every transition and effect (GPU and
+  2D alike; text animations and title components will join the same panel). Search box (name,
+  description, category), kind chips, category chips; each card shows a thumbnail that plays on hover.
+  Apply by **dragging**: a transition onto the cut between two picture clips (the seam lights up), an
+  effect onto a clip or a group, an effect onto empty space of a picture track = a new **adjustment
+  layer** there (3 s from the drop point, frame-aligned; it changes everything drawn below it).
+  **Click** a card = apply to the selection (a selected cut, or the clip after it, gets the transition;
+  a selected clip gets the effect; with nothing selected an effect becomes an adjustment layer at the
+  playhead on the top picture track).
+- **Transitions on the timeline (7C)**: a bow-tie marker over each cut with a `transitionIn` (label =
+  type). Click selects it (inspector: type, duration, alignment, easing, parameters with keyframes,
+  remove); drag a marker **edge** = duration, drag its **body** = alignment (before the cut `end`, on
+  it `center`, after it `start`).
+- **Effects on clips (7C)**: clips with filters show an `fx` badge (count). The inspector's *Effects*
+  list per clip/group/adjustment layer: on/off checkbox (`"enabled": false`, kept in the file),
+  ↑/↓ = order (the chain runs top to bottom), ✕ = delete, *+ Effect* menu; parameters are sliders with
+  ◆/◇ keyframe buttons like the transform. Adjustment layers are drawn hatched and have opacity
+  instead of a transform.
 
 How edits are written:
 - Only the edited value's characters change (comments, field order, formatting and line endings stay);
@@ -345,7 +363,11 @@ code, so it always matches what `validate` accepts. Transitions and effects show
 category and engine (`[wipe, gpu]`: a WebGL shader, see [shaders.md](shaders.md); `2d`: canvas on the
 CPU); `--json` adds `category` and `engine` fields. The same table as a document: [fx-library.md](fx-library.md)
 (`node scripts/gen-fx-docs.ts`). `node scripts/fx-overview.ts` renders every transition and effect into
-contact sheets (`out/r7/overview/`), `node scripts/bench-gpu.ts` measures the GPU path at 1080p.
+contact sheets (`out/r7/overview/`: transitions at in/mid/out on dark live action and on flat
+graphics, effects original vs. effect on dark / graphic / bright pictures, a looks sheet and
+`looks-check.txt`), `node scripts/bench-gpu.ts` measures the GPU path at 1080p, and
+`node scripts/bench-film.ts <project>` renders a project with and without its GPU effects at 1/2/4
+workers.
 
 ## daemon
 

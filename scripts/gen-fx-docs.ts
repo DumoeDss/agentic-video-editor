@@ -7,6 +7,7 @@ import '../src/core/registries.ts';
 import { reg } from '../src/core/hub.ts';
 import { describeParam, paramMeta } from '../src/core/param-meta.ts';
 import { describeSchema } from '../src/cli/commands/list.ts';
+import { DROP_IN } from '../src/plugins/effects/drop-in.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const esc = (s: string) => s.replace(/\|/g, '\\|');
@@ -31,13 +32,14 @@ for (const kind of ['transitions', 'effects'] as const) {
   const cats = [...new Set(list.map((e) => e.category ?? 'basic'))].sort();
   lines.push(`## ${kind === 'transitions' ? 'Transitions' : 'Effects'} (${list.length})`, '');
   if (kind === 'transitions') lines.push('Every transition also takes `duration` (s, required), `ease` and `align` (see [schema.md](schema.md#transitions)).', '');
-  else lines.push('Used in `"filters": [...]` of clips, groups and adjustment layers; applied in order.', '');
+  else lines.push('Used in `"filters": [...]` of clips, groups and adjustment layers; applied in order. *Library drop-in*: what the editor writes when the effect is dropped from the library, where that differs from the defaults (`src/plugins/effects/drop-in.ts`).', '');
   for (const c of cats) {
     lines.push(`### ${c}`, '', '| name | engine | what it does | parameters |', '|---|---|---|---|');
     for (const e of list.filter((x) => (x.category ?? 'basic') === c)) {
       const ps = Object.entries(e.params as Record<string, unknown>).map(([k, s]) => param(k, s));
       const ease = kind === 'transitions' ? `default ease \`${e.defaultEase}\`; ` : '';
-      lines.push(`| \`${e.name}\` | ${e.gpu || e.custom ? 'gpu' : '2d'} | ${esc(e.description)} | ${ease}${ps.join('<br>') || '–'} |`);
+      const drop = kind === 'effects' && DROP_IN[e.name] ? `<br>*library drop-in*: \`${esc(JSON.stringify(DROP_IN[e.name]))}\`` : '';
+      lines.push(`| \`${e.name}\` | ${e.gpu || e.custom ? 'gpu' : '2d'} | ${esc(e.description)} | ${ease}${ps.join('<br>') || '–'}${drop} |`);
     }
     lines.push('');
   }

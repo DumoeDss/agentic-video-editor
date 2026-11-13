@@ -406,7 +406,7 @@ Transitions composite whole track layers, so a transition on an overlay track (e
 
 ## Filters / effects
 
-`"filters": [ { "type": "blur", "radius": 8 }, { "type": "saturation", "value": 1.3 } ]` — applied in order. Parameters are animatable.
+`"filters": [ { "type": "blur", "radius": 8 }, { "type": "saturation", "value": 1.3 } ]` — applied in order. Parameters are animatable. Any entry can carry `"enabled": false`: kept in the file, not applied.
 
 | type | params | notes |
 |---|---|---|
@@ -425,6 +425,7 @@ Transitions composite whole track layers, so a transition on an overlay track (e
 | `pixelate` | `size` px (12) | mosaic; animate down to 1 to resolve |
 | `directionalBlur` | `angle`, `distance` px (24), `samples` (12) | linear motion blur (a static smear; for real movement see [motion blur](#motion-blur)) |
 | `zoomBlur` | `amount` 0–1 (0.15), `center` `[x, y]` fractions, `samples` | radial blur |
+| `motionTrail` | `count` (5), `interval` s (0.04), `decay` (0.55) | fading copies of the clip at earlier moments follow it (clips and groups; a pure function of time) |
 
 `glow`, `grain`, `rgbSplit`, `pixelate`, `directionalBlur`, `zoomBlur` work on the clip's pixels after
 it is drawn (on a group: on the whole scene). Everything is deterministic: the same frame renders the

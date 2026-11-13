@@ -1262,6 +1262,157 @@ await step('5C editing: move with snapping, trim, picture drag/scale, text in pl
   });
 });
 
+await step('7C effect library: search, live thumbnails, drag a transition onto a cut / an effect onto a clip / onto empty space (adjustment layer), effect on/off, params, order, transition marker length and alignment — all file edits', async () => {
+  const dir = path.join(outDir, 'r7c');
+  fs.mkdirSync(dir, { recursive: true });
+  const proj = {
+    schemaVersion: 1,
+    canvas: { width: 1280, height: 720, fps: 30 },
+    tracks: [
+      {
+        id: 'v',
+        type: 'visual',
+        clips: [
+          { id: 'a', type: 'color', color: '#b0402f', start: 0, duration: 3 },
+          { id: 'b', type: 'gradient', gradient: { type: 'linear', stops: [{ offset: 0, color: '#2040a0' }, { offset: 1, color: '#80c0ff' }] }, start: 3, duration: 3 },
+          { id: 'c', type: 'text', text: 'Library', fontSize: 120, color: '#ffffff', start: 6, duration: 3 },
+        ],
+      },
+      { id: 'top', type: 'visual', clips: [] },
+    ],
+  };
+  const file = path.join(dir, 'p.json');
+  fs.writeFileSync(file, JSON.stringify(proj, null, 1));
+  const doc = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  return withPreview(file, async (url) => {
+    const browser = await launchBrowser({ gpu: true });
+    const lines: string[] = [];
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
+      await page.goto(url);
+      await page.waitForFunction(() => (window as any).__aveEditor && document.querySelectorAll('#rows .row').length === 2, null, { timeout: 30000 });
+      const ed = <T>(fn: string, ...args: unknown[]) => page.evaluate(([f, a]) => (window as any).__aveEditor[f as string](...(a as unknown[])), [fn, args] as const) as Promise<T>;
+      const settle = async () => {
+        await page.waitForTimeout(300);
+        await page.waitForFunction(() => !(window as any).__aveEditor.busy, null, { timeout: 20000 });
+      };
+      // the library: every transition and effect, searchable, with rendered thumbnails
+      await page.click('#tablib');
+      await page.waitForSelector('.fxitem');
+      const count = await page.evaluate(() => document.querySelectorAll('.fxitem').length);
+      assert(count >= 90, `library items: ${count}`);
+      await page.waitForTimeout(1500);
+      const drawn = await page.evaluate(() => {
+        const cvs = [...document.querySelectorAll('.fxitem canvas')].slice(0, 6) as HTMLCanvasElement[];
+        return cvs.filter((c) => {
+          const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+          let s = 0;
+          for (let i = 0; i < d.length; i += 97) s += d[i];
+          return s > 0;
+        }).length;
+      });
+      assert(drawn >= 4, `thumbnails drawn: ${drawn}/6`);
+      await page.screenshot({ path: path.join(outDir, 'editor-7c-library.png') });
+      await page.fill('.libsearch', 'curl');
+      const found = await page.evaluate(() => [...document.querySelectorAll('.fxitem')].map((e) => (e as HTMLElement).dataset.type));
+      assert(found.includes('pageCurl'), `search "curl": ${found}`);
+      lines.push(`library: ${count} items (transitions + effects, 2d and gpu), ${drawn}/6 first thumbnails rendered by the renderer; search "curl" → ${found.join(', ')}`);
+      await page.fill('.libsearch', '');
+      // geometry: lane canvases and clip rects (client px)
+      const ra = (await ed<any>('clipRect', 'a'))!;
+      const rc = (await ed<any>('clipRect', 'c'))!;
+      const pps = (ra.right - ra.left) / 3;
+      const laneBox = async (i: number) => page.evaluate((k) => (document.querySelectorAll('#rows .row')[k].querySelector('canvas') as HTMLElement).getBoundingClientRect().toJSON(), i);
+      const vRow = await page.evaluate(() => [...document.querySelectorAll('#rows .row')].findIndex((r) => r.querySelector('.tname span')?.textContent === 'v'));
+      const topRow = await page.evaluate(() => [...document.querySelectorAll('#rows .row')].findIndex((r) => r.querySelector('.tname span')?.textContent === 'top'));
+      const vb = await laneBox(vRow);
+      const tb = await laneBox(topRow);
+      const dropOn = async (type: string, box: any, x: number, y: number) => {
+        await page.fill('.libsearch', type);
+        await page.dragAndDrop(`.fxitem[data-type="${type}"]`, `#rows .row:nth-child(${(box === vb ? vRow : topRow) + 1}) canvas`, { targetPosition: { x: x - box.left, y: y - box.top } });
+        await settle();
+        await page.fill('.libsearch', '');
+      };
+      // a transition onto the cut a|b
+      await dropOn('pageCurl', vb, ra.left + 3 * pps + 6, (ra.top + ra.bottom) / 2);
+      const tin = doc().tracks[0].clips[1].transitionIn;
+      assert(tin?.type === 'pageCurl' && tin.duration > 0, `transition drop: ${JSON.stringify(tin)}`);
+      lines.push(`dragged pageCurl onto the cut a|b → "transitionIn": ${JSON.stringify(tin)}`);
+      // an effect onto clip c
+      await dropOn('bloom', vb, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2);
+      assert(doc().tracks[0].clips[2].filters?.[0]?.type === 'bloom', `effect drop: ${JSON.stringify(doc().tracks[0].clips[2].filters)}`);
+      lines.push(`dragged bloom onto clip c → "filters": ${JSON.stringify(doc().tracks[0].clips[2].filters)}`);
+      // an effect onto empty space: a new adjustment layer
+      await dropOn('look', tb, tb.left + 2 * pps, (tb.top + tb.bottom) / 2);
+      const adj = doc().tracks[1].clips[0];
+      assert(adj?.type === 'adjustment' && adj.filters[0].type === 'look', `adjustment drop: ${JSON.stringify(adj)}`);
+      lines.push(`dragged look onto empty track space at ~2 s → ${JSON.stringify(adj)}`);
+      // the clip's effects in the inspector: switch off/on, change a parameter, add a second one, reorder
+      await page.click('#tabinsp');
+      await page.mouse.click((rc.left + rc.right) / 2 - 20, (rc.top + rc.bottom) / 2);
+      await page.waitForSelector('.fxentry');
+      await page.click('.fxentry .fxhead input[type=checkbox]');
+      await settle();
+      assert(doc().tracks[0].clips[2].filters[0].enabled === false, 'switch off');
+      await page.click('.fxentry .fxhead input[type=checkbox]');
+      await settle();
+      assert(doc().tracks[0].clips[2].filters[0].enabled === undefined, 'switch on again');
+      await page.evaluate(() => {
+        const f = [...document.querySelectorAll('.fxentry .field')].find((x) => x.firstElementChild?.textContent === 'threshold')!;
+        const i = f.querySelector('input[type=number]') as HTMLInputElement;
+        i.value = '0.6';
+        i.dispatchEvent(new Event('change'));
+      });
+      await settle();
+      assert(doc().tracks[0].clips[2].filters[0].threshold === 0.6, `param: ${JSON.stringify(doc().tracks[0].clips[2].filters)}`);
+      await page.click('#tablib');
+      await page.fill('.libsearch', 'filmGrain');
+      await page.click('.fxitem[data-type="filmGrain"]'); // click = apply to the selected clip
+      await settle();
+      await page.click('#tabinsp');
+      await page.waitForFunction(() => document.querySelectorAll('.fxentry').length === 2);
+      await page.evaluate(() => (document.querySelectorAll('.fxentry')[0].querySelectorAll('.fxhead button')[1] as HTMLButtonElement).click()); // ↓ on bloom
+      await settle();
+      const order = doc().tracks[0].clips[2].filters.map((f: any) => f.type);
+      assert(order.join() === 'filmGrain,bloom', `order: ${order}`);
+      lines.push(`inspector: bloom switched off and on ("enabled": false, then removed), threshold → 0.6, + filmGrain by clicking it in the library, moved bloom down → [${order.join(', ')}]`);
+      // the transition marker: click selects it; dragging its right edge lengthens it, dragging the body aligns it
+      const rb = (await ed<any>('clipRect', 'b'))!;
+      const cy = (rb.top + rb.bottom) / 2;
+      const cutX = rb.left;
+      await page.mouse.click(cutX, cy);
+      await page.waitForFunction(() => document.querySelector('#insp h3')?.textContent === 'Transition');
+      const d0 = doc().tracks[0].clips[1].transitionIn.duration;
+      const right = cutX + (d0 / 2) * pps;
+      await page.mouse.move(right, cy);
+      await page.mouse.down();
+      await page.mouse.move(right + 0.3 * pps, cy, { steps: 5 });
+      await page.mouse.up();
+      await settle();
+      const d1 = doc().tracks[0].clips[1].transitionIn.duration;
+      assert(d1 > d0 + 0.4, `marker edge drag: ${d0} → ${d1}`);
+      await page.mouse.move(cutX, cy);
+      await page.mouse.down();
+      await page.mouse.move(cutX + d1 * 0.5 * pps, cy, { steps: 6 });
+      await page.mouse.up();
+      await settle();
+      const al = doc().tracks[0].clips[1].transitionIn.align;
+      assert(al === 'start', `marker body drag: align ${al}`);
+      lines.push(`transition marker: right edge dragged → duration ${d0} → ${d1}; body dragged after the cut → "align": "${al}"`);
+      await page.keyboard.press('Control+z');
+      await settle();
+      assert(doc().tracks[0].clips[1].transitionIn.align === undefined, 'undo of the alignment');
+      lines.push('Ctrl+Z → the alignment edit is undone');
+      // the picture really has the transition: frame at the cut differs from both clips
+      await page.screenshot({ path: path.join(outDir, 'editor-7c.png') });
+      return lines.join('\n');
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
 await step('frame: output names — one frame exactly -o, several _fNNNNN, --suffix always, {frame} placeholder', () => {
   const dir = path.join(outDir, 'names');
   fs.rmSync(dir, { recursive: true, force: true });

@@ -1,7 +1,7 @@
 // Timeline resolution: which clips/transitions are drawn at a frame, and what media they need.
 // Pure functions of (project, frame).
 import { reg } from './hub.ts';
-import { getEasing } from './anim.ts';
+import { evalDeep, getEasing } from './anim.ts';
 import type { MediaNeed, RClip, RProject, RTransition, RVisualTrack } from './types.ts';
 
 export type DrawItem =
@@ -68,6 +68,15 @@ export function frameNeeds(project: RProject, frame: number): MediaNeed[] {
     const mbv = clip.props.motionBlur;
     const mb = sub || mbv === false ? null : mbv === true ? { samples: 8, shutter: 0.5 } : mbv && typeof mbv === 'object' ? { samples: mbv.samples ?? 8, shutter: mbv.shutter ?? 0.5 } : (project.motionBlur ?? null);
     if (mb) for (let k = 0; k < mb.samples; k++) add(clip, local + ((k + 0.5) / mb.samples - 0.5) * (mb.shutter / project.fps), true);
+    // motion trail: the clip is also drawn at earlier moments
+    if (!sub)
+      for (const f of (clip.props.filters ?? []) as any[]) {
+        if (f.enabled === false) continue;
+        const e = reg().effects.get(f.type);
+        if (!e?.echo) continue;
+        const ep = e.echo(evalDeep(f, local));
+        for (let k = 1; k <= ep.count; k++) if (local - k * ep.interval >= 0) add(clip, local - k * ep.interval, true);
+      }
     if (clip.maskClip) add(clip.maskClip, local + (clip.startFrame - clip.maskClip.startFrame) / project.fps, sub);
     if (clip.children) {
       const f = groupContentFrame(clip, local, project.fps);

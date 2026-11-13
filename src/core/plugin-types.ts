@@ -146,6 +146,11 @@ export interface EffectDef extends EntryBase {
   /** the custom shader-file effect ("type": "shader") */
   custom?: true;
   category?: EffectCategory;
+  /**
+   * Echoes (motion trail): the clip is also drawn at earlier moments of its own timeline, fading.
+   * A pure function of time like motion blur: any frame renders the same, whatever came before.
+   */
+  echo?(params: any): { count: number; interval: number; decay: number };
 }
 
 export interface LayerEnv extends EffectEnv {

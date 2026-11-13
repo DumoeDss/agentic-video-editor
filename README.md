@@ -72,8 +72,9 @@ project/media, `2` usage error, `3` runtime failure (ffmpeg/Chrome).
 - [docs/cli.md](docs/cli.md) — all commands, flags, outputs, environment variables.
 - [docs/modules.md](docs/modules.md) — **module clips**: your own ES module (2D canvas or WebGL, npm packages
   such as three.js) drawn every frame as a layer; contract, determinism rules, GPU, errors.
-- [docs/shaders.md](docs/shaders.md) — **GPU transitions and effects** (WebGL shaders), adjustment layers,
-  your own `.glsl` files, color/alpha conventions, determinism, measured cost.
+- [docs/shaders.md](docs/shaders.md) — **GPU transitions and effects** (WebGL shaders: 40 built-in
+  transitions, 30 built-in effects, next to 6 + 18 canvas ones), adjustment layers, switching effects
+  off, motion trail, your own `.glsl` files, color/alpha conventions, determinism, measured cost.
   [docs/fx-library.md](docs/fx-library.md) lists every transition and effect with its parameters
   (generated); `examples/e9-gpu.json` uses them. Third-party material: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Small examples, one per capability: `examples/e1-groups/` (card groups with clipping, whole-scene
@@ -154,6 +155,11 @@ half-float post with bokeh and bloom, 12 textures): 52 s with the default 2 work
 initializes its own copy of the scene, ~1 GB of GPU memory each), 56 s with 4, 62 s with 1. The render
 browsers' memory stays flat (~0.3 GB each) however long the film.
 
+GPU transitions/effects (RTX 3080): a 16 s 1080p film with a whole-film adjustment layer of three
+effects plus GPU transitions renders in 1.02× / 1.24× / 1.14× the time of the same film without them
+(1 / 2 / 4 workers; `scripts/bench-film.ts`); per frame 28.5 ms vs 13.3 ms in the micro-benchmark
+(`scripts/bench-gpu.ts`). Software GL (`AVE_GPU=software`) is ~750 ms per such frame.
+
 First use of a video file adds a one-time frame extraction (ffmpeg, cached afterwards; ~1–3 s per
 few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the slowest effects.
 
@@ -185,17 +191,23 @@ few hundred 1080p frames). Heavy full-frame blurs and many large shadows are the
   machine-independent output. While playing, the preview renders module frames best-effort (it may skip).
 - **GPU transitions/effects** (shaders) follow the module-clip rule: identical between preview, `frame`
   and `render` on one machine, but another GPU/driver may differ in the last bits (`AVE_GPU=software`
-  for machine-independent output, ~15× slower on shader-heavy frames). Each GPU step moves a full frame to the GPU and back
-  (~8 ms up, ~7.5 ms down at 1080p); a transition followed by an adjustment layer is two such trips.
+  for machine-independent output, much slower on shader-heavy frames). The frame stays on the GPU
+  only while the stack allows it (top-level GPU transition and adjustment layers with GPU effects and
+  normal blending); a 2D layer drawn above them, a GPU effect on a single clip, a mask or a blend mode
+  costs an extra full-frame round trip (~8 ms up, ~5–7 ms down at 1080p).
   An adjustment layer at opacity < 1, with a mask, a blend mode or 2D filters puts the processed
   picture *over* the original (on transparent areas, e.g. inside a group layer, that adds up).
 - **Nested comps** mix their audio only at speed 1 (a warning says so otherwise).
 - **Editor** (`ave preview`): mixing (envelopes, fades, faders, pan, EQ, compressor, ducking, crossfades,
   monitor solo), moving/trimming clips with snapping, on-canvas move/scale/rotate, in-place text editing,
-  a property panel, and adding/deleting clips and tracks and media are editable. Not yet: rich text
+  a property panel, adding/deleting clips and tracks and media, and (7C) a transition/effect library
+  with drag-and-drop, transition markers (duration/alignment) and per-clip effect lists (on/off, order,
+  parameters with keyframes) are editable. Not yet: rich text
   (text runs) is edited in the file, not in place; a single copy made by `repeat` cannot be deleted (the
   editor refuses and says so; edit the `repeat`); while dragging on the canvas the box and values follow the mouse and the picture
-  updates on release; transitions, effects lists, masks and module code are edited in the file. What you
+  updates on release; masks, custom `.glsl` code and module code are edited in the file; library
+  thumbnails are small (160×90) previews on the current preview picture and a built-in sample
+  picture, not on the clip you will drop onto. What you
   hear while dragging follows the edit with ~0.2–1 s latency (the server re-mixes with the render code).
   Undo after the file was changed elsewhere reverts only what still holds the edit's value; otherwise it
   refuses, writes nothing and clears the history.

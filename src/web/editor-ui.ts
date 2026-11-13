@@ -9,6 +9,8 @@ import { eqResponseDb, type EqBand } from '../core/dsp.ts';
 import type { LayoutItem } from '../core/layout-check.ts';
 import type { AnimV, Key, RClip, RProject, RTrack } from '../core/types.ts';
 import { attachCanvasEditing, setAnimOp } from './editor-canvas.ts';
+import { reg } from '../core/hub.ts';
+import { addAdjustment, applyEffect, applyTransition, createLibrary, DRAG_TYPE, effectsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -106,6 +108,8 @@ export function createEditorUI(host: EditorHost) {
   let selTrack: number | null = null;
   let selMaster = false;
   let selPoint: { key: string; index: number } | null = null;
+  /** the selected transition: the id of the clip it leads into */
+  let selSeam: string | null = null;
   const solo = new Set<string>();
   const monMute = new Set<string>();
   const showAuto = new Set<string>();
@@ -611,7 +615,7 @@ export function createEditorUI(host: EditorHost) {
     }
   }
 
-  const COLORS: Record<string, string> = { video: '#3c6fb4', image: '#4f8a46', text: '#a7843a', color: '#6c5aa6', gradient: '#6c5aa6', shape: '#a2507a', group: '#56637a', module: '#2f7f86', comp: '#56637a', path: '#8a6a3a' };
+  const COLORS: Record<string, string> = { video: '#3c6fb4', image: '#4f8a46', text: '#a7843a', color: '#6c5aa6', gradient: '#6c5aa6', shape: '#a2507a', group: '#56637a', module: '#2f7f86', comp: '#56637a', path: '#8a6a3a', adjustment: '#3a4a5c' };
   const volumeOf = (c: RClip): AnimV<number> => (draftView.get(c.id)?.volume ?? c.props.volume ?? 1) as AnimV<number>;
   const fadesOf = (c: RClip) => {
     const d = draftView.get(c.id) ?? {};
@@ -681,9 +685,39 @@ export function createEditorUI(host: EditorHost) {
           g.clip();
           drawWave(g, c, x0, x1, top + lh * 0.45, lh * 0.5, 'rgba(255,255,255,.3)');
         }
+        if (c.type === 'adjustment') {
+          // an adjustment layer: diagonal hatching (it has no picture of its own)
+          g.clip();
+          g.strokeStyle = 'rgba(255,255,255,.12)';
+          g.lineWidth = 1;
+          for (let hx = x0 - lh; hx < x1; hx += 8) {
+            g.beginPath();
+            g.moveTo(hx, top + lh);
+            g.lineTo(hx + lh, top);
+            g.stroke();
+          }
+        }
         g.restore();
         if (lh >= 14) label(g, c, x0, x1, top - (lh < 20 ? 3 : 0), '#f1f3f6');
+        // effects on the clip: a small "fx" badge (dim when all are switched off)
+        const fx = (c.props.filters ?? []) as Array<{ enabled?: boolean }>;
+        if (fx.length && x1 - x0 > 26 && lh >= 12) {
+          const active = fx.filter((f) => f.enabled !== false).length;
+          g.save();
+          g.font = '600 9px "Segoe UI", system-ui, sans-serif';
+          const txt = fx.length > 1 ? `fx ${active}/${fx.length}` : 'fx';
+          const tw = g.measureText(txt).width + 6;
+          g.fillStyle = active ? 'rgba(106,168,255,.9)' : 'rgba(107,115,131,.8)';
+          g.beginPath();
+          g.roundRect(Math.min(x1, W) - tw - 4, top + 3, tw, 12, 3);
+          g.fill();
+          g.fillStyle = '#0d0f13';
+          g.fillText(txt, Math.min(x1, W) - tw - 1, top + 12);
+          g.restore();
+        }
       }
+      const lh0 = b.clipH / n;
+      drawTransitions(g, r, b.clipTop + (n - 1) * lh0, lh0);
     }
     for (const c of audioIn(t)) drawAudioClip(g, r, c, b.audTop, b.audH, W);
     if (t.type === 'audio') drawCrossfadeHandles(g, t, b.audTop, b.audH);
@@ -929,8 +963,125 @@ export function createEditorUI(host: EditorHost) {
     | { kind: 'move'; r: Row; clips: RClip[]; x0: number; moved: boolean; delta: number }
     | { kind: 'trim'; r: Row; clip: RClip; edge: 'start' | 'end'; x0: number; src: { end?: unknown; duration?: unknown; in?: unknown }; delta: number }
     | { kind: 'marquee'; x0: number; y0: number; moved: boolean; additive: boolean }
+    | { kind: 'tdur'; r: Row; b: RClip; edge: 'left' | 'right'; x0: number; dur0: number; align: string; dur: number }
+    | { kind: 'talign'; r: Row; b: RClip; x0: number; align0: string; align: string; moved: boolean }
     | { kind: 'seek' };
   let drag: Drag | null = null;
+
+  // ------------------------------------------------------------------ transitions on the timeline
+  /** the transition window of clip b (with a duration/alignment being dragged), in seconds */
+  function tinWindow(b: RClip): { s: number; e: number; align: string; dur: number } | null {
+    const tin = b.props.transitionIn as Record<string, any> | undefined;
+    if (!tin || !p) return null;
+    const dv = draftView.get(`tin:${b.id}`);
+    const dur: number = dv?.duration ?? tin.duration;
+    const align: string = dv?.align ?? tin.align ?? 'center';
+    const dF = Math.max(1, Math.round(dur * p.fps));
+    const off = align === 'start' ? 0 : align === 'end' ? dF : Math.floor(dF / 2);
+    const s = (b.startFrame - off) / p.fps;
+    return { s, e: s + dF / p.fps, align, dur };
+  }
+  function transitionAt(r: Row, x: number, y: number): { b: RClip; x0: number; x1: number } | null {
+    if (r.track.type !== 'visual' || !p) return null;
+    const bd = bands(r);
+    if (y < bd.clipTop || y > bd.clipTop + bd.clipH) return null;
+    for (const b of r.track.clips) {
+      const w = tinWindow(b);
+      if (!w) continue;
+      const x0 = xOf(w.s);
+      const x1 = Math.max(x0 + 8, xOf(w.e));
+      if (x >= x0 - 4 && x <= x1 + 4) return { b, x0, x1 };
+    }
+    return null;
+  }
+  function drawTransitions(g: CanvasRenderingContext2D, r: Row, top: number, h: number) {
+    for (const b of r.track.clips) {
+      const w = tinWindow(b);
+      if (!w) continue;
+      const x0 = xOf(w.s);
+      const x1 = Math.max(x0 + 8, xOf(w.e));
+      const xc = xOf(b.start);
+      const on = selSeam === b.id;
+      g.save();
+      g.fillStyle = on ? 'rgba(106,168,255,.30)' : 'rgba(10,12,16,.45)';
+      g.strokeStyle = on ? '#6aa8ff' : 'rgba(230,232,236,.65)';
+      g.lineWidth = 1;
+      g.beginPath();
+      // a bow tie: A fades out to the cut, B fades in from it
+      g.moveTo(x0, top + 2);
+      g.lineTo(x1, top + h - 2);
+      g.lineTo(x1, top + 2);
+      g.lineTo(x0, top + h - 2);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.strokeRect(x0 + 0.5, top + 1.5, x1 - x0 - 1, h - 3);
+      g.fillStyle = on ? '#6aa8ff' : '#e6e8ec';
+      g.fillRect(xc - 0.5, top, 1, h);
+      const name = String((b.props.transitionIn as any).type);
+      if (x1 - x0 > 54) {
+        g.font = '10px "Segoe UI", system-ui, sans-serif';
+        const tw = g.measureText(name).width;
+        g.fillStyle = 'rgba(13,15,19,.85)';
+        g.fillRect((x0 + x1) / 2 - tw / 2 - 4, top + h / 2 - 7, tw + 8, 14);
+        g.fillStyle = '#e6e8ec';
+        g.fillText(name, (x0 + x1) / 2 - tw / 2, top + h / 2 + 4);
+      }
+      g.restore();
+    }
+  }
+  type DropTarget = { kind: 'seam'; b: RClip; x: number } | { kind: 'clip'; c: RClip } | { kind: 'adjust'; t: number; x: number };
+  /** where a dragged library item would go at (x, y) of a lane */
+  function dropTarget(r: Row, x: number, y: number, kind: 'transition' | 'effect'): DropTarget | null {
+    if (!p || r.track.type !== 'visual') return null;
+    if (kind === 'transition') {
+      let best: DropTarget | null = null;
+      let bd = 26;
+      for (const b of r.track.clips) {
+        if (!leftNeighbour(p, b)) continue;
+        const sx = xOf(b.start);
+        if (Math.abs(sx - x) < bd) {
+          bd = Math.abs(sx - x);
+          best = { kind: 'seam', b, x: sx };
+        }
+      }
+      return best;
+    }
+    const c = clipAt(r, x, y);
+    if (c && reg().clipTypes.get(c.type)?.track === 'visual') return { kind: 'clip', c };
+    return { kind: 'adjust', t: Math.max(0, tOf(x)), x };
+  }
+  /** highlight of the drop target: the cut, the clip, or where an adjustment layer would start */
+  function dropHint(r: Row, t: DropTarget | null) {
+    if (!t) {
+      showSnap(null);
+      marquee.style.display = 'none';
+      return;
+    }
+    const tl = $('tl').getBoundingClientRect();
+    const lb = r.cv.getBoundingClientRect();
+    if (t.kind === 'seam' || t.kind === 'adjust') {
+      marquee.style.display = 'none';
+      showSnap(tOf(t.x));
+      return;
+    }
+    showSnap(null);
+    const x0 = Math.max(0, xOf(startTrimmed(t.c)));
+    const x1 = Math.min(lb.width, xOf(endOf(t.c)));
+    Object.assign(marquee.style, { display: 'block', left: `${lb.left - tl.left + x0}px`, top: `${lb.top - tl.top}px`, width: `${Math.max(4, x1 - x0)}px`, height: `${lb.height}px` });
+  }
+
+  function selectSeam(b: RClip | null) {
+    selSeam = b ? b.id : null;
+    if (b) {
+      sel.clear();
+      selTrack = null;
+      selMaster = false;
+    }
+    redrawAll();
+    renderInspector();
+    canvasEdit.refresh();
+  }
 
   function showTip(x: number, y: number, text: string) {
     const tl = $('tl').getBoundingClientRect();
@@ -1007,6 +1158,13 @@ export function createEditorUI(host: EditorHost) {
       const fade = c && inAud && y < b.audTop + 10 && fadeHandleAt(c, x);
       const xf = r.track.type === 'audio' && xfadeAt(r, x, y);
       const edge = c && !fade && edgeAt(c, x);
+      const tr = !pt && transitionAt(r, x, y);
+      if (tr) {
+        const atEdge = Math.abs(x - tr.x0) <= 5 || Math.abs(x - tr.x1) <= 5;
+        cv.style.cursor = atEdge ? 'ew-resize' : 'grab';
+        cv.title = `${(tr.b.props.transitionIn as any).type}: click to edit · drag an edge: length · drag it: align (before / on / after the cut)`;
+        return;
+      }
       cv.style.cursor = pt ? 'grab' : fade || xf ? 'ew-resize' : edge ? 'col-resize' : hitLine(r, x, y) ? 'cell' : c ? 'pointer' : 'default';
       cv.title = pt
         ? 'drag: level and time (Shift fine · Alt keep time · Ctrl keep level) · double-click: type · right-click: curve / delete'
@@ -1043,6 +1201,19 @@ export function createEditorUI(host: EditorHost) {
         return;
       }
       selPoint = null;
+      // a transition marker: select it; its edges change the length, its body the alignment
+      const tr = transitionAt(r, x, y);
+      if (tr) {
+        const w = tinWindow(tr.b)!;
+        selectSeam(tr.b);
+        const edge = Math.abs(x - tr.x0) <= 5 ? 'left' : Math.abs(x - tr.x1) <= 5 ? 'right' : null;
+        drag = edge ? { kind: 'tdur', r, b: tr.b, edge, x0: x, dur0: w.dur, align: w.align, dur: w.dur } : { kind: 'talign', r, b: tr.b, x0: x, align0: w.align, align: w.align, moved: false };
+        return;
+      }
+      if (selSeam) {
+        selSeam = null;
+        renderInspector();
+      }
       const c = clipAt(r, x, y);
       const b = bands(r);
       const inAud = r.track.type === 'audio' || (b.audH > 0 && y >= b.audTop);
@@ -1088,6 +1259,33 @@ export function createEditorUI(host: EditorHost) {
       if (hitLine(r, x, y)) void addPointAt(r, x, y);
     });
     cv.addEventListener('pointerup', (e) => void onDragEnd(e));
+    // library items dropped on the timeline: a transition on a cut, an effect on a clip / group / empty space
+    cv.addEventListener('dragover', (e) => {
+      const types = e.dataTransfer?.types ?? [];
+      const kind = types.includes(DRAG_TYPE.transition) ? 'transition' : types.includes(DRAG_TYPE.effect) ? 'effect' : null;
+      if (!kind || !p) return;
+      const { x, y } = local(e);
+      const t = dropTarget(r, x, y, kind);
+      dropHint(r, t);
+      if (!t) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
+    });
+    cv.addEventListener('dragleave', () => dropHint(r, null));
+    cv.addEventListener('drop', (e) => {
+      const kind = e.dataTransfer?.types.includes(DRAG_TYPE.transition) ? 'transition' : 'effect';
+      const type = e.dataTransfer?.getData(DRAG_TYPE[kind]) ?? '';
+      const { x, y } = local(e);
+      const t = dropTarget(r, x, y, kind);
+      dropHint(r, null);
+      if (!t || !type) return;
+      e.preventDefault();
+      if (t.kind === 'seam') void applyTransition(fxHost, t.b, type);
+      else if (t.kind === 'clip') {
+        selectClips([t.c.id]);
+        void applyEffect(fxHost, t.c, type);
+      } else void addAdjustment(fxHost, r.track, t.t, type);
+    });
     cv.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       const { x, y } = local(e);
@@ -1201,6 +1399,28 @@ export function createEditorUI(host: EditorHost) {
     if (!drag || !p) return;
     const d = drag;
     if (d.kind === 'seek') return host.seek(Math.round(Math.max(0, tOf(x)) * p.fps));
+    if (d.kind === 'tdur') {
+      // the window grows/shrinks symmetrically for "center", from its free side otherwise
+      const dt = (x - d.x0) / pps;
+      const sign = d.edge === 'right' ? 1 : -1;
+      const factor = d.align === 'center' ? 2 : 1;
+      d.dur = Math.max(1 / p.fps, Math.round((d.dur0 + sign * dt * factor) * p.fps) / p.fps);
+      draftView.set(`tin:${d.b.id}`, { duration: d.dur, align: d.align });
+      showTip(e.clientX, e.clientY, `${r3(d.dur)} s · ${d.align}`);
+      return drawLane(d.r);
+    }
+    if (d.kind === 'talign') {
+      // where the window sits relative to the cut: before it (end), on it (center), after it (start)
+      const dt = (x - d.x0) / pps;
+      if (Math.abs(x - d.x0) > 4) d.moved = true;
+      const w = tinWindow(d.b)!;
+      const shift = d.align0 === 'end' ? -0.5 : d.align0 === 'start' ? 0.5 : 0;
+      const pos = shift + dt / Math.max(w.dur, 1 / p.fps);
+      d.align = pos < -0.25 ? 'end' : pos > 0.25 ? 'start' : 'center';
+      draftView.set(`tin:${d.b.id}`, { duration: w.dur, align: d.align });
+      showTip(e.clientX, e.clientY, d.align === 'end' ? 'before the cut (end)' : d.align === 'start' ? 'after the cut (start)' : 'on the cut (center)');
+      return drawLane(d.r);
+    }
     if (d.kind === 'marquee') {
       if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 4) return;
       d.moved = true;
@@ -1310,6 +1530,15 @@ export function createEditorUI(host: EditorHost) {
     marquee.style.display = 'none';
     try {
       if (!d || !p) return;
+      if (d.kind === 'tdur' || d.kind === 'talign') {
+        const base = [...d.b.jsonPath, 'transitionIn'];
+        if (d.kind === 'tdur') {
+          if (Math.abs(d.dur - d.dur0) < 1e-6) return void draftView.delete(`tin:${d.b.id}`);
+          return await commit([{ op: 'set', path: [...base, 'duration'], value: r3(d.dur) }], `length of the transition into ${d.b.id}`);
+        }
+        if (!d.moved || d.align === d.align0) return void draftView.delete(`tin:${d.b.id}`);
+        return await commit([d.align === 'center' ? { op: 'delete', path: [...base, 'align'] } : { op: 'set', path: [...base, 'align'], value: d.align }], `align the transition into ${d.b.id}`);
+      }
       if (d.kind === 'marquee') {
         if (!d.moved) {
           selectClips([]);
@@ -1589,9 +1818,50 @@ export function createEditorUI(host: EditorHost) {
   }
   const setOrDelete = (path: Path, v: unknown): Op => (v === undefined || v === null || (Array.isArray(v) && !v.length) ? { op: 'delete', path } : { op: 'set', path, value: v });
 
+  // ------------------------------------------------------------------ effect library (src/web/fx-ui.ts)
+  const fxHost: FxHost = {
+    project: () => p,
+    playT: () => playT(),
+    canvas: host.canvas,
+    toast: (m, err) => host.toast(m, err),
+    commit,
+    sourceOf,
+    selectedClip: () => (sel.size === 1 ? (clipById([...sel][0]) ?? null) : null),
+    selectedSeam: () => (selSeam ? (clipById(selSeam) ?? null) : null),
+    selectSeam: (b) => selectSeam(b),
+    uniqueId: (b) => uniqueId(b),
+    topVisualTrack: () => p?.tracks.filter((t) => t.type === 'visual').at(-1),
+  };
+  let library: ReturnType<typeof createLibrary> | null = null;
+  // the side panel: Inspector | Library
+  for (const [tab, panel] of [
+    ['tabinsp', 'insp'],
+    ['tablib', 'lib'],
+  ] as const) {
+    const b = document.getElementById(tab);
+    if (!b) continue;
+    b.onclick = () => {
+      for (const [t2, p2] of [
+        ['tabinsp', 'insp'],
+        ['tablib', 'lib'],
+      ] as const) {
+        document.getElementById(t2)?.classList.toggle('on', t2 === tab);
+        const el2 = document.getElementById(p2);
+        if (el2) el2.hidden = p2 !== panel;
+      }
+      if (panel === 'lib' && !library) library = createLibrary(fxHost, $('lib'));
+      else library?.refresh();
+    };
+  }
+
   function renderInspector() {
     insp.innerHTML = '';
     if (!p) return;
+    if (selSeam) {
+      const b = clipById(selSeam);
+      if (b && b.props.transitionIn) return void insp.append(transitionSection(fxHost, b));
+      selSeam = null;
+    }
     if (selMaster) return masterInspector();
     if (sel.size > 1) return multiInspector();
     if (sel.size === 1) {
@@ -1665,7 +1935,19 @@ export function createEditorUI(host: EditorHost) {
       ),
     );
     insp.append(st);
-    if (c.type !== 'audio') {
+    if (c.props.transitionIn) {
+      const tin = c.props.transitionIn as Record<string, unknown>;
+      const b2 = el('button', 'btn', `Transition in: ${tin.type} · ${tin.duration} s — edit`);
+      b2.onclick = () => selectSeam(c);
+      insp.append(b2);
+    }
+    if (c.type === 'adjustment') {
+      const ad = el('section');
+      ad.append(el('div', 'label', 'Adjustment layer'), el('div', 'note', 'Its effects act on everything below it (lower tracks, earlier clips of this track).'));
+      ad.append(animField(c, 'opacity', 'Opacity', '%', 1, 1, (v) => v * 100, (v) => Math.max(0, Math.min(1, v / 100))));
+      insp.append(ad);
+    }
+    if (c.type !== 'audio' && c.type !== 'adjustment') {
       const tr = el('section');
       tr.append(el('div', 'label', 'Transform (at the playhead)'));
       const pos = (c.props.position === undefined ? [p!.width / 2, p!.height / 2] : evalAnim(c.props.position, Math.max(0, playT() - c.start))) as number[];
@@ -1722,6 +2004,7 @@ export function createEditorUI(host: EditorHost) {
       }
     }
     if (ty.childNodes.length) insp.append(ty);
+    if (reg().clipTypes.get(c.type)?.track === 'visual') insp.append(effectsSection(fxHost, c));
     if (audible(c)) audioSections(c);
     const del = el('button', 'btn danger', 'Delete clip');
     del.onclick = () => void deleteSelected();

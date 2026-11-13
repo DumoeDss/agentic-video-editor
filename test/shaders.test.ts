@@ -132,10 +132,24 @@ test('uniform values: enums by index, colors as straight RGBA, positions flipped
   assert.deepEqual(customUniforms(info.params, {}), { tint: [0, 1, 0], a: 2 });
 });
 
+test('effects can be switched off ("enabled": false) and the motion trail asks for the earlier moments it draws', async () => {
+  const r = check(base([{ id: 's', type: 'shape', size: [100, 100], start: 0, duration: 2, filters: [{ type: 'bloom', enabled: false }, { type: 'motionTrail', count: 3, interval: 0.1 }] }]));
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.project!.tracks[0].clips[0].props.filters[0].enabled, false);
+  assert.match(check(base([{ type: 'shape', size: [9, 9], start: 0, duration: 1, filters: [{ type: 'bloom', enabled: 'no' }] }])).errors[0].message, /boolean/);
+  // a video with a trail needs its frames at local − k × interval (from any start: no history)
+  const { frameNeeds } = await import('../src/core/timeline.ts');
+  const v = check(base([{ id: 'v', type: 'video', src: 'video.mp4', start: 0, duration: 4, filters: [{ type: 'motionTrail', count: 3, interval: 0.1 }] }]));
+  const needs = frameNeeds(v.project!, 30).filter((n) => n.kind === 'video').map((n) => +(n as any).time.toFixed(3));
+  assert.deepEqual(needs.sort(), [0.7, 0.8, 0.9, 1].sort());
+  const off = check(base([{ id: 'v', type: 'video', src: 'video.mp4', start: 0, duration: 4, filters: [{ type: 'motionTrail', enabled: false }] }]));
+  assert.equal(frameNeeds(off.project!, 30).length, 1);
+});
+
 test('every GPU transition/effect has a description, a category, params with metadata, and GLSL with its entry point', () => {
   const ts = reg().transitions.list().filter((t) => t.gpu);
   const fs = reg().effects.list().filter((e) => e.gpu);
-  assert.ok(ts.length >= 15 && fs.length >= 10, `${ts.length} transitions, ${fs.length} effects`);
+  assert.ok(ts.length >= 40 && fs.length >= 30, `${ts.length} transitions, ${fs.length} effects`);
   for (const t of ts) {
     assert.ok(t.category && t.description.length > 20, t.name);
     assert.equal(t.gpu!.passes.length, 1, t.name);

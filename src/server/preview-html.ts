@@ -130,7 +130,37 @@ export const PREVIEW_HTML = `<!doctype html>
   .selbox .se { right: -6px; bottom: -6px; cursor: nwse-resize; } .selbox .sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
   .selbox .rot { position: absolute; left: calc(50% - 6px); top: -28px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); pointer-events: auto; cursor: grab; }
   .inline-text { position: absolute; z-index: 6; background: rgba(13,15,19,.85); color: #fff; border: 1px solid var(--accent); border-radius: 4px; padding: 4px 6px; font-family: "Segoe UI", system-ui, sans-serif; resize: both; }
-  #insp { width: 300px; flex: none; border-left: 1px solid var(--line); overflow-y: auto; padding: 12px 16px 24px; background: var(--s1); }
+  #side { width: 300px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--s1); min-height: 0; }
+  #sidetabs { display: flex; gap: 4px; padding: 6px 12px 0; border-bottom: 1px solid var(--line); }
+  #sidetabs button { height: 26px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text3); cursor: pointer; padding: 0 8px; }
+  #sidetabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+  #insp { flex: 1 1 auto; overflow-y: auto; padding: 12px 16px 24px; min-height: 0; }
+  #lib { flex: 1 1 auto; overflow-y: auto; padding: 10px 12px 24px; min-height: 0; }
+  #lib[hidden], #insp[hidden] { display: none; }
+  .libsearch { width: 100%; height: 28px; border-radius: 6px; border: 1px solid var(--line2); background: var(--bg); padding: 0 8px; margin-bottom: 8px; }
+  .libsearch:focus { border-color: var(--accent); outline: none; }
+  .libkinds, .libcats { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .chip { height: 22px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line2); background: transparent; color: var(--text2); cursor: pointer; font-size: 11px; }
+  .chip.small { height: 20px; font-size: 10.5px; padding: 0 7px; }
+  .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+  .liblist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .libsec { grid-column: 1 / -1; color: var(--text3); font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; margin-top: 6px; }
+  .fxitem { cursor: grab; border-radius: 6px; padding: 4px; border: 1px solid transparent; }
+  .fxitem:hover { background: var(--s2); border-color: var(--line2); }
+  .fxitem .thumb { width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: 4px; background: #000; }
+  .fxname { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-top: 3px; font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .fxtag { font: 9px var(--mono); color: var(--text3); border: 1px solid var(--line2); border-radius: 3px; padding: 0 3px; }
+  .fxtag.gpu { color: var(--teal); border-color: rgba(59,179,163,.5); }
+  .fxentry { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; background: var(--s2); }
+  .fxentry.off { opacity: .55; }
+  .fxhead { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .fxhead .fxtitle { font-weight: 600; }
+  .fxhead .grow { flex: 1; }
+  .fxhead input { accent-color: var(--accent); }
+  .slidenum { display: grid; grid-template-columns: 1fr 62px; gap: 4px; align-items: center; }
+  .slidenum .slider { width: 100%; }
+  .field input[type=color] { width: 100%; height: 24px; padding: 0 2px; border: 1px solid var(--line2); border-radius: 6px; background: var(--bg); }
+  .fxmenu { max-height: 340px; overflow-y: auto; }
   #insp h3 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
   #insp .sub { color: var(--text3); margin-bottom: 12px; }
   #insp section { padding: 12px 0; border-top: 1px solid var(--line); }
@@ -151,7 +181,7 @@ export const PREVIEW_HTML = `<!doctype html>
   .menu button:hover { background: var(--s3); }
   .menu button.cur::after { content: "•"; margin-left: auto; color: var(--accent); }
   .menu .sep { height: 1px; background: var(--line); margin: 4px 2px; }
-  @media (max-width: 1100px) { #insp { width: 248px; } }
+  @media (max-width: 1100px) { #side { width: 260px; } }
 </style>
 </head>
 <body>
@@ -202,7 +232,9 @@ export const PREVIEW_HTML = `<!doctype html>
         <div id="hscroll"><div></div></div>
         <div id="playhead"></div>
       </div>
+      <div id="side"><div id="sidetabs"><button id="tabinsp" class="on">Inspector</button><button id="tablib" title="transitions and effects: drag onto the timeline">Library</button></div>
       <aside id="insp"><h3>Mixer</h3><div class="sub">Select an audio clip or a track header to edit its sound. Drag the line on an audio clip to shape its volume; click the line to add a point, right-click a point to delete it or change its curve. Drag the top corners for fades.</div></aside>
+      <div id="lib" hidden></div></div>
     </div>
   </div>
   <script type="module" src="/bundle/preview.js"></script>

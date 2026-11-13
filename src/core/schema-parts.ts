@@ -269,7 +269,8 @@ export const transitionSchema = registryUnion(
 export const effectSchema = registryUnion(
   'filter/effect',
   () => reg().effects,
-  (e) => obj({ type: z.literal(e.name), ...e.params }),
+  // enabled: false keeps an effect in the file but switches it off (the editor's on/off switch)
+  (e) => obj({ type: z.literal(e.name), enabled: z.boolean().optional(), ...e.params }),
 );
 
 export const textAnimationSchema = registryUnion(

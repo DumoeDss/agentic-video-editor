@@ -121,15 +121,45 @@ when a shader file is saved.
 
 | frames | draw per frame |
 |---|---|
-| 2D crossfade, no effects | 16.5 ms |
-| GPU `crossZoom` + adjustment layer with `bloom` (4 passes), `look`, `filmGrain` | 47.6 ms |
-| of which: 3 uploads | 23.7 ms |
-| of which: 7 shader passes (submission; GPU time shows in the read-back) | 0.2 ms |
-| of which: 2 read-backs | 14.8 ms |
+| 2D crossfade, no effects | 13.3 ms (+ the JS RGB→YUV conversion in the read stage) |
+| GPU `crossZoom` + adjustment layer with `bloom` (4 passes), `look`, `filmGrain` | 28.5 ms |
+| of which: 2 uploads (the two sides of the transition) | 18.3 ms |
+| of which: 8 shader passes (submission; GPU time shows in the read-back) | 0.1 ms |
+| of which: 1 read-back (already YUV, 1.5 bytes/pixel) | 5.5 ms |
 
-The cost is the transfer, not the shaders: about 8 ms per full-frame upload and 7.5 ms per
-read-back. A transition needs two uploads (A and B) and one read-back; a chain of effects one of each,
-however many effects it has. With `AVE_GPU=software` the same frames take ~750 ms each.
+**The frame stays on the GPU between GPU steps.** In a GPU project, a GPU transition that is the first
+thing on the frame (it is composited over the background on the GPU) and any number of adjustment
+layers above it whose effects are all GPU effects run without reading the picture back in between.
+The frame comes back once: into the canvas for preview and `frame`, or for a video export as YUV
+computed on the GPU with the same integer math as the CPU path (a lossless render is byte-identical
+to the JS conversion of the exported PNG). Anything drawn with canvas 2D in between (a title above
+the transition, say) costs one more round trip (≈ 8 ms up, ≈ 7 ms down at 1080p).
+
+Whole films (`node scripts/bench-film.ts <project>`; it builds the same film without its GPU features):
+the 16 s 1080p test film with seven GPU transitions and a full-length adjustment layer
+(look + bloom + grain) renders in ×1.02 / ×1.24 / ×1.14 the time of its shader-free version with
+1 / 2 / 4 render workers (24-thread CPU, RTX 3080). Shader-only projects get as many workers as plain
+ones; projects with module clips keep 2. With `AVE_GPU=software` frames take ~0.75 s each.
+
+## Defaults
+
+Every built-in has restrained defaults — "drop it on and it works" — and bigger looks are up to the
+parameters: `look` starts at amount 0.6 (luma-preserving toning, no crushed blacks, checked on dark,
+bright and saturated pictures and on tone ramps: `node scripts/fx-overview.ts` writes `looks-check.txt`),
+`bloom` starts at threshold 0.82 and is screen-blended so highlights never flood to white.
+The older canvas effects keep their defaults (existing projects render the same); where those are
+too strong to drop on (`glow`) or show nothing (`brightness`, `blur`, …) the library writes explicit
+values instead (`src/plugins/effects/drop-in.ts`, listed in [fx-library.md](fx-library.md)).
+`node scripts/fx-overview.ts` renders every transition (in / middle / out) and every effect as the
+library drops it (before / after) on dark live action, flat graphics and a bright picture.
+
+## Switching effects off, motion trail
+
+`"enabled": false` on a filter entry keeps it in the file but skips it (the editor's on/off switch).
+`motionTrail` (a canvas effect, not a shader) draws fading copies of a clip or group at earlier moments
+of its own timeline: like motion blur it is a pure function of time, so rendering from any frame or
+jumping in the preview gives the same picture. It does not work on adjustment layers (that would need
+whole earlier frames).
 
 ## Adding a built-in transition or effect
 

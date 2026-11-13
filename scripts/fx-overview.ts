@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import '../src/core/registries.ts';
 import { reg } from '../src/core/hub.ts';
+import { dropInEffect } from '../src/plugins/effects/drop-in.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
@@ -138,17 +139,8 @@ if (transitions.length) {
 }
 
 // ------------------------------------------------------------------ effects
-// 2D effects need some params to show anything; GPU effects are shown at their defaults
-const SAMPLE: Record<string, Record<string, unknown>> = {
-  brightness: { value: 1.25 },
-  contrast: { value: 1.3 },
-  saturation: { value: 1.6 },
-  grayscale: { value: 1 },
-  sepia: { value: 0.8 },
-  invert: { value: 1 },
-  hueRotate: { value: 90 },
-  blur: { radius: 10 },
-};
+// every effect as the library drops it: GPU effects at their defaults, 2D effects with the editor's
+// drop-in values (src/plugins/effects/drop-in.ts)
 const effects = reg()
   .effects.list()
   // (shake moves the clip and dropShadow follows its alpha: nothing to see on an adjustment layer)
@@ -166,7 +158,7 @@ if (effects.length) {
       // the same source frame twice: without, then with the effect
       base.push({ ...scene(k, 'a', `${e.name}-${k}-o`, S), start: t0 });
       base.push({ ...scene(k, 'a', `${e.name}-${k}-x`, S), start: t0 + S });
-      adj.push({ type: 'adjustment', start: t0 + S, duration: S, filters: [{ type: e.name, ...(SAMPLE[e.name] ?? {}) }] });
+      adj.push({ type: 'adjustment', start: t0 + S, duration: S, filters: [dropInEffect(e.name)] });
       labels.push(label(`${e.name} · ${e.category ?? 'basic'} · ${e.gpu ? 'gpu' : '2d'}`, t0 + S, S));
       at.push(+(t0 + S * 0.5).toFixed(4), +(t0 + S * 1.5).toFixed(4));
       t0 += 2 * S;

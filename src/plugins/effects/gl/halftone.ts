@@ -31,8 +31,10 @@ float screen(vec2 px, float a, float cell, int ch) {
   float dens;
   if (ch == 4) dens = 1.0 - ave_luma(s.rgb);
   else {
+    // under-color amounts NOT divided by (1 - K): in the shadows the black dots carry the tone and
+    // a slight tint of a near-black stays slight (dividing blew it up into green/cyan dots)
     float K = 1.0 - max(s.r, max(s.g, s.b));
-    vec3 cmy = (1.0 - s.rgb - K) / max(1.0 - K, 1e-4);
+    vec3 cmy = 1.0 - s.rgb - K;
     dens = ch == 0 ? cmy.x : ch == 1 ? cmy.y : ch == 2 ? cmy.z : K;
   }
   dens *= s.a;

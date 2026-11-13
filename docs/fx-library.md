@@ -7,7 +7,7 @@ Engine **2d** = canvas 2D on the CPU (identical on every machine); **gpu** = Web
 for machine-independent output). Lengths in `px` are project pixels. `ave list transitions` / `ave list effects`
 print the same information.
 
-## Transitions (22)
+## Transitions (47)
 
 Every transition also takes `duration` (s, required), `ease` and `align` (see [schema.md](schema.md#transitions)).
 
@@ -22,12 +22,16 @@ Every transition also takes `duration` (s, required), `ease` and `align` (see [s
 | name | engine | what it does | parameters |
 |---|---|---|---|
 | `blurDissolve` | gpu | A drifts out of focus while B pulls back into focus (lens-like disc blur, soft highlight bloom) | default ease `easeInOutSine`; `radius` number 0..400 px (typical 4..120) = 42 (animatable) — largest blur radius (in the middle)<br>`bloom` number 0..2 (typical 0..1.5) = 0.5 (animatable) — glow of bright areas while defocused |
+| `bokehDissolve` | gpu | the picture goes out of focus into bokeh — bright points become soft round discs — and B comes back into focus | default ease `easeInOutSine`; `radius` number 1..400 px (typical 6..100) = 34 (animatable) — largest bokeh disc<br>`highlights` number 0..4 (typical 0..2.5) = 1.2 (animatable) — how much the bright points bloom into discs |
 | `glowFlash` | gpu | A overexposes into a soft blooming flash (highlights first, like film) and B comes out of it | default ease `easeInOutSine`; `color` color = "#fff6ea" (animatable) — color of the flash<br>`intensity` number 0..3 (typical 0.2..2) = 0.8 (animatable) — how bright the flash gets<br>`bloom` number 0..400 px (typical 0..120) = 36 (animatable) — size of the bloom |
+| `smearDissolve` | gpu | A smears away along `angle` (a directional blur that peaks at the cut) while B smears in — a soft motion dissolve | default ease `easeInOutSine`; `angle` number -360..360 deg (typical -180..180) = 0 (animatable) — direction of the smear<br>`amount` number 0..2000 px (typical 20..400) = 140 (animatable) — longest smear (in the middle) |
 
 ### camera
 
 | name | engine | what it does | parameters |
 |---|---|---|---|
+| `dollyZoom` | gpu | a camera push: the camera dollies into A with depth blur growing at the edges, and B is revealed as it settles back | default ease `easeInOutQuart`; `push` number 0..2 = 0.35 (animatable) — how far the camera pushes in<br>`blur` number 0..300 px (typical 0..80) = 22 (animatable) — edge blur at the strongest moment<br>`center` [x, y] = [0.5,0.5] (animatable) — where the camera aims (fractions of the frame) |
+| `shakeCut` | gpu | a burst of camera shake with motion blur around a hard cut (an impact, a drop, a beat) — keep it short | default ease `linear`; `amount` number 0..400 px (typical 5..120) = 40 (animatable) — largest shake offset<br>`rotation` number 0..30 deg = 2 (animatable) — largest roll<br>`blur` number 0..2 = 0.7 (animatable) — motion blur of the shake |
 | `whipPan` | gpu | a fast camera whip: A streaks off with heavy motion blur and B streaks in and lands (keep it short, 0.3–0.6 s) | default ease `linear`; `direction` "left" \| "right" \| "up" \| "down" = "left" — where the pictures move<br>`blur` number 0..3 (typical 0.2..2) = 1 (animatable) — streak length<br>`shake` number 0..1 = 0.25 (animatable) — small perpendicular camera jolt |
 
 ### custom
@@ -41,19 +45,27 @@ Every transition also takes `duration` (s, required), `ease` and `align` (see [s
 | name | engine | what it does | parameters |
 |---|---|---|---|
 | `crossfade` | 2d | cross-dissolve between the two clips | default ease `linear`; – |
+| `inkBleed` | gpu | B spreads like ink dropped in water: from a few points, with feathery, flowing edges | default ease `easeInOutSine`; `drops` integer 1..8 = 3 — number of ink drops<br>`turbulence` number 0..2 = 0.6 (animatable) — how much the edges flow and curl<br>`softness` number 0.005..0.5 = 0.08 (animatable) — softness of the ink edge |
+| `lumaDissolve` | gpu | B appears following the brightness of A: highlights first (or shadows first), with a soft edge — the cut seems to grow out of the light | default ease `easeInOutSine`; `order` "highlights" \| "shadows" = "highlights" — which areas change first<br>`softness` number 0.01..1 = 0.25 (animatable) — softness of the edge |
 | `noiseDissolve` | gpu | B appears through soft, smoke-like noise: a wide feathered border (softness), cloud size (size), optional glow on the border | default ease `easeInOutSine`; `size` number 8..4000 px (typical 40..1200) = 320 (animatable) — size of the noise clouds<br>`softness` number 0.01..1 = 0.35 (animatable) — width of the soft border (fraction of the dissolve; 1 = almost a crossfade)<br>`edgeGlow` number 0..2 (typical 0..1) = 0 (animatable) — glow on the border (0 = none)<br>`edgeColor` color = "#ffd9a8" (animatable) — color of the glow |
+| `pixelDissolve` | gpu | square cells switch to B in random order, spreading in clusters, each with a short fade (a digital dissolve) | default ease `linear`; `cell` number 1..400 px (typical 2..60) = 16 (animatable) — size of the cells<br>`fade` number 0..1 = 0.15 (animatable) — how long each cell takes to change (fraction)<br>`clustering` number 0..1 = 0.6 (animatable) — 0 = every cell on its own (static-like), 1 = cells change in growing patches |
 
 ### distort
 
 | name | engine | what it does | parameters |
 |---|---|---|---|
+| `displaceMorph` | gpu | shapes flow from A into B: each picture is displaced by the other one's brightness (a liquid morph that needs no setup) | default ease `easeInOutSine`; `strength` number 0..1 (typical 0..0.4) = 0.12 (animatable) — how far the pictures are pushed<br>`angle` number -360..360 deg (typical -180..180) = 45 (animatable) — direction of the push |
+| `liquidMelt` | gpu | A melts and runs down the frame in uneven drips (stretched, with a glossy leading edge), revealing B behind it | default ease `easeInOutSine`; `drips` number 2..80 (typical 4..40) = 14 (animatable) — number of drips across the frame<br>`unevenness` number 0..1 = 0.6 (animatable) — how uneven the drips are<br>`gloss` number 0..1 = 0.35 (animatable) — glossy highlight on the leading edge |
 | `ripple` | gpu | a water ripple spreads from `center`, refracting the picture; B is revealed behind the wavefront | default ease `easeInOutSine`; `center` [x, y] = [0.5,0.5] (animatable) — where the ripple starts (fractions of the frame)<br>`amplitude` number 0..400 px (typical 0..60) = 18 (animatable) — refraction strength<br>`waves` number 1..60 (typical 2..20) = 7 (animatable) — ring density (rings per frame height)<br>`softness` number 0.01..2 (typical 0.05..1) = 0.25 (animatable) — width of the reveal edge (fraction of the frame) |
+| `vortex` | gpu | the picture twists into a vortex around `center` and untwists into B | default ease `easeInOutSine`; `center` [x, y] = [0.5,0.5] (animatable) — vortex center (fractions of the frame)<br>`twist` number -1440..1440 deg (typical -720..720) = 200 (animatable) — how far it twists at the cut<br>`radius` number 0.05..3 = 0.9 (animatable) — reach of the vortex (fraction of the frame height) |
+| `waveWarp` | gpu | the picture bends in a traveling wave (like a flag or a heat shimmer) that peaks at the cut, where A crossfades to B | default ease `easeInOutSine`; `amplitude` number 0..600 px (typical 5..150) = 40 (animatable) — largest bend<br>`waves` number 0.5..30 (typical 1..10) = 3 (animatable) — waves across the frame<br>`orientation` "horizontal" \| "vertical" = "horizontal" — waves run across the width or the height |
 
 ### film
 
 | name | engine | what it does | parameters |
 |---|---|---|---|
 | `filmBurn` | gpu | the film burns through: holes with a glowing rim and scorched edges spread across A, revealing B | default ease `easeInOutSine`; `size` number 20..4000 px (typical 60..900) = 300 (animatable) — size of the burn patterns<br>`rim` number 0.005..0.4 (typical 0.01..0.2) = 0.07 (animatable) — width of the glowing rim (fraction)<br>`color` color = "#ff6418" (animatable) — glow color |
+| `filmFlash` | gpu | a film flash frame: warm overexposure with grain and a slight flicker swallows A; B fades out of the light | default ease `linear`; `color` color = "#ffe6c2" (animatable) — color of the flash<br>`intensity` number 0..1 = 0.8 (animatable) — how bright the flash gets<br>`grain` number 0..1 = 0.4 (animatable) — grain in the flash |
 | `lightLeak` | gpu | a warm film light leak washes across the frame (screen blend) and the cut hides under its brightest moment | default ease `easeInOutSine`; `color` color = "#ff7a2e" (animatable) — main leak color<br>`color2` color = "#ffd98a" (animatable) — hot core color<br>`intensity` number 0..3 (typical 0.2..2) = 0.85 (animatable) — brightness of the leak<br>`angle` number -360..360 deg (typical -180..180) = 20 (animatable) — direction the leak travels |
 
 ### glitch
@@ -61,28 +73,41 @@ Every transition also takes `duration` (s, required), `ease` and `align` (see [s
 | name | engine | what it does | parameters |
 |---|---|---|---|
 | `glitchCut` | gpu | digital glitch cut: slices slip and tear with an RGB split around the cut, a few blocks jump, and B takes over slice by slice | default ease `linear`; `intensity` number 0..1 (typical 0.05..1) = 0.5 (animatable) — how strong the glitch gets<br>`sliceSize` number 4..1000 px (typical 8..160) = 36 (animatable) — typical height of the slipping slices<br>`rgbShift` number 0..400 px (typical 0..60) = 16 (animatable) — largest red/blue offset |
+| `pixelateCut` | gpu | A breaks into ever larger pixels, cuts at the coarsest moment, and B resolves back to sharp | default ease `linear`; `size` number 2..1000 px (typical 8..200) = 64 (animatable) — largest pixel size |
+| `rgbShiftCut` | gpu | the color channels pull apart around the cut with a quick horizontal jolt (a clean, light digital cut) | default ease `linear`; `amount` number 0..600 px (typical 4..120) = 30 (animatable) — largest channel offset<br>`jolt` number 0..0.3 = 0.03 (animatable) — horizontal jolt of the picture |
+| `vhsTracking` | gpu | VHS tape losing tracking around the cut: a rolling noise bar, wobbling scanlines and color bleed, then it locks onto B | default ease `linear`; `intensity` number 0..1 = 0.6 (animatable) — how badly tracking is lost<br>`noise` number 0..1 = 0.5 (animatable) — snow in the noise bar |
 
 ### page
 
 | name | engine | what it does | parameters |
 |---|---|---|---|
+| `cube` | gpu | A and B are two faces of a cube turning in perspective; the camera pulls back a little and the faces are shaded by their angle | default ease `easeInOutCubic`; `direction` "left" \| "right" \| "up" \| "down" = "left" — where the cube turns<br>`pullBack` number 0..2 = 0.35 (animatable) — how far the camera pulls back at the middle<br>`shade` number 0..1 = 0.5 (animatable) — darkening of the turned faces |
+| `flip` | gpu | the picture is a card that flips over in perspective; B is on its back (the card lifts toward the camera while it turns) | default ease `easeInOutCubic`; `axis` "vertical" \| "horizontal" = "vertical" — turn around the vertical or the horizontal axis<br>`lift` number 0..1 = 0.25 (animatable) — how far the card comes off the background while turning<br>`background` color = "#000000" (animatable) — what is behind the card |
+| `fold` | gpu | A folds up like an accordion toward one side (zig-zag panels in perspective, lit from the side), revealing B behind it | default ease `easeInOutCubic`; `folds` integer 2..8 = 4 — number of panels<br>`direction` "left" \| "right" = "left" — side the sheet folds toward<br>`shade` number 0..1 = 0.6 (animatable) — shading of the panels turned from the light |
 | `pageCurl` | gpu | A curls up like a sheet (rolling around a cylinder) and folds away, revealing B; the back shows the picture mirrored and dimmed, or paper; soft highlight on the roll and a shadow on B | default ease `easeInOutSine`; `angle` number -360..360 deg (typical -180..180) = 30 (animatable) — side the page lifts from (0 = right edge, 90 = bottom edge, 30 = bottom-right corner)<br>`radius` number 10..2000 px (typical 40..400) = 140 (animatable) — radius of the curl<br>`backside` "image" \| "paper" = "image" — back of the sheet: the picture seen from behind, or paper<br>`backDim` number 0..1 = 0.45 (animatable) — how much darker the back is<br>`paper` color = "#d9d4ca" (animatable) — paper color (backside "paper")<br>`showThrough` number 0..1 = 0.2 (animatable) — how much of the picture shows through the paper<br>`highlight` number 0..1 = 0.3 (animatable) — soft highlight along the roll<br>`shadow` number 0..1 = 0.55 (animatable) — strength of the shadow on B |
 
 ### push
 
 | name | engine | what it does | parameters |
 |---|---|---|---|
+| `barnDoors` | gpu | A splits in the middle and both halves slide away to reveal B (or "close": B slides in from both sides), with a soft shadow at the seam | default ease `easeInOutCubic`; `orientation` "vertical" \| "horizontal" = "vertical" — direction of the split<br>`mode` "open" \| "close" = "open" — open: A slides away; close: B slides in<br>`shadow` number 0..1 = 0.35 (animatable) — shadow cast by the doors |
 | `push` | gpu | B pushes A out of the frame (direction = where the pictures move) with speed-matched motion blur | default ease `easeInOutCubic`; `direction` "left" \| "right" \| "up" \| "down" = "left" — where the pictures move<br>`blur` number 0..2 (typical 0..1.5) = 0.6 (animatable) — motion blur (0 = none) |
 | `slide` | 2d | slide in the direction of motion. mode "push": both move; "cover": B slides over A; "reveal": A slides away uncovering B | default ease `easeInOut`; `direction` "left" \| "right" \| "up" \| "down" = "left"<br>`mode` "push" \| "cover" \| "reveal" = "push" |
+| `slideOver` | gpu | B slides in over A with a soft shadow on its edge; A drifts a little the same way and dims (parallax depth) | default ease `easeInOutQuart`; `direction` "left" \| "right" \| "up" \| "down" = "left" — where B moves<br>`parallax` number 0..1 = 0.25 (animatable) — how far A drifts (fraction of the frame)<br>`shadow` number 0..1 = 0.45 (animatable) — shadow under B |
+| `stackPush` | gpu | card stack: A sinks back (smaller, rounded, dimmed) while B slides in over it like the next card, with a soft shadow | default ease `easeInOutQuart`; `direction` "up" \| "down" \| "left" \| "right" = "up" — where B moves<br>`depth` number 0..0.5 = 0.12 (animatable) — how far A sinks back (scale loss)<br>`radius` number 0..400 px (typical 0..120) = 28 (animatable) — corner radius of the cards |
 
 ### wipe
 
 | name | engine | what it does | parameters |
 |---|---|---|---|
+| `blinds` | gpu | venetian blinds: slats turn closed on A and open again on B, with a little shading on each slat | default ease `easeInOutSine`; `slats` integer 2..60 = 10 — number of slats<br>`orientation` "horizontal" \| "vertical" = "horizontal" — slat direction<br>`stagger` number 0..0.9 = 0.3 (animatable) — delay from one slat to the next (fraction)<br>`gap` number 0..1 = 0.4 (animatable) — brightness of B seen between the turning slats (0 = black) |
 | `circleReveal` | gpu | B opens in a soft-edged circle from `center` (mode "close": A shrinks into it); both pictures get a gentle push-in | default ease `easeInOutCubic`; `center` [x, y] = [0.5,0.5] (animatable) — center of the circle (fractions of the frame, [0.5, 0.5] = middle)<br>`softness` number 0..2000 px (typical 0..300) = 60 (animatable) — width of the soft edge<br>`zoom` number 0..0.5 (typical 0..0.25) = 0.06 (animatable) — push-in of the pictures during the reveal<br>`mode` "open" \| "close" = "open" — open: B grows from the center; close: A shrinks to the center |
+| `gridReveal` | gpu | B arrives tile by tile: each tile scales up from its center with a fade, in random, diagonal or center-out order | default ease `linear`; `columns` integer 2..64 = 8 — tiles across<br>`order` "random" \| "diagonal" \| "center" = "diagonal" — in which order the tiles arrive<br>`spread` number 0..0.95 = 0.6 (animatable) — how spread out the arrivals are (0 = all at once) |
 | `iris` | 2d | circular reveal: "open" grows a circle showing B; "close" shrinks a circle of A; center = [x, y] fractions of the frame; softness in px | default ease `easeInOut`; `mode` "open" \| "close" = "open"<br>`center` [number, number] = [0.5,0.5]<br>`softness` number (>=0) = 0 |
 | `radialWipe` | gpu | a clock hand sweeps around `center` revealing B; `blades` > 1 sweeps like a fan | default ease `easeInOutSine`; `center` [x, y] = [0.5,0.5] (animatable) — pivot (fractions of the frame)<br>`startAngle` number -360..360 deg (typical -180..180) = 0 (animatable) — where the hand starts (0 = 12 o'clock, 90 = 3 o'clock)<br>`softness` number 0..90 deg (typical 0..30) = 4 (animatable) — soft edge of the hand, in degrees<br>`blades` integer 1..12 = 1 — number of hands (fan blades)<br>`clockwise` boolean = true — sweep clockwise |
+| `shapeReveal` | gpu | B opens in a growing shape (diamond, square, hexagon, star) from `center`, with a soft edge and a slight turn | default ease `easeInOutCubic`; `shape` "diamond" \| "square" \| "hexagon" \| "star" = "diamond" — the opening shape<br>`center` [x, y] = [0.5,0.5] (animatable) — center (fractions of the frame)<br>`softness` number 0..1000 px (typical 0..200) = 40 (animatable) — soft edge<br>`turn` number -360..360 deg (typical -90..90) = 20 (animatable) — rotation while it opens |
 | `softWipe` | gpu | a feathered edge sweeps across at any angle revealing B (angle = direction of travel, 0 = to the right, 90 = down) | default ease `easeInOutCubic`; `angle` number -360..360 deg (typical -180..180) = 0 (animatable) — direction the edge travels<br>`softness` number 0..4000 px (typical 0..600) = 160 (animatable) — width of the feathered edge<br>`edge` number 0..2 (typical 0..1) = 0 (animatable) — brightness of a light seam on the edge (0 = none) |
+| `stripes` | gpu | bands at an angle sweep across in alternating directions, each one revealing B (a graphic, energetic wipe) | default ease `easeInOutCubic`; `bands` integer 2..40 = 6 — number of bands<br>`angle` number -90..90 deg = 20 (animatable) — angle of the bands<br>`softness` number 0..200 px (typical 0..40) = 2 (animatable) — soft edge |
 | `wipe` | 2d | a straight edge travels across the frame revealing B; direction = where the edge moves; softness in px | default ease `easeInOut`; `direction` "left" \| "right" \| "up" \| "down" = "right"<br>`softness` number (>=0) = 0 |
 
 ### zoom
@@ -93,32 +118,40 @@ Every transition also takes `duration` (s, required), `ease` and `align` (see [s
 | `spinZoom` | gpu | A spins and zooms away with rotational motion blur; B spins in from the opposite turn and lands | default ease `easeInOutCubic`; `angle` number -720..720 deg (typical -360..360) = 90 (animatable) — turn at the cut<br>`zoom` number 0..4 (typical 0..2) = 0.8 (animatable) — extra scale at the cut<br>`blur` number 0..2 (typical 0..1.5) = 0.7 (animatable) — rotational motion blur |
 | `zoom` | 2d | zoom through: "in" = push into the frame (A grows, B grows from smaller); "out" = the reverse; amount = scale delta | default ease `easeInOut`; `mode` "in" \| "out" = "in"<br>`amount` number (>=0, <=4) = 0.3 |
 
-## Effects (28)
+## Effects (49)
 
-Used in `"filters": [...]` of clips, groups and adjustment layers; applied in order.
+Used in `"filters": [...]` of clips, groups and adjustment layers; applied in order. *Library drop-in*: what the editor writes when the effect is dropped from the library, where that differs from the defaults (`src/plugins/effects/drop-in.ts`).
 
 ### blur
 
 | name | engine | what it does | parameters |
 |---|---|---|---|
-| `blur` | 2d | gaussian blur; radius in canvas pixels (animatable) | `radius` blur radius in pixels (animatable) |
+| `blur` | 2d | gaussian blur; radius in canvas pixels (animatable) | `radius` blur radius in pixels (animatable)<br>*library drop-in*: `{"radius":10}` |
+| `lensBlur` | gpu | lens (bokeh) blur: a disc-shaped defocus in which bright points become soft round discs, like an out-of-focus lens | `radius` number 0..200 px (typical 0..60) = 14 (animatable) — size of the defocus discs<br>`highlights` number 0..4 (typical 0..2.5) = 1 (animatable) — how strongly bright points bloom into discs |
 | `directionalBlur` | 2d | linear motion blur: smears the clip `distance` px along `angle` degrees (`samples` copies) | `angle` direction in degrees (animatable) = 0<br>`distance` length in pixels (animatable) = 24<br>`samples` number (>=2, <=64) = 12 |
 | `zoomBlur` | 2d | radial (zoom) blur around `center` (fractions of the clip box); `amount` = scale spread, e.g. 0.15 | `amount` scale spread, 0..1 (animatable) = 0.15<br>`center` [x, y] as fractions of the clip box (animatable) = [0.5,0.5]<br>`samples` number (>=2, <=64) = 12 |
+| `softBlur` | gpu | smooth gaussian blur on the GPU (two passes, any radius, clean edges with transparency) | `radius` number 0..500 px (typical 0..80) = 12 (animatable) — blur radius |
+| `spinBlur` | gpu | rotational blur around `center` (a spinning wheel, a turning camera); stronger toward the edges | `angle` number 0..180 deg (typical 0..40) = 6 (animatable) — blur arc<br>`center` [x, y] = [0.5,0.5] (animatable) — center of the spin (fractions) |
 | `tiltShift` | gpu | depth of field: a sharp band at `focus`, the rest blurs out progressively (miniature / tilt-shift look) | `focus` [x, y] = [0.5,0.55] (animatable) — a point on the sharp band (fractions of the frame)<br>`width` number 0..2 (typical 0..1) = 0.22 (animatable) — height of the sharp band (fraction of the frame height)<br>`falloff` number 0.001..2 (typical 0.02..1) = 0.3 (animatable) — distance over which it goes fully soft (fraction)<br>`blur` number 0..400 px (typical 0..80) = 22 (animatable) — blur radius far from the band<br>`angle` number -180..180 deg (typical -90..90) = 0 (animatable) — tilt of the band |
+| `zoomBurst` | gpu | zoom burst: radial streaks from `center` (a crash zoom frozen in a frame); the center stays sharp | `amount` number 0..1 (typical 0..0.4) = 0.12 (animatable) — streak length (fraction of the distance to the center)<br>`center` [x, y] = [0.5,0.5] (animatable) — center of the burst (fractions) |
 
 ### color
 
 | name | engine | what it does | parameters |
 |---|---|---|---|
-| `brightness` | 2d | brightness multiplier: 1 = unchanged, 0 = black, 1.3 = 30% brighter | `value` the brightness amount (animatable) |
-| `contrast` | 2d | contrast multiplier: 1 = unchanged, 0 = flat gray, 1.3 = punchier | `value` the contrast amount (animatable) |
-| `saturation` | 2d | saturation multiplier: 1 = unchanged, 0 = grayscale, 1.5 = vivid | `value` the saturation amount (animatable) |
-| `grayscale` | 2d | grayscale amount 0..1 | `value` the grayscale amount (animatable) |
-| `sepia` | 2d | sepia amount 0..1 | `value` the sepia amount (animatable) |
-| `invert` | 2d | invert amount 0..1 | `value` the invert amount (animatable) |
-| `hueRotate` | 2d | rotate hue by `value` degrees | `value` degrees (animatable) |
+| `brightness` | 2d | brightness multiplier: 1 = unchanged, 0 = black, 1.3 = 30% brighter | `value` the brightness amount (animatable)<br>*library drop-in*: `{"value":1.25}` |
+| `contrast` | 2d | contrast multiplier: 1 = unchanged, 0 = flat gray, 1.3 = punchier | `value` the contrast amount (animatable)<br>*library drop-in*: `{"value":1.3}` |
+| `saturation` | 2d | saturation multiplier: 1 = unchanged, 0 = grayscale, 1.5 = vivid | `value` the saturation amount (animatable)<br>*library drop-in*: `{"value":1.6}` |
+| `grayscale` | 2d | grayscale amount 0..1 | `value` the grayscale amount (animatable)<br>*library drop-in*: `{"value":1}` |
+| `sepia` | 2d | sepia amount 0..1 | `value` the sepia amount (animatable)<br>*library drop-in*: `{"value":0.8}` |
+| `invert` | 2d | invert amount 0..1 | `value` the invert amount (animatable)<br>*library drop-in*: `{"value":1}` |
+| `hueRotate` | 2d | rotate hue by `value` degrees | `value` degrees (animatable)<br>*library drop-in*: `{"value":90}` |
 | `colorGrade` | gpu | primary grade: exposure, white balance (temperature/tint), lift/gamma/gain, contrast, saturation, vibrance (neutral defaults) | `exposure` number -6..6 (typical -3..3) = 0 (animatable) — exposure in stops<br>`temperature` number -1..1 = 0 (animatable) — white balance: warm (+) / cool (−)<br>`tint` number -1..1 = 0 (animatable) — white balance: magenta (+) / green (−)<br>`contrast` number 0..3 (typical 0.5..1.6) = 1 (animatable) — contrast around mid grey (1 = unchanged)<br>`saturation` number 0..3 (typical 0..2) = 1 (animatable) — saturation (1 = unchanged, 0 = gray)<br>`vibrance` number -1..1 = 0 (animatable) — saturation of muted colors only<br>`lift` number -0.5..0.5 (typical -0.2..0.2) = 0 (animatable) — shadows up (+) / down (−)<br>`gamma` number 0.2..5 (typical 0.5..2) = 1 (animatable) — midtones (1 = unchanged, > 1 brighter)<br>`gain` number 0..3 (typical 0.5..1.5) = 1 (animatable) — highlights (1 = unchanged) |
+| `curves` | gpu | tone curves: lift or lower shadows, midtones and highlights — for all channels together and for red, green, blue separately (smooth and monotonic, no banding) | `shadows` number -0.5..0.5 (typical -0.25..0.25) = 0 (animatable) — all channels: shadows up (+) / down (−)<br>`midtones` number -0.5..0.5 (typical -0.25..0.25) = 0 (animatable) — all channels: midtones<br>`highlights` number -0.5..0.5 (typical -0.25..0.25) = 0 (animatable) — all channels: highlights<br>`red` number -0.5..0.5 (typical -0.2..0.2) = 0 (animatable) — red: midtones (+ warmer, − cooler-cyan)<br>`green` number -0.5..0.5 (typical -0.2..0.2) = 0 (animatable) — green: midtones (+ green, − magenta)<br>`blue` number -0.5..0.5 (typical -0.2..0.2) = 0 (animatable) — blue: midtones (+ blue, − yellow) |
+| `duotone` | gpu | duotone: brightness mapped onto two colors (shadows → highlights), with contrast and a mix amount | `dark` color = "#1b1f5c" (animatable) — color of the shadows<br>`light` color = "#ffb38a" (animatable) — color of the highlights<br>`contrast` number 0.2..3 (typical 0.5..2) = 1.1 (animatable) — contrast of the mapping<br>`amount` number 0..1 = 1 (animatable) — mix with the original |
 | `look` | gpu | stylized film look (restrained by default; raise amount for more): tealOrange (blockbuster), bleachBypass (silvery, contrasty), warmFilm (golden print), coolMatte (lifted cool blacks), noir (black & white; amount = contrast), vintage (faded print), neon (magenta/cyan night) | `look` "tealOrange" \| "bleachBypass" \| "warmFilm" \| "coolMatte" \| "noir" \| "vintage" \| "neon" = "tealOrange" — which look<br>`amount` number 0..1 = 0.6 (animatable) — strength (0 = original, 1 = full look) |
+| `selectiveColor` | gpu | keeps one hue in color (e.g. the red of a coat) and turns the rest gray; hue, range, softness, how gray the rest gets | `hue` number 0..360 deg = 0 (animatable) — hue to keep (0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta)<br>`range` number 1..180 deg = 40 (animatable) — width of the kept hue range<br>`softness` number 0..180 deg = 25 (animatable) — soft fall-off around the range<br>`rest` number 0..1 = 0 (animatable) — saturation left in everything else (0 = gray) |
+| `splitTone` | gpu | split toning: shadows toward one color, highlights toward another, brightness kept (balance moves the split point) | `shadowColor` color = "#2a6f8f" (animatable) — color for the shadows<br>`highlightColor` color = "#ffb066" (animatable) — color for the highlights<br>`amount` number 0..1 = 0.35 (animatable) — strength<br>`balance` number -1..1 = 0 (animatable) — more shadows (−) or more highlights (+) |
 
 ### custom
 
@@ -131,12 +164,14 @@ Used in `"filters": [...]` of clips, groups and adjustment layers; applied in or
 | name | engine | what it does | parameters |
 |---|---|---|---|
 | `heatHaze` | gpu | rising heat shimmer that gently bends the picture; `height` limits it to the lower part of the frame | `strength` number 0..200 px (typical 0..24) = 5 (animatable) — how far pixels are bent<br>`scale` number 4..2000 px (typical 16..300) = 70 (animatable) — size of the shimmer cells<br>`speed` number 0..10 (typical 0..4) = 1 (animatable) — how fast it rises<br>`height` number 0..1 = 1 (animatable) — part of the frame affected, from the bottom (1 = all) |
+| `waterRipple` | gpu | the picture seen through gently moving water: overlapping ripples refract it, with faint caustic highlights | `strength` number 0..100 px (typical 0..24) = 6 (animatable) — refraction<br>`scale` number 10..2000 px (typical 30..400) = 120 (animatable) — size of the waves<br>`speed` number 0..6 = 1 (animatable) — how fast the water moves<br>`caustics` number 0..1 = 0 (animatable) — soft light on the wave crests |
 
 ### film
 
 | name | engine | what it does | parameters |
 |---|---|---|---|
 | `filmGrain` | gpu | organic film grain (strongest in the midtones, optional color grain) with optional dust specks and scratches; changes every frame | `amount` number 0..2 (typical 0..1) = 0.25 (animatable) — grain strength<br>`size` number 0.5..20 px (typical 0.8..5) = 1.6 (animatable) — grain size<br>`color` number 0..1 = 0.2 (animatable) — color grain (0 = monochrome)<br>`dust` number 0..1 = 0 (animatable) — dust specks<br>`scratches` number 0..1 = 0 (animatable) — scratches |
+| `gateWeave` | gpu | film gate weave: the frame drifts and jitters slightly like film running through a projector, with gentle brightness flicker | `weave` number 0..40 px (typical 0..10) = 2.5 (animatable) — drift of the frame<br>`jitter` number 0..20 px (typical 0..5) = 0.8 (animatable) — frame-to-frame jitter<br>`flicker` number 0..0.5 (typical 0..0.2) = 0.05 (animatable) — brightness flicker |
 | `grain` | 2d | film grain / noise, deterministic per frame number and seed; amount 0..1, size (grain size px), mono | `amount` 0..1 (animatable) = 0.15<br>`size` number (>=0.5, <=8) = 1<br>`seed` number = 0<br>`mono` boolean = true |
 
 ### lens
@@ -144,6 +179,7 @@ Used in `"filters": [...]` of clips, groups and adjustment layers; applied in or
 | name | engine | what it does | parameters |
 |---|---|---|---|
 | `chromaticAberration` | gpu | lens color fringing: red and blue separate radially toward the edges, with smooth spectral fringes | `amount` number 0..200 px (typical 0..40) = 5 (animatable) — separation at the corners<br>`center` [x, y] = [0.5,0.5] (animatable) — optical center (fractions of the frame)<br>`falloff` number 0.5..4 = 1.6 (animatable) — how quickly it grows toward the edges (1 = linear)<br>`samples` integer 3..24 = 9 — spectral samples (more = smoother fringes) |
+| `lensDistortion` | gpu | lens distortion: barrel (+, wide-angle bulge) or pincushion (−); optional color fringes at the edges and zoom to hide the corners | `amount` number -1..1 (typical -0.5..0.5) = 0.15 (animatable) — barrel (+) / pincushion (−)<br>`fringe` number 0..2 = 0.3 (animatable) — color fringes at the edges<br>`zoom` number 0..1 = 0 (animatable) — zoom in to hide the stretched corners (0 = automatic) |
 | `lensVignette` | gpu | natural lens vignette toward the corners: amount, size of the clear area, feather, roundness (1 = circle, 0 = follows the frame), color | `amount` number 0..1 = 0.35 (animatable) — darkening at the corners<br>`size` number 0..1.5 = 0.55 (animatable) — size of the untouched center (0..1.5)<br>`feather` number 0.02..2 (typical 0.05..1) = 0.6 (animatable) — softness of the falloff<br>`roundness` number 0..1 = 0.75 (animatable) — 1 = circle, 0 = the frame's shape<br>`color` color = "#000000" (animatable) — vignette color |
 | `vignette` | 2d | darken the edges of the clip; amount 0..1 (opacity at the corners), size 0..1 (where darkening starts) | `amount` 0..1 (animatable) = 0.5<br>`size` number (>=0, <=1) = 0.55<br>`color` CSS color = "#000000" |
 
@@ -151,13 +187,17 @@ Used in `"filters": [...]` of clips, groups and adjustment layers; applied in or
 
 | name | engine | what it does | parameters |
 |---|---|---|---|
+| `anamorphicFlare` | gpu | anamorphic lens flare: the brightest points throw long, thin horizontal streaks (cool blue by default) | `threshold` number 0..1 = 0.88 (animatable) — brightness (luma) above which points flare<br>`streak` number 10..4000 px (typical 100..1500) = 500 (animatable) — length of the streaks<br>`intensity` number 0..4 (typical 0..2) = 0.45 (animatable) — strength<br>`color` color = "#6fb6ff" (animatable) — color of the streaks |
 | `bloom` | gpu | the brightest areas glow softly into their surroundings (conservative threshold, wide gaussian, screen-blended so bright areas never flood to white; optional tint) | `threshold` number 0..1 = 0.82 (animatable) — brightness above which things glow (0..1)<br>`radius` number 1..1000 px (typical 6..200) = 48 (animatable) — size of the glow<br>`intensity` number 0..5 (typical 0..2) = 0.55 (animatable) — strength of the glow<br>`tint` color = "#ffffff" (animatable) — color of the glow (white = keep the colors) |
-| `glow` | 2d | bloom: adds a blurred copy of the clip; radius px, intensity 0..4 (1 = one copy), optional tint color | `radius` glow radius in pixels (animatable) = 18<br>`intensity` 0..4 (animatable) = 1<br>`color` CSS color (optional) |
+| `diffusion` | gpu | diffusion filter (pro-mist / Orton look): a soft glow of the whole picture blended back in, highlights bloom gently, contrast softens | `radius` number 1..400 px (typical 5..120) = 30 (animatable) — size of the glow<br>`amount` number 0..1 = 0.35 (animatable) — strength of the glow |
+| `glow` | 2d | bloom: adds a blurred copy of the clip; radius px, intensity 0..4 (1 = one copy), optional tint color | `radius` glow radius in pixels (animatable) = 18<br>`intensity` 0..4 (animatable) = 1<br>`color` CSS color (optional)<br>*library drop-in*: `{"radius":12,"intensity":0.2}` |
+| `leakOverlay` | gpu | animated light leak over the picture: warm light drifts in from an edge and breathes over time (screen blend; seed changes the pattern) | `color` color = "#ff7b3a" (animatable) — main color<br>`color2` color = "#ffd27d" (animatable) — second color<br>`intensity` number 0..2 (typical 0..1.2) = 0.45 (animatable) — strength<br>`speed` number 0..4 = 0.4 (animatable) — how fast it drifts<br>`side` "left" \| "right" \| "top" \| "bottom" = "left" — where the light comes from |
 
 ### motion
 
 | name | engine | what it does | parameters |
 |---|---|---|---|
+| `motionTrail` | 2d | motion trail: fading copies of the clip at earlier moments trail behind it while it moves (count, time between copies, fade per copy); works on clips and groups | `count` integer 1..24 = 5 — number of trailing copies<br>`interval` number 0.005..1 s (typical 0.01..0.2) = 0.04 (animatable) — time between copies<br>`decay` number 0.05..0.98 = 0.55 (animatable) — opacity kept from one copy to the next |
 | `shake` | 2d | deterministic shake: offsets the clip by up to `amount` px and `rotation` degrees, `frequency` changes per second, `seed` | `amount` maximum offset in pixels (animatable) = 8<br>`rotation` maximum rotation in degrees (animatable) = 0<br>`frequency` number (>0) = 12<br>`seed` number = 1 |
 
 ### stylize
@@ -166,6 +206,12 @@ Used in `"filters": [...]` of clips, groups and adjustment layers; applied in or
 |---|---|---|---|
 | `crt` | gpu | old CRT monitor: curved glass, scanlines, RGB aperture mask, phosphor glow, dark corners and a slight flicker | `curvature` number 0..0.5 (typical 0..0.25) = 0.08 (animatable) — bulge of the screen<br>`scanlines` number 0..1 = 0.4 (animatable) — scanline strength<br>`lineSize` number 1..40 px (typical 2..12) = 4 (animatable) — scanline spacing<br>`mask` number 0..1 = 0.3 (animatable) — RGB aperture mask strength<br>`glow` number 0..2 (typical 0..1) = 0.35 (animatable) — phosphor glow<br>`vignette` number 0..1 = 0.4 (animatable) — dark corners<br>`flicker` number 0..0.5 (typical 0..0.2) = 0.04 (animatable) — brightness flicker |
 | `dropShadow` | 2d | drop shadow; offsetX/offsetY/blur in canvas pixels | `color` a color (animatable) = "rgba(0,0,0,0.5)"<br>`blur` blur radius in pixels (animatable) = 16<br>`offsetX` pixels (animatable) = 0<br>`offsetY` pixels (animatable) = 8 |
+| `glitch` | gpu | ongoing digital glitch: occasional bursts of slice tearing, jumping blocks and RGB split (frequency and strength adjustable; different every frame) | `intensity` number 0..1 = 0.4 (animatable) — strength of the bursts<br>`frequency` number 0..1 = 0.25 (animatable) — how often bursts happen (0 = never, 1 = constantly)<br>`rgbShift` number 0..200 px (typical 0..40) = 8 (animatable) — red/blue split during a burst |
 | `halftone` | gpu | printed halftone: anti-aliased round dots on a rotated screen; mono (one ink on paper) or CMYK (four screens) | `mode` "mono" \| "cmyk" = "cmyk" — one ink or four process inks<br>`dotSize` number 2..200 px (typical 3..40) = 7 (animatable) — distance between dots<br>`angle` number -180..180 deg = 45 (animatable) — screen angle (mono)<br>`ink` color = "#141414" (animatable) — ink color (mono)<br>`paper` color = "#f3efe6" (animatable) — paper color<br>`amount` number 0..1 = 1 (animatable) — mix with the original (1 = only dots) |
+| `mosaic` | gpu | mosaic: the picture in square or hexagonal tiles (each tile one color), with optional grout lines between tiles | `size` number 2..400 px (typical 4..80) = 16 (animatable) — tile size<br>`shape` "square" \| "hexagon" = "square" — tile shape<br>`grout` number 0..1 = 0 (animatable) — dark lines between tiles |
+| `neonEdges` | gpu | neon edges: the outlines of the picture glow in a color while the rest darkens (a tron / sci-fi look) | `color` color = "#38e1ff" (animatable) — glow color (white = the picture's own colors)<br>`darken` number 0..1 = 0.75 (animatable) — how dark the rest gets<br>`width` number 0.5..10 px = 1.5 (animatable) — edge width<br>`glow` number 0..2 = 0.6 (animatable) — glow around the edges |
 | `pixelate` | 2d | mosaic of square blocks `size` px wide (animate size down to 1 to resolve the picture) | `size` block size in pixels (animatable) = 12 |
 | `rgbSplit` | 2d | chromatic aberration: shifts red by `amount` px along `angle` and blue the opposite way | `amount` shift in pixels (animatable) = 6<br>`angle` direction in degrees (animatable) = 0 |
+| `sharpen` | gpu | sharpen (unsharp mask): crisper detail without halos on flat areas (threshold leaves noise and smooth gradients alone) | `amount` number 0..3 (typical 0..1.5) = 0.5 (animatable) — strength<br>`radius` number 0.3..10 px = 1.2 (animatable) — size of the detail to sharpen<br>`threshold` number 0..0.3 = 0.02 (animatable) — ignore differences smaller than this |
+| `toon` | gpu | toon / cel look: colors flattened into a few bands and dark ink outlines on the edges | `levels` integer 2..16 = 5 — color bands per channel<br>`outline` number 0..1 = 0.8 (animatable) — strength of the ink outlines<br>`width` number 0.5..10 px = 1.5 (animatable) — outline width |
+| `vhs` | gpu | VHS tape look: softened picture, color bleeding to the side, faint noise lines, a slight horizontal wobble and lifted blacks | `amount` number 0..1 = 0.6 (animatable) — strength of the look<br>`bleed` number 0..60 px (typical 0..20) = 6 (animatable) — color bleed<br>`noise` number 0..1 = 0.3 (animatable) — tape noise |

@@ -244,13 +244,14 @@ function renderFrameGpu(r: FrameRenderer, ctx: Ctx2D, frame: number, keepGpu: bo
 function gpuAdjustment(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv): { opacity: number; chain: EffectRun[] } | null {
   const p = clip.props;
   if (p.mask || (p.blend ?? 'normal') !== 'normal') return null;
-  const fx = (p.filters ?? []) as any[];
-  if (!fx.length || !fx.every((f) => isGpuEffect(reg().effects.get(f.type)))) return null;
+  // (switched-off effects are left out; their index still seeds the rest)
+  const fx = ((p.filters ?? []) as any[]).map((f, i) => ({ f, i })).filter((x) => x.f.enabled !== false);
+  if (!fx.length || !fx.every((x) => isGpuEffect(reg().effects.get(x.f.type)))) return null;
   const geo = clipGeometry(r, clip, local, env);
   const opacity = geo ? geo.opacity : 0;
   const W = Math.round(r.project.width * r.scale);
   const H = Math.round(r.project.height * r.scale);
-  const chain = fx.map((f, i) =>
+  const chain = fx.map(({ f, i }) =>
     effectRun(reg().effects.get(f.type)!, evalDeep(f, local), r.project, `adjustment layer "${clip.id}"`, { width: W, height: H, scale: r.scale }, {
       time: local,
       frame: env.frame,
@@ -432,6 +433,7 @@ function jitter(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv): { d
   if (!fx?.length) return null;
   let out: { dx: number; dy: number; rotate: number } | null = null;
   for (const f of fx) {
+    if (f.enabled === false) continue;
     const e = reg().effects.get(f.type);
     if (!e?.offset) continue;
     const o = e.offset(evalDeep(f, local), { scale: r.scale, local, frame: env.frame });
@@ -446,6 +448,40 @@ function jitter(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv): { d
 interface DrawOpts {
   /** a motion-blur sub-sample: do not blur again */
   noMotionBlur?: boolean;
+  /** a motion-trail copy: no trail of its own */
+  noTrail?: boolean;
+}
+
+// ------------------------------------------------------------------ motion trail (echo)
+/** The clip's motion-trail settings at local time, or null. */
+function echoOf(clip: RClip, local: number): { count: number; interval: number; decay: number } | null {
+  for (const f of (clip.props.filters ?? []) as any[]) {
+    if (f.enabled === false) continue;
+    const e = reg().effects.get(f.type);
+    if (e?.echo) return e.echo(evalDeep(f, local));
+  }
+  return null;
+}
+
+/** Fading copies of the clip at earlier moments of its own timeline, oldest first (under the clip). */
+function drawEcho(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, env: DrawEnv, parent: Mat | undefined, e: { count: number; interval: number; decay: number }): void {
+  for (let k = e.count; k >= 1; k--) {
+    const t = local - k * e.interval;
+    if (t < 0) continue;
+    const L = r.pool.acquire();
+    try {
+      drawClip(r, L.ctx, clip, t, env, parent, { noMotionBlur: true, noTrail: true });
+      target.save();
+      target.setTransform(1, 0, 0, 1, 0, 0);
+      target.globalAlpha = Math.pow(e.decay, k);
+      target.globalCompositeOperation = 'source-over';
+      target.filter = 'none';
+      target.drawImage(L.canvas, 0, 0);
+      target.restore();
+    } finally {
+      r.pool.release(L);
+    }
+  }
 }
 
 // ------------------------------------------------------------------ motion blur
@@ -649,6 +685,10 @@ function layerEnv(r: FrameRenderer, local: number, env: DrawEnv, m: Mat, box: Bo
 function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, env: DrawEnv, parent?: Mat, opts: DrawOpts = {}): void {
   const def = reg().clipTypes.require(clip.type);
   if (def.track !== 'visual') return; // audio clips inside groups
+  if (!opts.noTrail && clip.type !== 'adjustment') {
+    const echo = echoOf(clip, local);
+    if (echo) drawEcho(r, target, clip, local, env, parent, echo);
+  }
   if (!opts.noMotionBlur && clip.type !== 'adjustment') {
     const mb = motionBlurFor(r.project, clip);
     if (mb && moving(r, clip, local, env, parent, mb.shutter)) {
@@ -677,6 +717,7 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
   const layerFx: LayerFx[] = [];
   let shadow: { color: string; blur: number; offsetX: number; offsetY: number } | null = null;
   for (const [fi, f] of ((p.filters ?? []) as any[]).entries()) {
+    if (f.enabled === false) continue;
     const e = reg().effects.get(f.type);
     if (!e) continue;
     const params = evalDeep(f, local);
@@ -799,6 +840,7 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
   const layerFx: LayerFx[] = [];
   let shadow: { color: string; blur: number; offsetX: number; offsetY: number } | null = null;
   for (const [fi, fx] of ((p.filters ?? []) as any[]).entries()) {
+    if (fx.enabled === false) continue;
     const e = reg().effects.get(fx.type);
     if (!e) continue;
     const params = evalDeep(fx, local);
@@ -900,6 +942,7 @@ function drawAdjustment(r: FrameRenderer, target: Ctx2D, clip: RClip, local: num
   const layerFx: LayerFx[] = [];
   const post: Array<{ fn: EffectDef; params: any }> = [];
   for (const [fi, f] of ((p.filters ?? []) as any[]).entries()) {
+    if (f.enabled === false) continue;
     const e = reg().effects.get(f.type);
     if (!e) continue;
     const params = evalDeep(f, local);
