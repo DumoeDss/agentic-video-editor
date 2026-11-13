@@ -10,6 +10,8 @@ import { runGrade, type ActiveLayer } from '../render/grade/engine.ts';
 import { odtCpu, resolveInputSpace } from '../core/grade/spaces.ts';
 import { gpu } from '../render/gpu/host.ts';
 import type { PageMedia } from './page-media.ts';
+import { lutStore } from '../core/grade/lut-store.ts';
+import { describeCube } from '../core/grade/cube.ts';
 
 interface Host {
   project(): RProject;
@@ -37,12 +39,14 @@ async function withBypass<T>(off: boolean, fn: () => Promise<T> | T): Promise<T>
   }
 }
 
-/** Validated layers (defaults filled in) → active layers of the engine. */
+/** Validated layers (defaults filled in) → active layers of the engine ("asset": set by the loader, kept). */
 function activeLayers(grade: unknown[]): ActiveLayer[] {
   const out: ActiveLayer[] = [];
   grade.forEach((raw: any, index) => {
     const def = reg().gradeLayers.require(raw.type);
-    const p = def.schema().parse(raw) as Record<string, any>;
+    const { asset, ...own } = raw;
+    const p = def.schema().parse(own) as Record<string, any>;
+    if (asset !== undefined) p.asset = asset;
     if (p.enabled === false) return;
     out.push({ index, def, p, opacity: p.opacity ?? 1 });
   });
@@ -146,6 +150,45 @@ export function installColorApi(api: Record<string, any>, h: Host): void {
       const out = g.readFloat(t, 0, 0, n, 1);
       g.freeTex(t);
       return { stages, out: o.colors.map((_, i) => [Math.round(out[i * 4] * 255), Math.round(out[i * 4 + 1] * 255), Math.round(out[i * 4 + 2] * 255)]) };
+    } finally {
+      g.freeTex(input);
+    }
+  };
+
+  /** Put a .cube text into the LUT store (tests: layers that name it by "asset"). */
+  api.loadLut = (o: { id: string; version: string; text: string }) => describeCube(lutStore.load(o.id, o.version, o.text));
+
+  /**
+   * `ave lut export`: the grade layers evaluated on a size³ lattice of input values (in `input`, the
+   * encoding the LUT will be fed with), output = the display picture (Rec.709 gamma 2.4, clipped to
+   * 0..1). Same engine as the render; layers with a spatial part fail unless `skipSpatial`.
+   */
+  api.lutBake = async (o: { grade: unknown[]; input?: unknown; size: number; skipSpatial?: boolean }) => {
+    await h.media().loadLuts();
+    const layers = activeLayers(o.grade);
+    const skipped: string[] = [];
+    for (const l of layers) {
+      const s = l.def.spatial?.(l.p);
+      if (!s) continue;
+      if (!o.skipSpatial) throw new Error(`grade layer ${l.index} (${l.def.name}): ${s} needs neighbouring pixels, which a LUT cannot hold (--skip-spatial leaves that part out)`);
+      skipped.push(`layer ${l.index} ${l.def.name}: ${s}`);
+      l.p = l.def.withoutSpatial!(l.p);
+    }
+    const n = o.size;
+    const g = gpu();
+    const lattice = new Float32Array(n * n * n * 4);
+    for (let b = 0; b < n; b++) for (let gg = 0; gg < n; gg++) for (let r = 0; r < n; r++) lattice.set([r / (n - 1), gg / (n - 1), b / (n - 1), 1], ((b * n + gg) * n + r) * 4);
+    const input = g.uploadFloat(lattice, n * n, n);
+    try {
+      const t = runGrade(g, { layers, space: resolveInputSpace(o.input), input, inputStraight: true, mix: 1, frame: 0, local: 0, seed: 0, offset: [0, 0], project: h.project(), where: 'lut export', pxScale: 1, stopAfter: layers.length });
+      const v = g.readFloat(t, 0, 0, n * n, n);
+      g.freeTex(t);
+      const data: number[] = new Array(n * n * n * 3);
+      for (let i = 0; i < n * n * n; i++) {
+        const d = odtCpu([v[i * 4], v[i * 4 + 1], v[i * 4 + 2]]);
+        for (let c = 0; c < 3; c++) data[i * 3 + c] = Math.max(0, Math.min(1, d[c]));
+      }
+      return { data, skipped };
     } finally {
       g.freeTex(input);
     }

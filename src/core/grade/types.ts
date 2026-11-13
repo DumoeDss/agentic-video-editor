@@ -7,7 +7,7 @@ import type { V3 } from './matrix.ts';
 
 /** How a parameter is shown by `ave list grade` and the color page. */
 export interface GradeParamMeta {
-  kind: 'number' | 'wheel' | 'enum' | 'bool';
+  kind: 'number' | 'wheel' | 'enum' | 'bool' | 'curve' | 'string';
   description: string;
   default: unknown;
   /** validation bounds (per component for wheels) */
@@ -41,6 +41,15 @@ export interface GradeStageGlsl {
   body: string;
 }
 
+/** A float table a stage reads with texelFetch (RGBA texels, row-major); `key` names the contents. */
+export interface GradeData {
+  key: string;
+  width: number;
+  height: number;
+  /** width × height × 4 floats */
+  data: Float32Array;
+}
+
 export interface GradeLayerDef extends EntryBase {
   /** zod shape of the layer's own parameters (validation; defaults filled in) */
   params: z.ZodRawShape;
@@ -58,6 +67,12 @@ export interface GradeLayerDef extends EntryBase {
   uniforms?(p: any, pre: string, env: GradeEnv): Record<string, UniformValue>;
   /** the stage needs the blurred luminance (ACEScct) of its input: bound as sampler `${pre}blur` */
   needsBlur?(p: any): boolean;
+  /** float tables the stage reads (curves, LUTs): bound as sampler `${pre}${name}`, cached on the GPU by key */
+  data?(p: any, env: GradeEnv): Record<string, GradeData>;
+  /** a spatial part (neighbours) that a LUT cannot hold: its description, or null (ave lut export) */
+  spatial?(p: any): string | null;
+  /** the same parameters without the spatial part */
+  withoutSpatial?(p: any): any;
   /** CPU reference of the stage (no spatial part): x in the layer's domain */
   cpu?(p: any, x: V3, env: GradeEnv): V3;
   /** true when the layer changes nothing */

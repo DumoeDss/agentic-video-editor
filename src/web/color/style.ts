@@ -78,4 +78,17 @@ body.cg-color .cg-hit { display: block; }
 .cg-over { position: absolute; z-index: 3; pointer-events: none; display: none; }
 .cg-splitlabel { position: absolute; z-index: 5; top: 10px; display: none; font: 600 10.5px var(--mono); letter-spacing: .06em; color: #fff; background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 4px; pointer-events: none; }
 .cg-zoom { font: 11px var(--mono); color: var(--text3); min-width: 44px; text-align: right; }
+.cg-add { flex-wrap: wrap; }
+.cg-curves { display: flex; gap: 24px; flex: none; align-items: flex-start; }
+.cg-cbox { display: flex; flex-direction: column; gap: 6px; }
+.cg-cbox .cg-chips { display: flex; gap: 2px; flex-wrap: wrap; }
+.cg-chip.flat { opacity: .55; }
+.cg-ctitle { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--text2); }
+.cg-curve { display: flex; flex-direction: column; gap: 4px; user-select: none; }
+.cg-ccv { border: 1px solid var(--line); border-radius: 6px; touch-action: none; display: block; }
+.cg-hbar { border-radius: 3px; cursor: crosshair; touch-action: none; display: block; }
+.cg-lut { display: flex; flex-direction: column; gap: 2px; min-width: 420px; }
+.cg-lut .cg-field { grid-template-columns: 84px auto 1fr auto; margin-top: 6px; }
+.cg-lut .cg-field select { max-width: 220px; }
+.cg-lutsrc { font: 11px var(--mono); color: var(--text); }
 `;

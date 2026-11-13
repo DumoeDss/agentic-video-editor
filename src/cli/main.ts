@@ -43,6 +43,9 @@ const USAGE = {
   color: 'ave color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--json]',
   guide: 'ave guide [<topic> [<section>]] [--list] [--path] [--json]',
   beats: 'ave beats <audio or video file> [--json]',
+  lut:
+    'ave lut info <file.cube> [--json]\n' +
+    '       ave lut export <project.json> --clip <id> -o <out.cube> [--layers a-b] [--time t] [--size 33] [--input <space>] [--skip-spatial] [--json]',
 };
 
 const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage: string; about: string }> = {
@@ -65,6 +68,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   beats: { run: lazy('beats', 'beatsCmd'), usage: USAGE.beats, about: 'tempo, first downbeat, bars, sections and hits of a piece of music, with the bpm / beatOffset / markers for a project' },
   scope: { run: lazy('scope', 'scopeCmd'), usage: USAGE.scope, about: 'video scopes of frames (waveform, RGB parade, vectorscope, histogram) as an image and as numbers (levels, clipping, casts, skin tones)' },
   color: { run: lazy('color', 'colorCmd'), usage: USAGE.color, about: 'color grading helpers: trace the color at a point through a clip\'s grade, layer by layer' },
+  lut: { run: lazy('lut', 'lutCmd'), usage: USAGE.lut, about: '.cube LUTs: what a file holds; bake a clip\'s grade into a .cube' },
 };
 
 function help(): void {

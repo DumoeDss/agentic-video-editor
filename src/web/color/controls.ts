@@ -16,14 +16,14 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text
 };
 
 const tip = el('div', 'cg-tip');
-function showTip(e: PointerEvent, text: string) {
+export function showTip(e: PointerEvent, text: string) {
   if (!tip.isConnected) document.body.append(tip);
   tip.textContent = text;
   tip.style.display = 'block';
   tip.style.left = `${Math.min(innerWidth - 220, e.clientX + 14)}px`;
   tip.style.top = `${e.clientY + 16}px`;
 }
-const hideTip = () => (tip.style.display = 'none');
+export const hideTip = () => (tip.style.display = 'none');
 
 /** A small number input over an element; Enter commits, Esc cancels. */
 export function typeNumber(anchor: HTMLElement, value: number, done: (v: number) => void, digits = 3): void {
@@ -51,7 +51,7 @@ export function typeNumber(anchor: HTMLElement, value: number, done: (v: number)
 }
 
 /** Pointer drag with a 3 px threshold; `move` gets the offset since grab and the modifier state. */
-function dragger(
+export function dragger(
   target: HTMLElement,
   h: { start?(e: PointerEvent): boolean | void; move(dx: number, dy: number, e: PointerEvent): void; end(moved: boolean, e: PointerEvent): void },
 ): void {
@@ -251,18 +251,18 @@ export function colorWheel(o: WheelOpts): { root: HTMLElement; update(): void } 
       o.draft(v);
     },
     end(moved) {
-      if (moved) o.commit(shown, `${o.label} ${mode === 'pad' ? 'color' : 'master'}`);
+      if (moved) o.commit(shown, t(mode === 'pad' ? 'grade.undo.wheelColor' : 'grade.undo.wheelMaster', { wheel: o.label }));
       mode = null;
     },
   });
   cv.addEventListener('dblclick', (e) => {
     const z = zone(e as PointerEvent);
     const v = o.value();
-    if (z === 'pad') o.commit([neutral, neutral, neutral, v[3]] as W4, `reset ${o.label} color`);
-    else if (z === 'ring') o.commit([v[0], v[1], v[2], neutral] as W4, `reset ${o.label} master`);
+    if (z === 'pad') o.commit([neutral, neutral, neutral, v[3]] as W4, t('grade.undo.reset', { what: t('grade.undo.wheelColor', { wheel: o.label }) }));
+    else if (z === 'ring') o.commit([v[0], v[1], v[2], neutral] as W4, t('grade.undo.reset', { what: t('grade.undo.wheelMaster', { wheel: o.label }) }));
   });
   name.title = t('grade.wheelResetTip');
-  name.addEventListener('dblclick', () => o.commit([neutral, neutral, neutral, neutral], `reset ${o.label}`));
+  name.addEventListener('dblclick', () => o.commit([neutral, neutral, neutral, neutral], t('grade.undo.reset', { what: o.label })));
   spans.forEach((s, i) =>
     s.addEventListener('dblclick', () =>
       typeNumber(
@@ -271,7 +271,7 @@ export function colorWheel(o: WheelOpts): { root: HTMLElement; update(): void } 
         (n) => {
           const v = [...o.value()] as W4;
           v[i] = n;
-          o.commit(v, `${o.label} ${'RGBY'[i]}`);
+          o.commit(v, t('grade.undo.wheelChannel', { wheel: o.label, ch: i === 3 ? t('grade.master') : 'RGB'[i] }));
         },
         o.digits,
       ),
@@ -347,7 +347,7 @@ export function scrubField(o: ScrubOpts): { root: HTMLElement; update(): void } 
       if (moved) o.commit(shown, o.label);
     },
   });
-  lab.addEventListener('dblclick', () => o.commit(o.neutral, `reset ${o.label}`));
+  lab.addEventListener('dblclick', () => o.commit(o.neutral, t('grade.undo.reset', { what: o.label })));
   val.addEventListener('dblclick', () => typeNumber(val, o.value(), (n) => o.commit(Math.max(o.min, Math.min(o.max, n)), o.label), o.digits));
   draw();
   return {

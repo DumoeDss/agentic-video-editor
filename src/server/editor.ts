@@ -205,9 +205,9 @@ export function createEditor(host: EditorHost) {
         const url = new URL(req.url ?? '/', 'http://x');
         const name = path.basename(url.searchParams.get('name') ?? '').replace(/[^\w.\- ]+/g, '_');
         const ext = path.extname(name).toLowerCase();
-        const kind = /^\.(mp4|mov|m4v|webm|mkv)$/.test(ext) ? 'video' : /^\.(png|jpe?g|webp|gif|bmp|avif|svg)$/.test(ext) ? 'image' : /^\.(wav|mp3|m4a|aac|flac|ogg|opus)$/.test(ext) ? 'audio' : null;
-        if (!name || !kind) return json(res, 415, { error: `not a video, image or audio file: ${name}` }), true;
-        const dir = path.join(path.dirname(file), 'assets');
+        const kind = /^\.(mp4|mov|m4v|webm|mkv)$/.test(ext) ? 'video' : /^\.(png|jpe?g|webp|gif|bmp|avif|svg)$/.test(ext) ? 'image' : /^\.(wav|mp3|m4a|aac|flac|ogg|opus)$/.test(ext) ? 'audio' : ext === '.cube' ? 'lut' : null;
+        if (!name || !kind) return json(res, 415, { error: `not a video, image, audio or .cube LUT file: ${name}` }), true;
+        const dir = path.join(path.dirname(file), kind === 'lut' ? 'luts' : 'assets');
         fs.mkdirSync(dir, { recursive: true });
         let target = path.join(dir, name);
         for (let i = 2; fs.existsSync(target); i++) target = path.join(dir, `${path.basename(name, ext)}-${i}${ext}`);

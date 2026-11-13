@@ -15,13 +15,14 @@ import { inlineDocument, scanHtmlDoc } from './html-doc.ts';
 import { checkHtmlClip } from './html-check.ts';
 import { hash32 } from './random.ts';
 import { colorSchema } from './schema-parts.ts';
+import { gradeAssets, gradeFileRefs } from './grade/refs.ts';
 
 export interface MediaRef {
   /** the src string as written in the project */
   src: string;
   /** JSON path of the field */
   path: PropertyKey[];
-  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp' | 'shader' | 'html';
+  kind: 'video' | 'image' | 'audio' | 'font' | 'module' | 'comp' | 'shader' | 'html' | 'lut';
 }
 
 export interface MediaLookup {
@@ -50,6 +51,7 @@ export function collectMediaRefs(input: any): MediaRef[] {
       clip.filters.forEach((f: any, i: number) => f?.type === 'shader' && typeof f.src === 'string' && refs.push({ src: f.src, path: [...path, 'filters', i, 'src'], kind: 'shader' }));
     const tin = clip.transitionIn;
     if (tin?.type === 'shader' && typeof tin.src === 'string') refs.push({ src: tin.src, path: [...path, 'transitionIn', 'src'], kind: 'shader' });
+    for (const r of gradeFileRefs(clip, path)) refs.push({ ...r, kind: 'lut' }); // LUT files of the grade (docs/color.md)
     if (typeof clip.src !== 'string') continue;
     const def = reg().clipTypes.get(clip.type);
     refs.push({ src: clip.src, path: [...path, 'src'], kind: def?.media ?? 'image' });
@@ -185,6 +187,10 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     }
     if (kind === 'html' && a.kind !== 'html') {
       err(path, `"${src}" is not an HTML file (.html / .htm)`);
+      return undefined;
+    }
+    if (kind === 'lut' && a.kind !== 'lut') {
+      err(path, `"${src}" is not a .cube LUT file`);
       return undefined;
     }
     if (kind === 'shader' && a.kind !== 'shader') {
@@ -547,6 +553,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       if (gpuTin) props.transitionIn = gpuTin;
       props = shaderRefs(props, path);
       if (props.grade?.length || props.colorSpace !== undefined) usesGpu = true; // color grading runs on the GPU (docs/color.md)
+      if (props.grade) props.grade = gradeAssets(props.grade, [...path, 'grade'], (src, p) => lookup(src, p, 'lut'));
       if ((props.fadeIn ?? 0) + (props.fadeOut ?? 0) > durSnapped + 1e-9) {
         warn([...path, 'fadeOut'], `fadeIn + fadeOut (${fmtSec((props.fadeIn ?? 0) + (props.fadeOut ?? 0))}s) is longer than the clip (${fmtSec(durSnapped)}s)`);
       }

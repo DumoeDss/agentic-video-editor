@@ -12,7 +12,7 @@ import { detectLang, setLang, t, itemText, categoryText, paramText } from '../sr
 
 const root = path.resolve(import.meta.dirname, '..');
 /** The files whose visible text must come from the catalogs. */
-export const UI_FILES = ['src/server/preview-html.ts', 'src/web/preview-entry.ts', 'src/web/editor-ui.ts', 'src/web/fx-ui.ts', 'src/web/editor-canvas.ts', 'src/web/color/page.ts', 'src/web/color/controls.ts', 'src/web/lyric-ui.ts', 'src/web/new-project.ts'];
+export const UI_FILES = ['src/server/preview-html.ts', 'src/web/preview-entry.ts', 'src/web/editor-ui.ts', 'src/web/fx-ui.ts', 'src/web/editor-canvas.ts', 'src/web/color/page.ts', 'src/web/color/controls.ts', 'src/web/color/curve-ui.ts', 'src/web/lyric-ui.ts', 'src/web/new-project.ts'];
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8');
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
@@ -67,10 +67,6 @@ const RULES: Array<[string, RegExp]> = [
   ['undo label', new RegExp(String.raw`\bcommit\(.*,\s*(\`(?:[^\`\\]|\\.)*\`)\s*\)`, 'g')],
 ];
 
-// the color page's undo labels move to its grade.* keys in its next stage (feat/color): until then
-// this one rule skips its files
-const UNDO_LABELS_PENDING = new Set(['src/web/color/page.ts', 'src/web/color/controls.ts']);
-
 test('no English text written straight into the page (use t(…) / data-i18n; "// i18n-ok" marks a deliberate exception)', () => {
   const found: string[] = [];
   for (const f of UI_FILES) {
@@ -89,7 +85,6 @@ test('no English text written straight into the page (use t(…) / data-i18n; "/
     lines.forEach((line, i) => {
       if (/^\s*(\/\/|\*|\/\*)/.test(line) || /i18n-ok/.test(line)) return;
       for (const [what, re] of RULES) {
-        if (what === 'undo label' && UNDO_LABELS_PENDING.has(f)) continue;
         for (const m of line.matchAll(re)) {
           const lit = m[1].slice(1, -1);
           if (wordy(lit)) found.push(`${f}:${i + 1}: ${what} ${m[1].slice(0, 70)}`);

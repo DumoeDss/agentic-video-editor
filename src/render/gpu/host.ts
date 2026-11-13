@@ -380,9 +380,10 @@ export class GpuHost {
   /**
    * Run a chain of effects on a premultiplied input texture; returns the final (8-bit straight)
    * texture. `mix` < 1 blends the result with the input (an adjustment layer's opacity). The input
-   * and the backdrop stay owned by the caller.
+   * and the backdrop stay owned by the caller. `floatOut`: the result stays premultiplied in a float
+   * texture (half float; `f32`: every pass in 32-bit float, for effect layers of a grade).
    */
-  chainTex(input: GpuTex, chain: EffectRun[], back: GpuTex | null = null, mix = 1, floatOut = false): GpuTex {
+  chainTex(input: GpuTex, chain: EffectRun[], back: GpuTex | null = null, mix = 1, floatOut = false, f32 = false): GpuTex {
     if (!chain.length) throw new Error('internal: empty GPU chain');
     const rect = { w: input.w, h: input.h };
     // floatOut: the result stays premultiplied in a float texture (color grading continues on it)
@@ -403,7 +404,9 @@ export class GpuHost {
           const w = Math.max(1, Math.round(rect.w * sc));
           const h = Math.max(1, Math.round(rect.h * sc));
           const prog = this.program('effect', ps.glsl, names, run.label, run.file);
-          const out = this.texture(w, h, finalOut ? false : this.half);
+          // f32 (an effect layer inside a grade): 32-bit float like the rest of the grade (its color
+          // effects read their own pixel, so NEAREST sampling is exact)
+          const out = f32 ? this.texture(w, h, false, true) : this.texture(w, h, finalOut ? false : this.half);
           live.add(out);
           const tex: Record<string, Tex> = { image: cur, prev };
           for (const [k, v] of Object.entries(named)) tex[`pass_${k}`] = v;
@@ -605,7 +608,11 @@ void main() {
     const gl = this.gl;
     const t = this.texture(w, h, false, true);
     gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    // the data as they are: the context premultiplies uploads by default, also for arrays (the alpha
+    // channel of a table is data, e.g. a fourth curve)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.FLOAT, data);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     return t;
   }
 

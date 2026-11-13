@@ -15,6 +15,10 @@ adjustment layer, computed on the GPU in 32-bit float from the input to a dither
       "lift": [0, 0, 0.01, -0.01], "gamma": [0, 0, 0, 0.03],
       "temperature": 8, "tint": -3, "contrast": 1.12, "pivot": 0.4136, "saturation": 1.05,
       "highlights": -0.3, "shadows": 0.15, "midtoneDetail": 0.2 },
+    { "type": "curves", "name": "sky",
+      "luma": [[0, 0], [0.6, 0.56, -0.1, -0.08, 0.1, 0.1], [1, 0.97]],   // [x, y] or with Bezier handles
+      "hueSat": [[190, 1], [215, 1.3], [240, 1]] },                    // hue (vectorscope °) → saturation ×
+    { "type": "lut", "name": "print", "src": "luts/print.cube", "opacity": 0.6 },
     { "type": "effect", "effect": "look", "look": "warmFilm", "amount": 0.3, "opacity": 0.6 }
   ] }
 
@@ -22,10 +26,10 @@ adjustment layer, computed on the GPU in 32-bit float from the input to a dither
   "grade": [ { "type": "primary", "contrast": 1.04, "saturation": 0.95 } ] }
 ```
 
-Contents: [the grade stack](#the-grade-stack) · [primary](#primary) · [effect layers](#effect-layers) ·
+Contents: [the grade stack](#the-grade-stack) · [primary](#primary) · [curves](#curves) · [lut](#lut) · [effect layers](#effect-layers) ·
 [color spaces](#color-spaces-and-the-working-space) · [precision](#precision-float-chain-dither-8-bit-boundaries) ·
 [hue angles](#hue-angles) · [scopes and agents](#scopes-ave-scope-and-ave-color-sample) · [color page](#the-color-page) ·
-[performance](#performance) · [limits](#limits-and-what-comes-later)
+[ave lut](#ave-lut-info-and-export) · [performance](#performance) · [limits](#limits-and-what-comes-later)
 
 ## The grade stack
 
@@ -34,7 +38,7 @@ layer may have `"grade"`, `"filters"` or both). Layers run in array order, like 
 
 | field (every layer) | meaning |
 |---|---|
-| `type` | `primary` or `effect` (`ave list grade` lists them with every parameter) |
+| `type` | `primary`, `curves`, `lut` or `effect` (`ave list grade` lists them with every parameter) |
 | `name` | shown in the layer stack |
 | `enabled` | `false` keeps the layer in the file and skips it |
 | `opacity` | 0..1, animatable: how much of the layer is applied (mixed in the working space) |
@@ -87,6 +91,80 @@ material, and per-channel contrast/gamma turned the hue of saturated green by up
 on the luminance, contrast 1.4 keeps every bar's hue within 3° (clipping aside) and dark footage keeps its
 shadows. The color science (working space, transforms) is unchanged by this; only how a number maps to
 the operation.
+
+## curves
+
+```json
+{ "type": "curves",
+  "luma":  [[0, 0.02], [0.25, 0.18], [0.6, 0.66, -0.1, -0.08, 0.1, 0.12], [1, 0.97]],
+  "red":   [[0, 0], [0.5, 0.53], [1, 1]],
+  "hueHue": [[80, 0], [103, 12], [130, 0]],
+  "hueSat": [[300, 1], [318, 1.4], [340, 1]],
+  "hueLum": [[200, 1], [230, 0.8], [260, 1]],
+  "lumSat": [[0, 0.6], [0.3, 1], [1, 1]],
+  "satSat": [[0, 1], [0.7, 1], [1, 0.85]] }
+```
+
+A curves layer works on the **display picture of its input** (Rec.709, gamma 2.4: x and y are the
+waveform's 0..1 scale) and goes back into the working space after it. Every curve is optional; a
+missing or empty one changes nothing.
+
+| curve | x | y | effect |
+|---|---|---|---|
+| `luma` | Y′ 0..1 | Y′ 0..1 | luma through the curve; the color differences (Cb, Cr) are kept |
+| `red` `green` `blue` | channel 0..1 | channel 0..1 | each channel through its curve (after `luma`) |
+| `hueHue` | hue ° | −180..180, 0 = none | degrees added to the hue |
+| `hueSat` | hue ° | ×0..4, 1 = none | saturation × y |
+| `hueLum` | hue ° | ×0..4, 1 = none | luma × y, weighted by saturation (grays stay) |
+| `lumSat` | Y′ 0..1 | ×0..4, 1 = none | saturation × y |
+| `satSat` | saturation 0..1 | ×0..4, 1 = none | saturation × y |
+
+- **Points.** `[x, y]` is a smooth point: the curve is a monotone cubic through the points — between
+  two points it stays between their values (no overshoot, a flat stretch stays flat). Tone curves also
+  take `[x, y, inDx, inDy, outDx, outDy]`: Bezier handles as offsets from the point (handles longer than
+  their segment are shortened so the curve never folds back). Outside the first / last point a tone curve
+  goes on straight with its end slope (values above white or below black keep a sensible shape).
+- **Hue** is the vectorscope angle ([hue angles](#hue-angles)): read a color on `ave scope` and write the
+  number. Hue curves are periodic (a bump may cross 0° / 360°); put neutral points on both sides of a
+  bump (`[[280, 1], [318, 1.4], [350, 1]]`), otherwise one point changes every hue.
+- The curves are baked into 4096-sample tables (one 32-bit float texture per layer); the GPU and the CPU
+  reference read them the same way. Keyframes interpolate point by point when both keys have the same
+  number of points.
+
+## lut
+
+```json
+{ "type": "lut", "src": "luts/print.cube" }
+{ "type": "lut", "src": "luts/slog3-to-709.cube", "space": "slog3-sgamut3cine", "output": "rec709", "interpolation": "trilinear" }
+```
+
+| field | default | meaning |
+|---|---|---|
+| `src` | — | the `.cube` file, relative to the project file: 1D, 3D, or a 1D shaper + 3D (Resolve / Adobe format; 3D up to 128³) |
+| `space` | `rec709` | the encoding the LUT expects as input: `rec709` = the display picture (what most creative LUTs are made for), `acescct` = the working space, a camera log id = that camera's code values (full range) |
+| `output` | = `space` | the encoding of the LUT's output (`rec709` for a camera log → Rec.709 LUT) |
+| `interpolation` | `tetrahedral` | or `trilinear` |
+
+The table is a 32-bit float texture and the interpolation is computed in the shader: no 8-bit hardware
+filtering, so a LUT does not band. `validate` reads the file and reports a broken one with its line
+(`LUT "x.cube" line 12: …`); the preview reloads when the file changes. In the editor, **+ LUT** and
+*Choose .cube…* copy the picked file into `luts/` next to the project.
+
+**Accuracy of a LUT (what a LUT can hold).** A 3D LUT samples a grade on a grid and interpolates
+between the samples. Where the grade is smooth it is very close; where a channel is pushed through 0 and
+clipped (a color shift or a saturation boost on a saturated color), or right next to 0 where the display
+encoding is steep, the grid cannot follow the kink. Measured with `ave lut export` on 20 000 random
+colors against the grade itself (codes of 255, tetrahedral):
+
+| grade | LUT | mean | p99 | max |
+|---|---|---|---|---|
+| contrast, color offset / gain, luma curve, hue-vs-sat bump | 33³ | 0.29 | 4.2 | 15.7 |
+| the same | 65³ | 0.09 | 1.6 | 11.8 |
+| the same + saturation 1.1 | 65³ | 0.16 | 3.3 | 14.0 |
+
+The large single errors are all at such kinks (the CPU reference shows the true values there); a 128³
+LUT brings p99 to about 1 code (max still ~11). Inside ave the grade itself is exact; a baked LUT is for other software, or for freezing a
+look.
 
 ## effect layers
 
@@ -153,10 +231,18 @@ before anything else, as before, and enter the grade as `rec709`. Not supported:
   frame is usually bit-identical, but not always: on an NVIDIA GPU (Direct3D 11 through ANGLE), about
   3 % of the graded frames rendered in a new browser (4 of ~130 in the tests) came out with 17–130 of
   the 921 600 pixels one code apart. The input texture, the shader text and the uniforms were the
-  same; a float result one bit off flips a dithered (or rounded) code when it sits right at the
-  threshold. The grade uses no random or uninitialized data, and the variation was never seen within
-  one browser (the cause is below the WebGL API). The acceptance checks therefore compare graded frames across browsers with a
-  tolerance (at most one code, at most 0.05 % of the pixels) and print how many pixels differed.
+  same, but in such a browser about 17 % of the float values before the output quantization differ,
+  mostly by 1e-5–1e-4 of a code; every flipped code is one whose dither threshold lies between the two
+  float results. Only frames drawn late in a browser's life were affected (frames 10/45/80 in that
+  order: frame 80 in 5 of 28 browsers; in the order 80/45/10: never in 24), which points at the GPU
+  driver replacing a compiled shader while the page runs. No quantizer can hide this: with an unbiased
+  dither the expected number of flipped codes equals the sum of the float differences (in codes) —
+  measured on a real frame, ±1 / 4 / 16 ulp on every value flips 21 / 93 / 388 codes with this
+  quantizer, 22 / 91 / 386 with value and noise added as 16-bit integers, 18 / 99 / 364 with a fixed
+  rounding direction near the threshold. The grade uses no random or uninitialized data, and the
+  variation was never seen within one browser. The acceptance checks therefore compare graded frames
+  across browsers with a tolerance (at most one code, at most 0.05 % of the pixels) and print how many
+  pixels differed.
 - 8-bit boundaries that remain, because compositing is 8-bit canvas: between a graded clip and the
   layers it is composited with, between two stacked adjustment layers, and the final frame. Each one is
   dithered, so none of them bands.
@@ -243,18 +329,44 @@ page:
   / *Split* (drag the line), for *This clip* or *All grades* — monitor only, never written;
 - **right**: the clip's input color space and its grade layers — on/off, rename (double-click), opacity
   (drag, double-click to type), ↑/↓ order, ✕ remove, *+ Primary*, *+ Look / effect*;
-- **bottom**: the selected layer's tools — four wheels (drag the puck for color, the outer ring for the
-  master; the readout follows the pointer) and the scrub fields (drag left/right; Shift = fine 1/5;
-  double-click a label to reset it, a number to type it; ◇/◆ = keyframe at the playhead).
+- **bottom**: the selected layer's tools — for a primary layer four wheels (drag the puck for color, the
+  outer ring for the master; the readout follows the pointer) and the scrub fields (drag left/right; Shift =
+  fine 1/5; double-click a label to reset it, a number to type it; ◇/◆ = keyframe at the playhead); for a
+  **curves** layer the tone curve (Luma / Red / Green / Blue) and the hue curves, with the picture's
+  histogram (hue distribution for hue curves) behind them: press **on** the curve to add a point (a click
+  elsewhere adds nothing), drag it (Shift = fine), double-click a point to remove it, double-click elsewhere
+  to reset the curve, Alt+drag a point for Bezier handles, Delete removes the selected point. Under a hue
+  curve is a **color bar**: press a color to put a point at that hue (with neutral points on both sides)
+  and drag up or down — the hue is chosen by its color, the readout names it; Ctrl+click on the picture
+  puts a point at the hue of the color there. For a **LUT** layer: the
+  file (*Choose .cube…*), input / output encoding and interpolation.
 
 Every change is one file edit (one undo step per drag) through the same write path as the Edit page:
 minimal diffs, undo/redo, external edits merged or refused. While a control is dragged, the picture and
 the scopes follow a local draft that is never written. Delete / Backspace do nothing on the color page
 (they delete clips on the Edit page).
 
+Scripts and agents drive the page by markers that do not change with the language (`data-cmd`,
+`data-param`, `data-curve`, `data-layer`; the list is in [i18n.md](i18n.md#scripts-and-tests-the-same-in-every-language)).
 The page speaks the editor's interface language ([i18n.md](i18n.md): keys `grade.*`; in Chinese the
 wheels are 暗部 / 中灰 / 亮部 / 偏移). The labels drawn inside the scope pictures stay English: they are
 the same pictures `ave scope` writes.
+
+## `ave lut`: info and export
+
+```
+node ave.mjs lut info looks/print.cube [--json]
+node ave.mjs lut export film.json --clip shot3 -o looks/shot3.cube [--layers 0-1] [--time 4.2] [--size 33|65] [--input slog3-sgamut3cine] [--skip-spatial]
+```
+
+- `info`: sizes, input ranges, output range per channel and how far the LUT moves a color.
+- `export`: the clip's grade layers (all, or `--layers a-b`, at `--time`; default: the clip's first
+  frame) evaluated by the render engine on a size³ grid (default 33) and written as a 3D `.cube`. Input:
+  the clip's own color space (`--input` another one), as full-range code values; output: Rec.709 gamma
+  2.4, clipped to 0..1 — what other software expects of a Rec.709 LUT. A part that needs neighbouring
+  pixels (`midtoneDetail`) cannot go into a LUT: the export stops with the layer's name, or leaves that
+  part out with `--skip-spatial` (listed in the file's comments). Camera log clips: the LUT includes the
+  clip's soft highlight roll-off (`toneMap`), so inside ave it belongs on a clip with `"toneMap": "none"`.
 
 ## Performance
 
@@ -275,7 +387,9 @@ of the graded result; a top-level adjustment layer stays on the GPU (no extra re
 
 ## Limits and what comes later
 
-- Curves, hue curves and LUT layers (`.cube` import/export) — next round; then qualifiers and windows.
+- Qualifiers and windows (secondary grading) — next round.
+- A 3D LUT approximates a grade near clipped channels (see [lut](#lut)); hue curves take smooth points
+  only (no Bezier handles); exported LUTs are 3D only, output clipped to 0..1.
 - Sources above 8 bits enter as 8 bits (see above); HDR and RAW: see above.
 - Undo restores values; a draft shown while dragging is never written, so a refused edit leaves the file
   and the picture as they were.

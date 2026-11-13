@@ -414,6 +414,17 @@ The average color of an area (canvas px) as the clip's grade sees it: input, aft
 (display %, Y′, hue angle, saturation; not clipped), the finished frame there, the frame without grades,
 and the difference to the CPU reference of the same stack. Disabled / neutral layers are listed as skipped.
 
+## lut — .cube files
+
+```
+node ave.mjs lut info <file.cube> [--json]
+node ave.mjs lut export <project.json> --clip <id> -o <out.cube> [--layers a-b] [--time t] [--size 33] [--input <space>] [--skip-spatial] [--json]
+```
+`info`: what a `.cube` holds (1D / 3D / shaper sizes, input ranges, output range, how far it moves a color).
+`export`: a clip's grade layers baked into a 3D `.cube` by the render engine (input: the clip's color space
+or `--input`; output: Rec.709 gamma 2.4). Layers with a part that needs neighbouring pixels stop the
+export unless `--skip-spatial`. Accuracy and the `lut` grade layer: [color.md](color.md#lut).
+
 ## list
 
 ```

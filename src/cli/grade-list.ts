@@ -9,8 +9,18 @@ import { gradeEffects } from '../plugins/grade-layers/effect.ts';
 function describe(m: GradeParamMeta): string {
   const range = m.min !== undefined ? ` ${m.min}..${m.max}` : '';
   const typical = m.ui && (m.ui[0] !== m.min || m.ui[1] !== m.max) ? ` (typical ${m.ui[0]}..${m.ui[1]})` : '';
-  const t = m.kind === 'wheel' ? `[R, G, B, master]${range} each` : m.kind === 'number' ? `number${range}` : m.kind;
-  return `${t}${m.unit ? ` ${m.unit}` : ''}${typical} = ${JSON.stringify(m.default)}${m.animatable ? ' (animatable)' : ''} — ${m.description}`;
+  const t =
+    m.kind === 'wheel'
+      ? `[R, G, B, master]${range} each`
+      : m.kind === 'number'
+        ? `number${range}`
+        : m.kind === 'curve'
+          ? 'points'
+          : m.kind === 'enum' && m.options
+            ? m.options.map((o) => JSON.stringify(o)).join(' | ')
+            : m.kind;
+  const dflt = m.default === undefined ? (m.kind === 'string' ? ' (required)' : ' (optional)') : ` = ${JSON.stringify(m.default)}`;
+  return `${t}${m.unit ? ` ${m.unit}` : ''}${typical}${dflt}${m.animatable ? ' (animatable)' : ''} — ${m.description}`;
 }
 
 export function gradeListing() {
