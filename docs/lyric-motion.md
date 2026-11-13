@@ -6,7 +6,7 @@ picture** with its own background. A lyric motion clip is an ordinary layer: pos
 opacity, fades, blend modes, filters, masks, transitions, groups and nested compositions all apply.
 
 **The animation is drawn by a separate engine that is not part of ave.** This tool can load **your local
-copy of the JIZURA engine** (a lyric-motion engine published at <https://github.com/852wa/JIZURA> under
+copy of the JIZURA engine** (a lyric-motion engine published by its author under
 the MIT License) as a text-motion layer. The integration is ave's own: it is not a feature of JIZURA, and
 JIZURA's author has not endorsed it or taken part in it. ave reads the engine's files without changing
 them, never contacts its project, and keeps everything offline (see [offline](#offline)).
