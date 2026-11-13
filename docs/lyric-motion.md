@@ -1,0 +1,225 @@
+# Lyric motion clips (`"type": "lyricMotion"`)
+
+Timed lyric lines, laid out and animated — kinetic type, decorations, chromatic ghosts, glitch accents,
+cut-to-cut transitions — as a **transparent text layer** over the clips below it, or as a **full
+picture** with its own background. A lyric motion clip is an ordinary layer: position, scale, rotation,
+opacity, fades, blend modes, filters, masks, transitions, groups and nested compositions all apply.
+
+**The animation is drawn by a separate engine that is not part of ave.** This tool can load **your local
+copy of the JIZURA engine** (a lyric-motion engine published at <https://github.com/852wa/JIZURA> under
+the MIT License) as a text-motion layer. The integration is ave's own: it is not a feature of JIZURA, and
+JIZURA's author has not endorsed it or taken part in it. ave reads the engine's files without changing
+them, never contacts its project, and keeps everything offline (see [offline](#offline)).
+License and attribution: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
+```jsonc
+{ "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 17.5,
+  "lyricsFile": "lyrics/song.lrc",          // or "lyrics": "[00:00.60]first line\n[00:03.40]second line"
+  "look": "noir", "seed": 7,                // the engine's style, and the variation
+  "typeset": true, "unify": true }
+```
+
+Example: [`examples/lyric-motion/project.json`](../examples/lyric-motion/project.json) (Japanese
+lyrics over a gradient), `portrait-zh.json` (9:16, Chinese), `full.json` (full picture mode).
+
+## Setup: point ave at the engine
+
+The engine is looked up, in this order:
+
+1. the environment variable **`AVE_LYRIC_ENGINE`** = the engine's folder (its repository root, or its `src` folder);
+2. **`"lyricEngine"`** in **`ave.config.json`** in the tool folder (machine-local, not committed; the
+   environment variable `AVE_CONFIG` names another file). Relative paths are relative to that file:
+   ```jsonc
+   { "lyricEngine": "D:/tools/JIZURA",
+     "fonts": { "Dela Gothic One": "D:/fonts/DelaGothicOne-Regular.ttf",
+                "Noto Sans JP": { "400": "D:/fonts/NotoSansJP-Regular.ttf", "900": "D:/fonts/NotoSansJP-Black.ttf" } } }
+   ```
+   (`ave.config.example.json` shows the shape.)
+3. otherwise a folder named **`JIZURA` next to the tool folder** (`<tool>/../JIZURA`).
+
+The folder must contain the engine's `src/01_util.js … src/09_render.js` (the layout of the JIZURA
+repository). Its files are only read. When it is missing, `validate` (and every command) says so:
+
+```
+error: tracks[1].clips[0].type: lyric motion clips need a local copy of the JIZURA text-motion engine, which is not part of
+  this tool; E:\…\JIZURA (default: a "JIZURA" folder next to the tool) does not exist. To use one, set the environment variable
+  AVE_LYRIC_ENGINE=<folder>, or put "lyricEngine": "<folder>" into ave.config.json (…)
+```
+
+Tested with JIZURA 0.13.0. Another version usually works (styles and parts are read from the engine
+itself), but its look and timing are its own.
+
+## Fields
+
+Besides the [common fields of visual clips](schema.md#common-fields-of-visual-clips) (`start`,
+`duration`/`end` — required, `position`, `size`, `scale`, `opacity`, `blend`, `filters`, `mask`,
+`transitionIn`, `fadeIn`/`fadeOut`, …):
+
+| field | type | default | meaning |
+|---|---|---|---|
+| `lyrics` | string | – | the lyric text ([syntax](#lyric-syntax)); one of `lyrics` / `lyricsFile` is required |
+| `lyricsFile` | path | – | a UTF-8 text file with the lyrics, relative to the project file (watched by the preview) |
+| `look` | string | `"noir"` | the engine's **style**: palettes, fonts, textures, tendencies (27 in 0.13.0: `noir crimson caution magenta paper hud mint specimen transit blueprint rouge mono hrRuin hrNightRec hrCurse sakura ocean sunset forest vapor newsprint synth80 kraft candy acid sumi gold`). Called `look` because `style` is ave's [named styles](schema.md#styles-and-constants) field |
+| `seed` | integer | `1` | the variation: same seed = same arrangement |
+| `offset` | seconds | `0` | lyric time = clip time + offset (shifts all line times) |
+| `mode` | `"layer"` / `"full"` | `"layer"` | text and its decorations on a transparent background, or the engine's whole picture (background graphics, paper/grain/scanlines, bloom, vignette) |
+| `aspect` | `"auto"`, `"16:9"`, `"9:16"`, `"1:1"`, `"4:5"`, `"21:9"`, `"4:3"`, `"3:4"` | `"auto"` | the engine's design size; `auto` = the clip box's. Another box aspect is drawn centred (a warning says so) |
+| `lang` | `"auto"`, `"ja"`, `"zh-Hans"`, `"zh-Hant"`, `"ko"`, `"en"` | `"auto"` | lyric language: font faces and how lines are cut into phrases |
+| `typeset` | bool | `false` | 文字整列: kana set tighter, particles smaller, first character larger, lines shown 0.2 s before their time |
+| `unify` | bool | `false` | 統一感: one look per section, repeated lines shown the same way, the `!` line becomes a big hit, morphs |
+| `centerFree`, `centerDir` | bool, `"tb"`/`"lr"` | `false`, `"tb"` | keep the centre free: lyrics in side bands |
+| `title`, `artist` | string | – | a title card before the first line (when there is room) |
+| `parts` | `{ extra, extra2, wa, typo, kinetic, horror }` (bools) | engine defaults | part sets random picks may use |
+| `fx` | `{ motion, glitch, chroma, decor, density, texture, bgSwitch }` 0…1, `flash` bool, `koma` 0/6/8/12/24, `hud` `"auto"`/`"on"`/`"off"`, `hideNo`, `hideTime` | engine defaults (.7 .55 .7 .5 .55 .6 .35, 12) | amounts; `koma` = drawings per second of the motion (0 = every frame) |
+| `timing` | `{ lineScale, start }` | – | lines without a time stamp: length factor, and the first line's time |
+| `beatSync` | bool | `false` | beat-driven parts follow the project's beat grid (`bpm` / `beatOffset`) |
+| `colors` | `{ bg, fg, sub, accent, ghostA, ghostB }` | – | colour overrides of the style |
+| `fontRoles` | `{ display, serif, body }` | – | replace a role's fonts with an engine font key (`mincho_black`, `round`, …; an unknown key lists them) |
+| `glyphRes` | 128…2048 | `768` | resolution limit of glyphs broken into pieces (shatter / assemble effects) |
+
+Lyric motion clips do not loop or stretch: lines past the clip end are not shown (warned), and the
+clip does not end when the lyrics do — give it the length you want.
+
+## Lyric syntax
+
+The engine's LRC-like syntax, one line of lyrics per line:
+
+```
+# a comment
+[ti:Title] [ar:Artist]            title card text (or the fields title / artist)
+[00:12.40]lyric line              the line's time (minutes:seconds); several stamps = sung several times
+lyric/line                        "/" cuts the line into separate shots here
+a *word* stands out               *…* emphasis
+the last line hits!               a final "!" = flash and shake
+lyric|small note                  an annotation shown with the line
+[interlude 8]                     8 s without lyrics (backgrounds and decorations only)
+```
+
+Lines without a time stamp get estimated times (between the stamped lines around them; ~1–5 s by
+length). Problems are reported with the line number (of the file for `lyricsFile`):
+
+```
+error: tracks[1].clips[0].lyrics: line 4: malformed time stamp "[01:2x.00]" (it would be shown as lyric text); write [mm:ss.xx], e.g. [01:23.45]
+error: tracks[1].clips[0].lyricsFile: lyrics/song.lrc line 7: unclosed emphasis: a "*" has no partner (write *word*); it would be shown as a literal *
+warning: …: line 9: time [00:31.00] is earlier than line 8 ([00:33.50]); the engine sorts lines by time, so they are shown in a different order than written
+warning: …: line 12 ("最後の行") starts 18.2s into the clip, after it ends (17.5s): it is never shown
+```
+
+## Fonts
+
+The styles name specific typefaces (e.g. `noir`: Noto Sans JP Black, Dela Gothic One, Zen Kaku Gothic
+New, Noto Serif JP, IBM Plex Mono). **Nothing is downloaded**: a face is used when it is
+
+- installed on the machine, or
+- in the project's [`"fonts"`](schema.md#fonts) (a font file next to the project, any family name), or
+- in the **font map** of `ave.config.json` (`"fonts": { "<family>": "<file>" | { "<weight>": "<file>" } }`):
+  the mapped files of the families a project's lyric clips use are loaded like project fonts.
+
+Otherwise the engine's own fallback list applies, and `validate` says which face is drawn instead:
+
+```
+warning: tracks[1].clips[0].look: look "noir" uses fonts that are not available here (not installed, not in the project's "fonts",
+  not in the font map of ave.config.json): "Dela Gothic One" (dela) → drawn with "Noto Sans JP"; "IBM Plex Mono" (mono) → drawn
+  with "Noto Sans JP". To get the real faces, add the font files to the project (…) or map the family to a local file (…)
+```
+
+`validate` reads the installed families from the font files' name tables (cached in `.cache/system-fonts.json`);
+the render page checks again and reports a face that is missing only there.
+
+## In the editor
+
+Select a lyric motion clip:
+
+- **Inspector → Lyric motion**: *Style* opens a picker with a thumbnail of every style, drawn by the
+  engine from the clip's own lyrics at the playhead (a click applies it); *Seed* (↻ = another
+  arrangement), *Mode*, *Language*, *Offset*, *typeset* / *unify*, and the main amounts (motion, glitch,
+  chroma, decor, density, texture). **Lyrics**: the text (inline lyrics) with its problems listed as you
+  type, written to the file when the field loses focus; or the file it comes from. The lines with their
+  times — click one to go there.
+- **Timeline**: inside the clip, every line's span with a marker at its time stamp (filled flag; hollow
+  = time estimated by the engine) and faint ticks where shots change. **Drag a marker** to move that
+  line's time: the line's `[mm:ss.xx]` stamp in `"lyrics"` is rewritten (whole frames, between its
+  neighbours). Lyrics from a `lyricsFile` are edited in that file (markers are read-only).
+
+Every change is an ordinary edit of the project file: minimal diff, undo/redo, and the rules for
+changes made on disk meanwhile apply.
+
+## Determinism
+
+A frame of a lyric motion clip is a function of (clip, time) only — the same pixels in the preview,
+`ave frame` and `ave render`, with any number of workers and in any order. The engine itself keeps
+state between frames, so ave's adapter (`src/web/lyric-adapter.ts`) neutralises it:
+
+| engine behaviour | what ave does |
+|---|---|
+| helper canvases on the GPU when Chrome has one (moved between GPU and CPU by heuristics; ±1 differences that depend on frame order — 165 of 240 frames in the feasibility study) | every canvas the engine creates is on the CPU raster path (`willReadFrequently`), like ave's own; projects whose only modules are lyric clips keep the GPU off |
+| grain and paper textures from `Math.random` | the engine gets its own `Math` whose `random()` is seeded per clip (textures, built once in `init`) and per animation step |
+| scratch canvases keep their last pixels and size between frames; **root cause of the last unexplained difference** (one 1 px line in 1 of 240 shuffled frames): the offscreen canvas for blurred / glowing text only grows and is cleared only where the next item goes, and drawing it back with a blur samples one pixel beyond — so an earlier, larger item showed at the edge. A second form (±1 at single pixel columns, style `transit`) came from the canvas size alone | a canvas made in an earlier frame is handed out like a new one (its creation size, no pixels) the first time the engine uses it in a frame |
+| glyph pieces numbered in the order they are first needed; shatter fragments cached with the first seed that asks | piece ids from (font, character, resolution, index); fragments cached per (piece, seed) |
+| per-shot memories (the lyric's last bounding box, for decorations while the text is hidden) | every frame draws with its own copies of the plan's shot objects |
+| `J.glyphs.maxRes` and every cache are global in the engine | every clip has its own engine instance (the engine's scripts run inside a factory function: their `window`, `document`, `Math` are the adapter's) |
+
+Checked by `node scripts/acceptance.ts` (lyric section) and `node scripts/lyric-bench.ts`: 4 workers =
+1 worker, frames in a shuffled order after a full pass = in order, a fresh page per worker batch, the
+same frame twice; 27 styles × layer mode, 6 styles in full mode, portrait 9:16, Chinese and Japanese
+lyrics with and without markup — all frames identical.
+
+Consequence of the per-frame shot copies: when the lyric is hidden for a moment *after* it was shown (end
+of some exits), decorations that follow the lyric fall back to the centre instead of staying where the
+lyric was last (the engine's own export renders frames in order and remembers it).
+
+## Performance
+
+Per 1080p frame on the CPU (24 threads, other renders running at the same time, so absolute times vary
+±30 %), `node scripts/lyric-bench.ts`, 510 frames of 17 s:
+
+| | feasibility prototype | now |
+|---|---|---|
+| style `noir`, text layer | 35 ms render + 17 ms read-back, P95 245 ms | see the table in the report section below |
+
+Where the time went and what changed (all without changing what the engine draws, except as noted):
+
+- **The transparent-mode "alpha guard"** — for every active screen event the engine copies the whole
+  frame twice and masks it, also for events that draw nothing in that pass (chroma / shake bursts, which
+  only move the camera): ~70 % of the render time of a text layer. ave arms the engine's guard only when
+  the event really draws, right before its first drawing call. (For events that draw nothing the engine
+  would also multiply the alpha of every semi-transparent pixel by itself — glows and edges thinner for
+  exactly those frames; ave leaves the frame as it is there.)
+- **Blurred glyphs**: on the CPU a canvas filter works on a layer as large as the clip region — the whole
+  frame — so one blurred glyph cost ~50 ms (style `transit`: 23 per frame, ~1 s per frame). ave clips
+  each blurred glyph to its box plus the blur's reach: a few hundred pixels. The faintest blur tail
+  pixels differ by 1–3 levels from a full-frame layer (Skia rescales large blurs on a grid that depends
+  on the layer size); the result is the same in every page and order.
+- **Frames inside one animation step** (the motion runs at 12 drawings a second by default) are the same
+  picture while no screen event, beat pulse or audio energy is active: copied instead of drawn.
+- **Read-back**: the clip's picture reaches the renderer by a canvas copy instead of
+  `getImageData`/`putImageData` (both canvases are on the CPU); this also keeps the premultiplied pixels exactly.
+- `init` no longer warms the caches up by drawing every shot (determinism does not depend on it any more):
+  ~0.3 s instead of 1.4–2.3 s per worker.
+
+What is still slow: big glyphs (Skia rasterizes glyphs above ~256 px as paths every time; the engine draws
+each glyph up to three times for its chromatic ghosts), full-frame blurs (camera focus pulls), and
+the first frame of a shot that breaks big glyphs into pieces (decomposed once per worker).
+
+## Offline
+
+The engine's scripts get `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `Worker`, `indexedDB`,
+`localStorage`, `sessionStorage`, `navigator`, `location` and `open` as `undefined`, a `document` without
+`<head>` (its Google Fonts `<link>`s cannot be added) and the page's own `document.fonts`; ave never calls
+its font loader. The acceptance check records every request of the render and preview pages and fails on
+any that is not to the local server.
+
+## Known limitations
+
+- The engine is the user's: its version decides the styles, the parts and their look; a different
+  version may lay the same lyrics out differently.
+- Line-level times only (the engine has no word timing); karaoke-style word stamps are shown as text (warned).
+- Fonts: without the styles' typefaces installed or provided, the engine's fallback faces are used
+  (validate lists them).
+- Decorations that follow the lyric go to the centre while the lyric is hidden after an exit (see
+  [determinism](#determinism)); blur tails differ by ≤ 3 levels from the engine's own rendering.
+- Morph transitions (`unify`) compute their glyph positions again in every frame of the morph (slower there).
+- Lyrics in a `lyricsFile` are edited in that file, not in the editor; style thumbnails are drawn in
+  the preview page and take a moment.
+- Audio analysis of the engine (beat detection from the song) is not used; `beatSync` uses the
+  project's beat grid instead.

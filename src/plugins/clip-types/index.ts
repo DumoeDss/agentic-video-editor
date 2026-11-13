@@ -11,3 +11,4 @@ export { default as path } from './path.ts';
 export { default as comp } from './comp.ts';
 export { default as adjustment } from './adjustment.ts';
 export { default as html } from './html.ts';
+export { default as lyricMotion } from './lyric-motion.ts';

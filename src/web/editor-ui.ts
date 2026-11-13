@@ -12,6 +12,7 @@ import { attachCanvasEditing, setAnimOp } from './editor-canvas.ts';
 import { reg } from '../core/hub.ts';
 import { t as tx } from '../i18n/index.ts';
 import { addAdjustment, addComponent, applyEffect, applyTextAnim, applyTransition, createLibrary, DRAG_TYPE, effectsSection, htmlVarsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
+import { drawLyricMarks, isLyric, lyricMarkAt, lyricMarkTip, lyricSection, startLyricDrag, type LyricHost } from './lyric-ui.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -623,7 +624,7 @@ export function createEditorUI(host: EditorHost) {
     }
   }
 
-  const COLORS: Record<string, string> = { video: '#3c6fb4', image: '#4f8a46', text: '#a7843a', color: '#6c5aa6', gradient: '#6c5aa6', shape: '#a2507a', group: '#56637a', module: '#2f7f86', html: '#b5643c', comp: '#56637a', path: '#8a6a3a', adjustment: '#3a4a5c' };
+  const COLORS: Record<string, string> = { video: '#3c6fb4', image: '#4f8a46', text: '#a7843a', color: '#6c5aa6', gradient: '#6c5aa6', shape: '#a2507a', group: '#56637a', module: '#2f7f86', html: '#b5643c', comp: '#56637a', path: '#8a6a3a', adjustment: '#3a4a5c', lyricMotion: '#7a4f9a' };
   const volumeOf = (c: RClip): AnimV<number> => (draftView.get(c.id)?.volume ?? c.props.volume ?? 1) as AnimV<number>;
   const fadesOf = (c: RClip) => {
     const d = draftView.get(c.id) ?? {};
@@ -706,6 +707,7 @@ export function createEditorUI(host: EditorHost) {
           }
         }
         g.restore();
+        if (isLyric(c)) drawLyricMarks(g, c, x0, x1, top, lh, xOf);
         if (lh >= 14) label(g, c, x0, x1, top - (lh < 20 ? 3 : 0), '#f1f3f6');
         // effects on the clip: a small "fx" badge (dim when all are switched off)
         const fx = (c.props.filters ?? []) as Array<{ enabled?: boolean }>;
@@ -973,7 +975,9 @@ export function createEditorUI(host: EditorHost) {
     | { kind: 'marquee'; x0: number; y0: number; moved: boolean; additive: boolean }
     | { kind: 'tdur'; r: Row; b: RClip; edge: 'left' | 'right'; x0: number; dur0: number; align: string; dur: number }
     | { kind: 'talign'; r: Row; b: RClip; x0: number; align0: string; align: string; moved: boolean }
-    | { kind: 'seek' };
+    | { kind: 'seek' }
+    /** a drag handled by an editor part (lyric line markers) */
+    | { kind: 'custom'; move(x: number, y: number, e: PointerEvent): void; end(e: PointerEvent): Promise<void> | void };
   let drag: Drag | null = null;
 
   // ------------------------------------------------------------------ transitions on the timeline
@@ -1166,6 +1170,12 @@ export function createEditorUI(host: EditorHost) {
       const fade = c && inAud && y < b.audTop + 10 && fadeHandleAt(c, x);
       const xf = r.track.type === 'audio' && xfadeAt(r, x, y);
       const edge = c && !fade && edgeAt(c, x);
+      const lm = c && !edge && isLyric(c) ? lyricMarkAt(c, x, xOf) : -1;
+      if (lm >= 0) {
+        cv.style.cursor = 'ew-resize';
+        cv.title = lyricMarkTip(c as RClip, lm);
+        return;
+      }
       const tr = !pt && transitionAt(r, x, y);
       if (tr) {
         const atEdge = Math.abs(x - tr.x0) <= 5 || Math.abs(x - tr.x1) <= 5;
@@ -1247,6 +1257,12 @@ export function createEditorUI(host: EditorHost) {
           void Promise.all(['end', 'duration', 'in'].map((k) => sourceOf([...c.jsonPath, k]).catch(() => ({ value: undefined }))))
             .then(([en, du, inn]) => (d.src = { end: en.value, duration: du.value, in: inn.value }));
           selectClips([c.id]);
+          return;
+        }
+        const lm = isLyric(c) ? lyricMarkAt(c, x, xOf) : -1;
+        if (lm >= 0) {
+          if (!sel.has(c.id)) selectClips([c.id]);
+          drag = { kind: 'custom', ...startLyricDrag(lyricHost, c, lm, x, tOf, p.fps, showTip) };
           return;
         }
         if (e.shiftKey || e.ctrlKey || e.metaKey) {
@@ -1439,6 +1455,7 @@ export function createEditorUI(host: EditorHost) {
     if (!drag || !p) return;
     const d = drag;
     if (d.kind === 'seek') return host.seek(Math.round(Math.max(0, tOf(x)) * p.fps));
+    if (d.kind === 'custom') return d.move(x, y, e);
     if (d.kind === 'tdur') {
       // the window grows/shrinks symmetrically for "center", from its free side otherwise
       const dt = (x - d.x0) / pps;
@@ -1570,6 +1587,7 @@ export function createEditorUI(host: EditorHost) {
     marquee.style.display = 'none';
     try {
       if (!d || !p) return;
+      if (d.kind === 'custom') return await d.end(e);
       if (d.kind === 'tdur' || d.kind === 'talign') {
         const base = [...d.b.jsonPath, 'transitionIn'];
         if (d.kind === 'tdur') {
@@ -1874,6 +1892,8 @@ export function createEditorUI(host: EditorHost) {
     setLibraryWide: (on) => setLibraryWide(on),
   };
   let library: ReturnType<typeof createLibrary> | null = null;
+  // lyric motion clips (src/web/lyric-ui.ts)
+  const lyricHost: LyricHost = { project: () => p, playT: () => playT(), seek: (f) => host.seek(f), toast: (m, err) => host.toast(m, err), commit, redraw: () => redrawAll() };
   // the side panel: Inspector | Library
   for (const [tab, panel] of [
     ['tabinsp', 'insp'],
@@ -2145,6 +2165,8 @@ export function createEditorUI(host: EditorHost) {
       }
       fit.onchange = () => void commit([{ op: 'set', path: [...base, 'fit'], value: fit.value }], tx('h.propOf', { prop: tx('f.fit'), id: c.id }));
       ty.append(field(tx('f.fit'), fit, ''));
+    } else if (isLyric(c)) {
+      ty.append(lyricSection(lyricHost, c, field));
     } else if (c.type === 'module') {
       ty.append(el('div', 'label', tx('f.moduleParams')));
       for (const [k, v] of Object.entries((c.props.params ?? {}) as Record<string, unknown>)) {

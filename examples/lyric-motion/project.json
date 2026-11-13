@@ -1,0 +1,30 @@
+{
+  // Lyric motion clip: timed lyric lines animated as a transparent text layer over ave's own layers.
+  // The animation is drawn by the JIZURA text-motion engine — not part of ave: this tool loads your local
+  // copy of it (MIT License; see docs/lyric-motion.md for AVE_LYRIC_ENGINE / ave.config.json).
+  // The lyrics in lyrics/ are original sample text written for this example.
+  "schemaVersion": 1,
+  "name": "lyric motion: text layer over a picture",
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#000000" },
+  "tracks": [
+    {
+      "id": "bg", "type": "visual",
+      "clips": [
+        { "id": "sky", "type": "gradient", "start": 0, "duration": 17.5,
+          "gradient": { "type": "linear", "angle": 160, "stops": [{ "offset": 0, "color": "#141a33" }, { "offset": 0.6, "color": "#33244a" }, { "offset": 1, "color": "#8c3a5e" }] } },
+        { "id": "glow", "type": "shape", "shape": "ellipse", "start": 0, "duration": 17.5, "size": [900, 900], "opacity": 0.35,
+          "fill": { "type": "radial", "stops": [{ "offset": 0, "color": "rgba(255,196,120,0.9)" }, { "offset": 1, "color": "rgba(255,196,120,0)" }] },
+          "position": [{ "t": 0, "v": [1500, 900] }, { "t": "end", "v": [1200, 640], "ease": "easeInOutSine" }] }
+      ]
+    },
+    {
+      "id": "lyrics", "type": "visual",
+      "clips": [
+        { "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 17.5,
+          "lyricsFile": "lyrics/ja-marked.lrc",
+          "look": "noir", "seed": 7, "typeset": true, "unify": true,
+          "fadeOut": 0.6 }
+      ]
+    }
+  ]
+}

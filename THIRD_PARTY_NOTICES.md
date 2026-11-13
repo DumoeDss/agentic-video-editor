@@ -49,6 +49,56 @@ reference code or any LUT.
 | `typescript`, `@types/node` (dev) | type checking | Apache-2.0, MIT |
 | `gsap` 3.15.0 (optional dependency) | the default animation driver of HTML clips — see the GSAP section below | GSAP Standard "no charge" license (proprietary, **not open source**) |
 
+## 文字动效引擎：JIZURA（MIT License） — text-motion engine (not included)
+
+Lyric motion clips (`"type": "lyricMotion"`, [docs/lyric-motion.md](docs/lyric-motion.md)) are drawn by
+**JIZURA**, a lyric-motion engine by its own author, published at <https://github.com/852wa/JIZURA>
+under the MIT License. **None of its code is in this repository and none is installed with ave**: this
+tool can load the user's own local copy of the JIZURA engine as a text-motion layer (the folder named by
+`AVE_LYRIC_ENGINE` or `"lyricEngine"` in `ave.config.json`). At run time ave reads the engine's
+`src/*.js` files (without its editor UI), unmodified, wraps them in a factory function and bundles them
+with ave's adapter into a module in `.cache/lyric-engine/` on the user's machine; that generated file
+starts with the engine's LICENSE text below.
+
+This integration is ave's, not a feature of JIZURA; JIZURA's author has not endorsed it and has no part in
+it. (JIZURA's own project policy, in its README and CONTRIBUTING.md, is that JIZURA itself does not talk
+to outside services and does not add AI integration; it also says that building such features in one's
+own fork or downstream project is free under the MIT License.) ave sends nothing to the JIZURA project
+and loads nothing from the network for it: the engine's Google Fonts loading is not used — fonts come
+from the user's machine (see below).
+
+The fonts JIZURA's styles name (Noto Sans JP, Noto Serif JP, Dela Gothic One, Zen Kaku Gothic New, Zen
+Old Mincho, Kaisei Tokumin, M PLUS Rounded 1c, Mochiy Pop One, DotGothic16, Yuji Syuku, IBM Plex Mono,
+IBM Plex Sans JP and others) are not included either; they are distributed by their authors under the
+SIL Open Font License 1.1. Users who want them provide local font files (project `"fonts"` or the font
+map in `ave.config.json`).
+
+JIZURA's LICENSE file (version 0.13.0), in full:
+
+```
+MIT License
+
+Copyright (c) 2026 hakoniwa
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Fonts and media in `examples/`
 
 | file | origin | license |

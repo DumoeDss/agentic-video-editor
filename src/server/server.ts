@@ -10,6 +10,7 @@ import { mixToWavFile } from './audio.ts';
 import { maintainCache } from './cache.ts';
 import { probe } from './probe.ts';
 import { bundleModule, mapStack, type ModuleBundle } from './modules.ts';
+import { isLyricEntry, lyricBundle } from './lyric-engine.ts';
 import { createEditor } from './editor.ts';
 import { PREVIEW_HTML, RENDER_HTML } from './pages.ts';
 import { buildClipDocument } from './html-page.ts';
@@ -393,7 +394,7 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
           if (!fs.existsSync(f) || !fs.statSync(f).isFile()) return send(res, 404, `module file not found: ${f}`);
           return sendFile(req, res, f, MIME[path.extname(f).toLowerCase()] ?? 'application/octet-stream', false);
         }
-        const b = await bundleModule(a.path);
+        const b = isLyricEntry(a.path) ? await lyricBundle(a.path) : await bundleModule(a.path);
         modBundles.set(b.id, b);
         if (mm[2] === 'module.js') return send(res, 200, b.code, 'text/javascript; charset=utf-8');
         return send(res, 200, b.map, 'application/json');

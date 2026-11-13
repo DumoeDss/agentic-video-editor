@@ -29,6 +29,8 @@ export interface AssetInfo {
   /** module: export names of the bundled module; deps: its source files (watched by the preview) */
   exports?: string[];
   deps?: string[];
+  /** module that draws only on CPU 2D canvases (lyric motion clips): needs no GPU, copied without a read-back */
+  cpu?: boolean;
   width?: number;
   height?: number;
   duration?: number;
@@ -182,6 +184,8 @@ export interface RProject {
   browserFeatures?: string[];
   /** requests to hosts other than the local server: reported (default), blocked (offline) or allowed silently */
   network?: 'report' | 'offline' | 'allow';
+  /** lyric motion clips: the local text-motion engine found for them (styles for the editor) */
+  lyricEngine?: { version: string; root: string; styles: Array<{ key: string; name: string; desc: string }>; fontKeys: string[] };
 }
 
 export type MediaNeed =
