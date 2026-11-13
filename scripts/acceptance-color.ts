@@ -231,7 +231,8 @@ export async function colorSteps(step: Step): Promise<void> {
     await withPreview(f, async (url) => {
       const browser = await launchBrowser({ gpu: true });
       try {
-        const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
+        // the page speaks the browser's language (docs/i18n.md); this step reads English labels
+        const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' })).newPage();
         await page.goto(`${url}/#f=45`);
         await page.waitForFunction(() => (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
         await page.click('.cg-switch button:nth-child(2)');
@@ -290,6 +291,17 @@ export async function colorSteps(step: Step): Promise<void> {
         assert(scopesInk > 50, `scopes look empty (${scopesInk} bright px)`);
         lines.push(`scopes drawn (${scopesInk} bright pixels in the first scope)`);
         await page.screenshot({ path: path.join(dir, 'color-page.png') });
+        // the same page in Chinese: labels from the catalogs (grade.* keys)
+        const zh = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'zh-CN' })).newPage();
+        await zh.goto(`${url}/#f=45`);
+        await zh.waitForFunction(() => (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
+        await zh.click('.cg-switch button:nth-child(2)');
+        await zh.evaluate(() => (window as any).__aveColor.selectClip('shot'));
+        await zh.waitForSelector('.cg-wcv');
+        const zhText = await zh.evaluate(() => [document.querySelector('.cg-switch')!.textContent, [...document.querySelectorAll('.cg-wname')].map((e) => e.textContent).join(' '), document.querySelector('.cg-scrubs')!.textContent].join(' | '));
+        assert(/剪辑.*调色/.test(zhText) && /暗部 中灰 亮部 偏移/.test(zhText) && /饱和度/.test(zhText), `Chinese labels: ${zhText.slice(0, 200)}`);
+        lines.push(`zh-CN browser: ${zhText.split(' | ').slice(0, 2).join(' · ')} …`);
+        await zh.screenshot({ path: path.join(dir, 'color-page-zh.png') });
       } finally {
         await browser.close();
       }
