@@ -24,8 +24,7 @@ import { CHROMA_100, chroma } from '../../core/grade/hue.ts';
 import { VEC_N, VEC_RANGE, type ScopeData } from '../../core/scopes.ts';
 import type { CurvePoint } from '../../core/grade/curve.ts';
 import { COLOR_CSS } from './style.ts';
-import { itemText, paramText, t, type MessageKey } from '../../i18n/index.ts';
-import { en } from '../../i18n/en.ts';
+import { itemText, paramText, t, typeText, type MessageKey } from '../../i18n/index.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -45,8 +44,6 @@ export interface ColorHost {
 }
 
 const r4 = (x: number) => Math.round(x * 10000) / 10000;
-/** a clip type as shown (the editor's type.* keys; the type itself where there is none) */
-const typeText = (type: string) => (`type.${type}` in en ? t(`type.${type}` as MessageKey) : type);
 const LS = 'ave.color.';
 const load = <T>(k: string, d: T): T => {
   try {
