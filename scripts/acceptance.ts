@@ -2458,11 +2458,15 @@ await (await import('./acceptance-lyric.ts')).lyricSteps(step);
 await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {
   const base = 'out/compat/baseline-keep.json';
   if (!fs.existsSync(base)) return 'skipped (no baseline file out/compat/baseline-keep.json)';
-  // the projects the baseline covers (the lyric motion examples are new: not in it)
-  const files = Object.keys(JSON.parse(fs.readFileSync(base, 'utf8'))).filter((f) => fs.existsSync(f));
+  // every project the baseline lists (projects made later, e.g. the lyric motion examples, are not in it);
+  // one that is gone from this machine is named, not silently left out
+  const listed = Object.keys(JSON.parse(fs.readFileSync(base, 'utf8')));
+  const files = listed.filter((f) => fs.existsSync(f));
+  const gone = listed.filter((f) => !fs.existsSync(f));
   const r = sh(process.execPath, ['scripts/frame-hashes.ts', ...files, '--parallel', '2', '--compare', base], { allowFail: true });
   assert(r.code === 0, r.stdout + r.stderr);
-  return r.stdout.trim().split('\n').filter((l) => /identical|differ/.test(l)).join('\n');
+  const head = `${files.length} of the ${listed.length} projects in the baseline${gone.length ? ` (not on this machine: ${gone.join(', ')})` : ''}`;
+  return [head, ...r.stdout.trim().split('\n').filter((l) => /identical|differ/.test(l))].join('\n');
 });
 
 const failed = results.filter((r) => !r.ok);
