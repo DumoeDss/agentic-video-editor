@@ -13,7 +13,7 @@ import type { EffectDef, TransitionDef } from '../core/plugin-types.ts';
 import type { AssetInfo, RClip, RProject, RTrack } from '../core/types.ts';
 import { createFrameRenderer, ctx2d, renderFrame, type FrameRenderer } from '../render/renderer.ts';
 import { dropInEffect } from '../plugins/effects/drop-in.ts';
-import { categoryText, itemText, paramText, t as tx, valueText } from '../i18n/index.ts';
+import { categoryText, itemText, paramText, t as tx, valueText, varLabelText, varValueText } from '../i18n/index.ts';
 import { TEXT_ANIMATIONS, type TextAnimationPreset } from '../presets/text-animations.ts';
 
 type Path = Array<string | number>;
@@ -517,7 +517,7 @@ export async function applyEffect(host: FxHost, c: RClip, type: string): Promise
   const entry = newEffectEntry(type);
   const has = Array.isArray(c.props.filters) && c.props.filters.length > 0;
   const op: Op = has ? { op: 'insert', path: [...c.jsonPath, 'filters'], index: c.props.filters.length, value: entry } : { op: 'set', path: [...c.jsonPath, 'filters'], value: [entry] };
-  await host.commit([op], `${type} on ${c.id}`);
+  await host.commit([op], tx('h.addFx', { type, id: c.id }));
 }
 
 /** A new adjustment layer with one effect, on `track` at time `t` (3 s, or until the film ends). */
@@ -548,11 +548,11 @@ export async function applyToSelection(host: FxHost, kind: FxKind, type: string)
 
 // ------------------------------------------------------------------ param controls
 /** One parameter control from its metadata: slider + number, color, select, toggle or [x, y]. */
-function paramControl(meta: ParamMeta | undefined, value: unknown, onCommit: (v: unknown) => void): HTMLElement {
+function paramControl(meta: ParamMeta | undefined, value: unknown, onCommit: (v: unknown) => void, choiceText: (v: string) => string = valueText): HTMLElement {
   if (meta?.kind === 'enum') {
     const s = el('select') as HTMLSelectElement;
     for (const o of meta.options ?? []) {
-      const op = el('option', '', valueText(o)) as HTMLOptionElement;
+      const op = el('option', '', choiceText(o)) as HTMLOptionElement;
       op.value = o;
       op.selected = o === value;
       s.append(op);
@@ -641,6 +641,7 @@ function paramRows(host: FxHost, def: TransitionDef | EffectDef, entry: Record<s
     const keyed = isKeyframed(cur as any);
     const shown = keyed ? evalAnim(cur as any, local) : (cur ?? meta?.default);
     const row = el('div', 'field');
+    row.dataset.param = name;
     const lbl = el('span', '', paramText(name));
     lbl.title = `${name}${meta?.description ? ` — ${meta.description}` : ''}`;
     const ctl = paramControl(meta, shown, (v) => void host.commit([setAnimAt([...base, name], cur, v, local, p.fps)], tx('h.propOf', { prop: paramText(name), id: label })));
@@ -684,14 +685,16 @@ export function htmlVarsSection(host: FxHost, c: RClip): HTMLElement {
     const keyed = isKeyframed(cur as any);
     const shown = keyed ? evalAnim(cur as any, local) : (cur ?? d.default);
     const set = (v: unknown): Op => (c.props.vars === undefined ? { op: 'set', path: base, value: { [d.name]: v } } : setAnimAt([...base, d.name], cur, v, local, p.fps));
-    const commit = (v: unknown) => void host.commit([set(v)], `${d.name} of ${c.id}`);
+    const label = varLabelText(d.label ?? d.name);
+    const commit = (v: unknown) => void host.commit([set(v)], tx('h.propOf', { prop: label, id: c.id }));
     const row = el('div', 'field');
-    const lbl = el('span', '', d.label ?? d.name);
+    row.dataset.var = d.name;
+    const lbl = el('span', '', label);
     lbl.title = `${d.name} (${d.type})${d.description ? ` — ${d.description}` : ''} ${tx('lib.default', { v: JSON.stringify(d.default) })}`;
     let ctl: HTMLElement;
     if (d.type === 'text' && d.options) {
       // a choice (hyperframes "enum" variables)
-      ctl = paramControl({ kind: 'enum', options: d.options, default: d.default } as any, shown, commit);
+      ctl = paramControl({ kind: 'enum', options: d.options, default: d.default } as any, shown, commit, varValueText);
       (ctl as HTMLElement).dataset.fkey = `var:${c.id}:${d.name}`;
     } else if (d.type === 'text') {
       const i = (d.multiline ? el('textarea') : el('input')) as HTMLInputElement;
@@ -836,6 +839,7 @@ export function transitionSection(host: FxHost, b: RClip): HTMLElement {
   const p = host.project()!;
   const tin = b.props.transitionIn as Record<string, unknown> | undefined;
   const sec = el('div');
+  sec.dataset.insp = 'transition';
   const a = leftNeighbour(p, b);
   sec.append(el('h3', '', tx('lib.transition')), el('div', 'sub', `${a?.id ?? '?'} → ${b.id}`));
   if (!tin) {

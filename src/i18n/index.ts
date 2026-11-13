@@ -119,3 +119,15 @@ export function valueText(v: string): string {
   if (current === 'zh-CN') return (fxZhCN.value as Record<string, string>)[v] ?? v;
   return v;
 }
+
+/** The label of an HTML-clip var (as the component declares it, in English) in the current language. */
+export function varLabelText(label: string): string {
+  if (current === 'zh-CN') return fxZhCN.varLabel[label] ?? label;
+  return label;
+}
+
+/** A choice of an HTML-clip var ("top-left", "center" …) in the current language. */
+export function varValueText(v: string): string {
+  if (current === 'zh-CN') return fxZhCN.varValue[v] ?? (fxZhCN.value as Record<string, string>)[v] ?? v;
+  return v;
+}

@@ -409,7 +409,7 @@ export function createEditorUI(host: EditorHost) {
       m.onclick = (e) => {
         e.stopPropagation();
         const tr = entry.track;
-        void commit([tr.muted ? { op: 'delete', path: ['tracks', tr.index, 'muted'] } : { op: 'set', path: ['tracks', tr.index, 'muted'], value: true }], `${tr.muted ? 'unmute' : 'mute'} ${tr.id}`);
+        void commit([tr.muted ? { op: 'delete', path: ['tracks', tr.index, 'muted'] } : { op: 'set', path: ['tracks', tr.index, 'muted'], value: true }], tx(tr.muted ? 'h.unmute' : 'h.mute', { id: tr.id }));
       };
       const s = el('button', `btn tbtn solo${solo.has(t.id) ? ' on' : ''}`, 'S');
       s.title = tx('ed.soloTip');
@@ -1446,7 +1446,7 @@ export function createEditorUI(host: EditorHost) {
       const factor = d.align === 'center' ? 2 : 1;
       d.dur = Math.max(1 / p.fps, Math.round((d.dur0 + sign * dt * factor) * p.fps) / p.fps);
       draftView.set(`tin:${d.b.id}`, { duration: d.dur, align: d.align });
-      showTip(e.clientX, e.clientY, `${r3(d.dur)} s · ${d.align}`);
+      showTip(e.clientX, e.clientY, `${r3(d.dur)} s · ${d.align === 'end' ? tx('ed.alignEnd') : d.align === 'start' ? tx('ed.alignStart') : tx('ed.alignCenter')}`);
       return drawLane(d.r);
     }
     if (d.kind === 'talign') {
@@ -1482,7 +1482,7 @@ export function createEditorUI(host: EditorHost) {
       draftView.set(c.id, { ...(draftView.get(c.id) ?? {}), [d.which]: f });
       draftOps = [{ op: 'set', path: [...c.jsonPath, d.which], value: f }];
       drawLane(d.r);
-      showTip(e.clientX, e.clientY, `${d.which === 'fadeIn' ? 'fade in' : 'fade out'} ${f.toFixed(3)} s`);
+      showTip(e.clientX, e.clientY, `${tx(d.which === 'fadeIn' ? 'f.fadeIn' : 'f.fadeOut')} ${f.toFixed(3)} s`);
       void refreshMix(150);
       return;
     }
@@ -1558,7 +1558,7 @@ export function createEditorUI(host: EditorHost) {
     draftOps = pointOps(d);
     drawLane(d.r);
     const film = d.target.clip ? tx('ed.inFilm', { s: r3(d.target.t0 + t) }) : '';
-    showTip(e.clientX, e.clientY, `${fmtDb(v)} dB · ${r3(t)} s${d.target.clip ? ' in clip' : ''}${film}${e.shiftKey ? ' · fine' : ''}${e.altKey ? ' · time kept' : ''}${e.ctrlKey ? ' · level kept' : ''}`);
+    showTip(e.clientX, e.clientY, `${fmtDb(v)} dB · ${tx(d.target.clip ? 'ed.tipInClip' : 'ed.tipAt', { s: r3(t) })}${film}${e.shiftKey ? tx('ed.tipFine') : ''}${e.altKey ? tx('ed.tipTimeKept') : ''}${e.ctrlKey ? tx('ed.tipLevelKept') : ''}`);
     void refreshMix(150);
   }
 
@@ -1609,7 +1609,7 @@ export function createEditorUI(host: EditorHost) {
       if (d.kind === 'fade') {
         const v = draftView.get(d.clip.id)?.[d.which];
         if (v === undefined) return;
-        return await commit([v > 0 ? { op: 'set', path: [...d.clip.jsonPath, d.which], value: v } : { op: 'delete', path: [...d.clip.jsonPath, d.which] }], `${d.which === 'fadeIn' ? 'fade in' : 'fade out'} of ${d.clip.id}`);
+        return await commit([v > 0 ? { op: 'set', path: [...d.clip.jsonPath, d.which], value: v } : { op: 'delete', path: [...d.clip.jsonPath, d.which] }], tx('h.propOf', { prop: tx(d.which === 'fadeIn' ? 'f.fadeIn' : 'f.fadeOut'), id: d.clip.id }));
       }
       if (d.kind === 'xfade') {
         const len = draftView.get(d.clip.id)?.crossfade;
@@ -1676,15 +1676,17 @@ export function createEditorUI(host: EditorHost) {
     showMenu(e.clientX, e.clientY, items);
   }
 
-  function showMenu(x: number, y: number, items: Array<[string, () => void, boolean?]>) {
+  // items: [label, action, current?, command name (data-cmd: for scripts and tests, any language)]
+  function showMenu(x: number, y: number, items: Array<[string, () => void, boolean?, string?]>) {
     document.querySelector('.menu')?.remove();
     const m = el('div', 'menu');
-    for (const [lbl, fn, cur] of items) {
+    for (const [lbl, fn, cur, cmd] of items) {
       if (lbl === '—') {
         m.append(el('div', 'sep'));
         continue;
       }
       const b = el('button', cur ? 'cur' : '', lbl);
+      if (cmd) b.dataset.cmd = cmd;
       b.onclick = () => {
         m.remove();
         fn();
@@ -1808,18 +1810,18 @@ export function createEditorUI(host: EditorHost) {
   $('baddclip').onclick = (e) => {
     const b = (e.target as HTMLElement).getBoundingClientRect();
     showMenu(b.left, b.bottom + 4, [
-      [tx('f.text'), () => void addClip('text')],
-      [tx('ed.colorClip'), () => void addClip('color')],
-      [tx('f.shape'), () => void addClip('shape')],
+      [tx('f.text'), () => void addClip('text'), false, 'add-text'],
+      [tx('ed.colorClip'), () => void addClip('color'), false, 'add-color'],
+      [tx('f.shape'), () => void addClip('shape'), false, 'add-shape'],
       ['—', () => {}],
-      [tx('ed.mediaFromDisk'), () => $<HTMLInputElement>('mediafile').click()],
+      [tx('ed.mediaFromDisk'), () => $<HTMLInputElement>('mediafile').click(), false, 'add-media'],
     ]);
   };
   $('baddtrack').onclick = (e) => {
     const b = (e.target as HTMLElement).getBoundingClientRect();
     showMenu(b.left, b.bottom + 4, [
-      [tx('ed.pictureTrack'), () => void addTrack('visual')],
-      [tx('ed.audioTrack'), () => void addTrack('audio')],
+      [tx('ed.pictureTrack'), () => void addTrack('visual'), false, 'add-visual-track'],
+      [tx('ed.audioTrack'), () => void addTrack('audio'), false, 'add-audio-track'],
     ]);
   };
   $<HTMLInputElement>('mediafile').onchange = (e) => {
@@ -1836,8 +1838,10 @@ export function createEditorUI(host: EditorHost) {
   });
 
   // ------------------------------------------------------------------ inspector
-  function field(lbl: string, input: HTMLElement, unit = '', extra?: HTMLElement): HTMLElement {
+  /** An inspector row; name: the property it edits (data-field, for scripts and tests in any language). */
+  function field(lbl: string, input: HTMLElement, unit = '', extra?: HTMLElement, name?: string): HTMLElement {
     const f = el('div', 'field');
+    if (name) f.dataset.field = name;
     f.append(el('span', '', lbl), input, extra ?? el('span', 'num', unit));
     return f;
   }
@@ -2180,8 +2184,8 @@ export function createEditorUI(host: EditorHost) {
     const s1 = el('section');
     s1.append(el('div', 'label', tx('f.sound')));
     const vol = c.props.volume ?? 1;
-    if (isKeyframed(vol)) s1.append(field(tx('f.volume'), el('span', 'num', tx('ed.curvePoints', { n: vol.kf.length }))), el('div', 'note', tx('ed.shapeOnClip')));
-    else s1.append(field(tx('f.volume'), numInput(r3(dbOf(vol as number)), 0.5, (v) => void commit([{ op: 'set', path: [...base, 'volume'], value: r3(Math.pow(10, (v ?? 0) / 20)) }], tx('h.volume', { id: c.id }))), 'dB'));
+    if (isKeyframed(vol)) s1.append(field(tx('f.volume'), el('span', 'num', tx('ed.curvePoints', { n: vol.kf.length })), '', undefined, 'volume'), el('div', 'note', tx('ed.shapeOnClip')));
+    else s1.append(field(tx('f.volume'), numInput(r3(dbOf(vol as number)), 0.5, (v) => void commit([{ op: 'set', path: [...base, 'volume'], value: r3(Math.pow(10, (v ?? 0) / 20)) }], tx('h.volume', { id: c.id }))), 'dB', undefined, 'volume'));
     const pan = c.props.pan;
     s1.append(field(tx('f.pan'), numInput(pan === undefined || isKeyframed(pan) ? undefined : pan, 0.05, (v) => void commit([setOrDelete([...base, 'pan'], v === 0 ? undefined : v)], tx('h.pan', { id: c.id })), tx('ed.panCenter')), '−1…1'));
     s1.append(field(tx('f.fadeIn'), numInput(c.props.fadeIn, 0.05, (v) => void commit([setOrDelete([...base, 'fadeIn'], v || undefined)], tx('h.propOf', { prop: tx('f.fadeIn'), id: c.id })), '0'), 's'));

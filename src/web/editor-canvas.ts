@@ -181,7 +181,7 @@ export function attachCanvasEditing(canvas: HTMLCanvasElement, host: CanvasHost)
   const onUp = (e: PointerEvent) => {
     if (!drag) return;
     const d = drag;
-    if (d.moved) void host.commit(dragOps(e), `${d.kind === 'move' ? 'move' : d.kind} ${d.id}`);
+    if (d.moved) void host.commit(dragOps(e), d.kind === 'move' ? tx('h.move', { what: d.id }) : tx('h.propOf', { prop: tx(d.kind === 'scale' ? 'f.scale' : 'f.rotation'), id: d.id }));
     drag = null;
   };
   canvas.addEventListener('pointermove', onMove);

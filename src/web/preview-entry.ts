@@ -52,9 +52,24 @@ let exactSeq = 0;
 const renderers = new Map<number, FrameRenderer>();
 
 // ------------------------------------------------------------------ helpers
-function toast(msg: string) {
+/** Why the server reloaded ("project file saved; media file changed: a.mp4", English as in its log) in the page's language. */
+function reasonText(reason: string): string {
+  return reason
+    .split('; ')
+    .map((r) => {
+      if (r === 'project file saved') return t('reason.project');
+      const m = /^(shader|module source|media file) changed: (.*)$/.exec(r);
+      if (!m) return r;
+      return t(m[1] === 'shader' ? 'reason.shader' : m[1] === 'media file' ? 'reason.media' : 'reason.module', { file: m[2] });
+    })
+    .join(t('reason.sep'));
+}
+
+function toast(msg: string, kind = '') {
   const t = $('toast');
   t.textContent = msg;
+  // what the message is about, whatever the interface language (scripts and tests read it)
+  t.dataset.kind = kind;
   t.classList.add('show');
   clearTimeout((toast as any).timer);
   (toast as any).timer = setTimeout(() => t.classList.remove('show'), 1600);
@@ -99,7 +114,7 @@ async function copyTimecode() {
   const text = timecode(frame);
   try {
     await navigator.clipboard.writeText(text);
-    toast(t('toast.copied', { text }));
+    toast(t('toast.copied', { text }), 'copied');
   } catch {
     toast(text);
   }
@@ -604,7 +619,7 @@ function connectEvents() {
       delay = 1000;
       if (down) {
         down = false;
-        void loadProject().then(() => toast(t('toast.reconnected')));
+        void loadProject().then(() => toast(t('toast.reconnected'), 'reconnected'));
       }
     });
     // another tab (or this one) wrote an edit: catch up quietly when it is not ours
@@ -630,7 +645,7 @@ function connectEvents() {
       } catch {
         /* older server */
       }
-      void loadProject().then(() => toast(reason ? t('toast.reloadedBecause', { reason }) : t('toast.reloaded')));
+      void loadProject().then(() => toast(reason ? t('toast.reloadedBecause', { reason: reasonText(reason) }) : t('toast.reloaded'), 'reloaded'));
     });
     es.onerror = () => {
       es.close();

@@ -57,7 +57,17 @@ const RULES: Array<[string, RegExp]> = [
   ["el(tag, cls, text)", new RegExp(String.raw`\bel\(\s*'[\w-]+'\s*,\s*'[^']*'\s*,\s*` + LIT, 'g')],
   ['field(label, …)', new RegExp(String.raw`\bfield\(\s*` + LIT, 'g')],
   ['menu item', new RegExp(String.raw`\[\s*` + LIT + String.raw`\s*,\s*\(\)\s*=>`, 'g')],
+  ['showTip(x, y, text)', new RegExp(String.raw`\bshowTip\([^,]+,[^,]+,\s*` + LIT, 'g')],
+  // a piece of a composed text picked in a template: `${cond ? ' in clip' : ''}`, `' · fine'`
+  // (one-word pieces like ' off' are class names)
+  ['text piece in a template', new RegExp(String.raw`[?:]\s*('(?: ·| [^' ]+ )(?:[^'\\\n]|\\.)*')`, 'g')],
+  // undo / redo labels are shown ("Undo: move title"): from tx(…), never a template of their own
+  ['undo label', new RegExp(String.raw`\bcommit\(.*,\s*(\`(?:[^\`\\]|\\.)*\`)\s*\)`, 'g')],
 ];
+
+// the color page's undo labels move to its grade.* keys in its next stage (feat/color): until then
+// this one rule skips its files
+const UNDO_LABELS_PENDING = new Set(['src/web/color/page.ts', 'src/web/color/controls.ts']);
 
 test('no English text written straight into the page (use t(…) / data-i18n; "// i18n-ok" marks a deliberate exception)', () => {
   const found: string[] = [];
@@ -76,11 +86,13 @@ test('no English text written straight into the page (use t(…) / data-i18n; "/
     }
     lines.forEach((line, i) => {
       if (/^\s*(\/\/|\*|\/\*)/.test(line) || /i18n-ok/.test(line)) return;
-      for (const [what, re] of RULES)
+      for (const [what, re] of RULES) {
+        if (what === 'undo label' && UNDO_LABELS_PENDING.has(f)) continue;
         for (const m of line.matchAll(re)) {
           const lit = m[1].slice(1, -1);
           if (wordy(lit)) found.push(`${f}:${i + 1}: ${what} ${m[1].slice(0, 70)}`);
         }
+      }
     });
   }
   assert.deepEqual(found, []);
@@ -139,6 +151,14 @@ test('library: every text animation and title component has Chinese (name, descr
   for (const p of TITLE_PRESETS) {
     if (!fxZhCN.title[p.id]?.[0] || !fxZhCN.title[p.id]?.[1]) missing.push(`title ${p.id}`);
     if (!fxZhCN.category[p.category]) missing.push(`category ${p.category}`);
+    // the inspector rows of its vars: label and choices
+    const { scanHtmlDoc } = await import('../src/core/html-doc.ts');
+    const { TITLES_DIR } = await import('../src/presets/titles.ts');
+    const info = scanHtmlDoc(fs.readFileSync(path.join(TITLES_DIR, p.id, 'clip.html'), 'utf8'));
+    for (const v of info.vars) {
+      if (!fxZhCN.varLabel[v.label ?? v.name]) missing.push(`var label "${v.label ?? v.name}" (${p.id})`);
+      for (const o of v.options ?? []) if (!fxZhCN.varValue[o] && !(fxZhCN.value as Record<string, string>)[o]) missing.push(`var choice ${o} (${p.id}.${v.name})`);
+    }
   }
   assert.deepEqual(missing, []);
 });
