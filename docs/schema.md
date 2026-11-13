@@ -312,7 +312,7 @@ relative to its own file.
 ### module (code)
 `src` = an ES module (`.js`/`.mjs`/`.ts`) in the project folder that draws each frame on its own 2D or
 WebGL canvas; `params` (any JSON, keyframe arrays are animated), `pixelRatio`, `canvas2d: "cpu"`,
-`sequential: true`. See [modules.md](modules.md) for the contract.
+`sequential: true`, `gpu: false` (2D canvases only: no GPU needed). See [modules.md](modules.md) for the contract.
 
 ### lyricMotion (animated lyrics)
 Timed lyric lines — `lyrics` (`"[mm:ss.xx]line"` per line) or `lyricsFile` — animated by the user's local

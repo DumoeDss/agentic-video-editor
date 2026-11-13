@@ -29,7 +29,7 @@ export interface AssetInfo {
   /** module: export names of the bundled module; deps: its source files (watched by the preview) */
   exports?: string[];
   deps?: string[];
-  /** module that draws only on CPU 2D canvases (lyric motion clips): needs no GPU, copied without a read-back */
+  /** module that draws only on CPU 2D canvases (lyric motion clips; module clips with "gpu": false): needs no GPU, copied without a read-back */
   cpu?: boolean;
   width?: number;
   height?: number;

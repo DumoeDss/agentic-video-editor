@@ -257,7 +257,8 @@ export class ModuleHost {
             `module clip "${inst.clip.id}" (${inst.asset.path}) requires ${missing.join(', ')}: add "browser": {"features": [${missing.map((f) => JSON.stringify(f)).join(', ')}]} to the project file`,
           );
       }
-      if (inst.mod.canvas2d === 'cpu' || inst.clip.props.canvas2d === 'cpu') forceCpuCanvas2d();
+      // ("gpu": false on a module clip: CPU canvases too; lyric motion clips set up their own)
+      if (inst.mod.canvas2d === 'cpu' || inst.clip.props.canvas2d === 'cpu' || (inst.clip.type === 'module' && inst.asset.cpu)) forceCpuCanvas2d();
       inst.sequential = inst.mod.sequential === true || inst.clip.props.sequential === true;
       if (typeof inst.mod.render !== 'function') throw new Error(`module clip "${inst.clip.id}" (${inst.asset.path}): "render" is not a function`);
       if (typeof inst.mod.init === 'function') {

@@ -295,3 +295,19 @@ test('module bundles: kept on disk for the next command until one of their input
   assert.equal(cachedBundle(f), null, 'an imported file changed: rebuilt');
   assert.notEqual((await bundleModule(f)).version, b.version);
 });
+
+test('module clips with "gpu": false draw on the CPU: no GPU needed, the render workers of a film without modules', async () => {
+  const { markCpuModules } = await import('../src/server/project-loader.ts');
+  const { hasGpuModules, needsGpu } = await import('../src/server/browser.ts');
+  const clip = (id: string, src: string, extra = {}) => ({ id, type: 'module', src, start: 0, duration: 1, ...extra });
+  const cpuOnly = check(base([clip('a', 'cpu.mjs', { gpu: false }), clip('b', 'cpu.mjs', { gpu: false })]));
+  assert.deepEqual(cpuOnly.errors, []);
+  markCpuModules(cpuOnly.project!);
+  assert.ok(Object.values(cpuOnly.project!.assets).every((x) => x.kind !== 'module' || x.cpu));
+  assert.ok(!hasGpuModules(cpuOnly.project!) && !needsGpu(cpuOnly.project!));
+  // one clip of the same file without it: the file may use WebGL
+  const mixed = check(base([clip('a', 'cpu.mjs', { gpu: false }), clip('b', 'cpu.mjs')]));
+  markCpuModules(mixed.project!);
+  assert.ok(hasGpuModules(mixed.project!) && needsGpu(mixed.project!));
+  assert.ok(check(base([clip('a', 'cpu.mjs', { gpu: true })])).errors.length, '"gpu": true is not a choice (leave it out)');
+});

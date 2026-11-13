@@ -5,7 +5,7 @@ import '../core/registries.ts';
 import { parseJsonc, JsonParseError } from '../core/jsonc.ts';
 import { validateProject } from '../core/validate.ts';
 import type { Issue } from '../core/errors.ts';
-import { collectMediaRefs, resolveProject, type MediaLookup } from '../core/resolve.ts';
+import { allClips, collectMediaRefs, resolveProject, type MediaLookup } from '../core/resolve.ts';
 import { suggest } from '../core/strings.ts';
 import { assetFromProbe, probe, sha1 } from './probe.ts';
 import { getPtsIndex } from './vframes.ts';
@@ -168,9 +168,18 @@ export async function loadProject(file: string, stack: string[] = [], text?: str
         if (c.type === 'comp' && !c.props.muted && Math.abs((c.props.speed ?? 1) - 1) > 1e-9 && Object.values(res.project.comps?.[c.asset!]?.assets ?? {}).some((a) => a.hasAudio))
           v.rep.warn([...c.jsonPath, 'speed'], `the audio of a nested composition is only mixed at speed 1; at speed ${c.props.speed} it is left out`);
   }
+  if (res.project) markCpuModules(res.project);
   await prepareLyricClips(input, res.project, v.rep, abs);
   const issues = v.rep.issues;
   return { ok: !!res.project && !issues.some((i) => i.severity === 'error'), file: abs, project: res.project, issues };
+}
+
+/** Module files whose every clip says "gpu": false draw only on CPU 2D canvases: AssetInfo.cpu. */
+export function markCpuModules(p: RProject): void {
+  const cpu = new Map<string, boolean>();
+  for (const { clip } of allClips(p)) if (clip.type === 'module' && clip.asset) cpu.set(clip.asset, (cpu.get(clip.asset) ?? true) && clip.props.gpu === false);
+  for (const [id, yes] of cpu) if (yes && p.assets[id]) p.assets[id].cpu = true;
+  for (const c of Object.values(p.comps ?? {})) markCpuModules(c);
 }
 
 function fileSig(f: string): string {

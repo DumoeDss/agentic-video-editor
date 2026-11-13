@@ -51,6 +51,12 @@ const moduleClip: ClipTypeDef = {
     canvas2d: z.enum(['cpu', 'default']).optional(),
     /** render this clip's frames in time order in every worker (module export sequential = true) */
     sequential: z.boolean().optional(),
+    /**
+     * false: the module draws only on 2D canvases (no WebGL) — it needs no GPU: its canvases rasterize on
+     * the CPU (as with canvas2d: "cpu"), its frames are copied without a GPU read-back, and the film gets as
+     * many render workers as one without module clips (when every clip of the module says so)
+     */
+    gpu: z.literal(false).optional(),
   }),
   needs(clip, local) {
     return [{ kind: 'module', asset: clip.asset!, clip: clipKey(clip), time: local }];
