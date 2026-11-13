@@ -107,3 +107,23 @@ export function ensurePreview(p: PresetRef): Promise<PreviewResult> {
   }
   return job;
 }
+
+/**
+ * Render the missing posters and previews of the built-in title components in the background — one at a
+ * time, starting after `delayMs` — so the editor's library shows them at once (ave preview calls it at
+ * start). AVE_PRERENDER=off skips it (the acceptance does: it checks the on-demand path).
+ */
+export function prerenderBuiltinPreviews(list: PresetRef[], delayMs = 4000): number {
+  if (/^(0|off|false|no)$/i.test(process.env.AVE_PRERENDER ?? '')) return 0;
+  const missing = list.filter((p) => {
+    if (p.where !== 'builtin') return false;
+    const o = previewPaths(p);
+    return !(fs.existsSync(o.poster) && fs.existsSync(o.preview));
+  });
+  if (!missing.length) return 0;
+  const t = setTimeout(() => {
+    for (const p of missing) void ensurePreview(p).catch(() => {});
+  }, delayMs);
+  t.unref?.();
+  return missing.length;
+}

@@ -31,6 +31,8 @@ fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 // keep every temp file of child processes off the system drive
 process.env.TEMP = process.env.TMP = path.join(root, '.cache', 'tmp');
+// preview servers do not render the title component previews in the background (a step checks the on-demand path)
+process.env.AVE_PRERENDER = 'off';
 fs.mkdirSync(process.env.TEMP, { recursive: true });
 
 interface Result {
@@ -2398,6 +2400,18 @@ await step('round 10 presets: 20 title components and 16 text animations — lis
   const probe = JSON.parse(sh('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,r_frame_rate,nb_read_frames', '-of', 'json', p.file]).stdout).streams[0];
   assert(p.type === 'video/mp4' && probe.codec_name === 'h264' && probe.width === 320 && probe.r_frame_rate === '12/1' && Number(probe.nb_read_frames) <= 60, `preview: ${p.type} ${JSON.stringify(probe)}`);
   lines.push(`hover preview of title-hero (rendered on request): ${p.type}, ${probe.codec_name} ${probe.width}x${probe.height} @ ${probe.r_frame_rate} fps, ${probe.nb_read_frames} frames, ${(p.bytes / 1024).toFixed(0)} KiB`);
+  // 11D: a very long name in a lower third stays out of the right 5 % margin (smaller, then wrapped)
+  const lf = path.join(dir, 'long-name.json');
+  fs.mkdirSync(path.join(dir, 'components'), { recursive: true });
+  fs.cpSync(path.join('presets', 'titles', 'lt-bar'), path.join(dir, 'components', 'lt-bar'), { recursive: true });
+  fs.writeFileSync(lf, JSON.stringify({ schemaVersion: 1, canvas: { width: 1920, height: 1080, fps: 30, background: '#808080' }, tracks: [{ id: 'v', type: 'visual', clips: [
+    { id: 'lt', type: 'html', src: 'components/lt-bar/clip.html', start: 0, duration: 4, vars: { name: '一位名字非常非常非常长的嘉宾 With A Very Long English Name Too', role: '职位 · Organization' } }] }] }));
+  ave('frame', lf, '--time', '2.5', '-o', path.join(dir, 'long-name.png'));
+  const px = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', path.join(dir, 'long-name.png'), '-vf', 'crop=96:1080:1824:0', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { windowsHide: true, maxBuffer: 1 << 26 }).stdout as Buffer;
+  const brightest = px.reduce((m, v) => Math.max(m, v), 0);
+  const inner = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', path.join(dir, 'long-name.png'), '-vf', 'crop=1700:300:120:700', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { windowsHide: true, maxBuffer: 1 << 26 }).stdout as Buffer;
+  assert(px.length === 96 * 1080 * 3 && brightest <= 0x80 + 6 && inner.some((v) => v > 230), `long name: right margin brightest ${brightest} (background 128)`);
+  lines.push(`a very long lower-third name: white text in the frame, none in the right 5 % margin (brightest there ${brightest}, background 128): smaller, then wrapped (out/acceptance/r10-presets/long-name.png)`);
   return lines.join('\n');
 });
 

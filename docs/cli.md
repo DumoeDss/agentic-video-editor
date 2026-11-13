@@ -530,3 +530,4 @@ Writes a small valid starter project (gradient background + animated title).
 | `AVE_LIBRARY_DIR` | `<tool>/library` | this machine's library of imported components ([hyperframes.md](hyperframes.md)); also `"libraryDir"` in `ave.config.json` |
 | `AVE_GSAP` | on | `off`: GSAP (the default HTML clip driver) is never served or loaded; clips that use it fail validation (docs/html-clips.md) |
 | `AVE_GSAP_DIR` | `node_modules/gsap` | where the GSAP package is |
+| `AVE_PRERENDER` | on | `off`: `ave preview` does not render the missing title component previews in the background at start (they are then rendered when the library first asks) |
