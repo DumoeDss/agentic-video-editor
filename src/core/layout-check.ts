@@ -3,7 +3,8 @@
 //
 // Not every finding is a problem. Three kinds are kept but marked `quiet` (the CLI folds them into one
 // count line, the editor does not paint them red):
-// - scrim: a fill (gradient, color, shape, path) spanning the canvas width or height — a darkening
+// - scrim: a fill (gradient, color, shape, path) running edge to edge across the canvas width or height
+//   (≥ 98 %: a 1000 px card on a 1080 px canvas is a card, and its collisions count) — a darkening
 //   band behind captions, a top fade, a full-width bar. It is meant to lie under everything.
 // - cover: a picture (video, image, comp) larger than the canvas in one direction and running past
 //   both edges in that direction — enlarged on purpose, the frame crops it.
@@ -83,11 +84,11 @@ export function isBackground(it: LayoutItem, W: number, H: number): boolean {
 const SCRIM_TYPES = new Set(['gradient', 'color', 'shape', 'path']);
 const PICTURE_TYPES = new Set(['video', 'image', 'comp']);
 
-/** A backing fill (gradient, color, shape, path) spanning the canvas width or height: a scrim, band or bar. */
+/** A backing fill (gradient, color, shape, path) running edge to edge (≥ 98 % of the width or height): a scrim, band or bar. */
 export function isScrim(it: LayoutItem, W: number, H: number): boolean {
   if (!SCRIM_TYPES.has(it.type) || it.group) return false;
   const a = area(it);
-  return a.w >= 0.9 * W || a.h >= 0.9 * H;
+  return a.w >= 0.98 * W || a.h >= 0.98 * H;
 }
 
 /** Which directions a picture covers completely, running past both edges (enlarged on purpose). */

@@ -104,7 +104,8 @@ contrast, the area and the fix. `--every 1` samples the whole film and prints on
 after every round of edits. What it does not see: a text over a logo, a sign or lettering that is part of
 the footage, when the contrast is fine — check those on the frames. Not reported as problems, only counted on one line (`--all` lists them): a full-canvas
 background, an element fully inside another (a text on its card), anything with a **scrim** (a
-gradient, color or shape spanning the canvas width or height — the darkening band behind captions), a
+gradient, color or shape running edge to edge across the canvas width or height — the darkening band
+behind captions), a
 picture enlarged past **both** edges (`size: [1800, "auto"]` on a 1080 canvas), and clips you mark
 `"decorative": true` (ornaments, a watermark word, a tile sliding in from outside; on a group it covers
 the children). A picture past one edge only is still reported: that is usually a wrong `position`.

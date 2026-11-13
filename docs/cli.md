@@ -189,8 +189,9 @@ frame 30 @ 00:01.000 — 4 visible clip(s), canvas 1280×720
   scrim or full-width fill, 3 a picture enlarged past both edges`), listed with `--all` (tagged
   `[scrim]`, `[cover]`, `[decorative]`), in `--json` under `folded` per frame; the box list tags those
   clips the same way:
-  - **scrim**: a gradient, color, shape or path spanning ≥ 90 % of the canvas width *or* height — a
-    darkening band behind captions, a top fade, a full-width bar. Its overlaps and its edges are folded.
+  - **scrim**: a gradient, color, shape or path running edge to edge (≥ 98 % of the canvas width *or*
+    height; a 1000 px card on a 1080 canvas is still a card) — a darkening band behind captions, a top
+    fade, a full-width bar. Its overlaps and its edges are folded.
   - **cover**: a video, image or comp larger than the canvas in one direction and running past *both*
     edges in that direction (enlarged on purpose; the frame crops it). Those edges are folded; running
     past an edge in the other direction, or past one edge only, is still a problem.

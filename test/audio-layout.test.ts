@@ -151,3 +151,10 @@ test('cache sizes', () => {
   assert.equal(parseSize('12'), 12);
   assert.equal(parseSize('lots'), null);
 });
+
+test('layout check: a scrim runs edge to edge — a card 1000 px wide on a 1080 px canvas still collides', () => {
+  const w = checkLayout([item('card', 40, 600, 1000, 400, { type: 'shape' }), item('cap', 300, 950, 600, 100, { ink: { x: 310, y: 960, w: 580, h: 80 } })], 1080, 1920);
+  assert.equal(problems(w).length, 1, JSON.stringify(w));
+  const band = checkLayout([item('band', 0, 600, 1080, 400, { type: 'shape' }), item('cap', 300, 950, 600, 100, { ink: { x: 310, y: 960, w: 580, h: 80 } })], 1080, 1920);
+  assert.equal(problems(band).length, 0, JSON.stringify(band));
+});
