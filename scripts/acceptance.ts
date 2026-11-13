@@ -2465,6 +2465,66 @@ await step('agent guide: ave guide prints the guide, every topic and recipe; eve
   return lines.join('\n');
 });
 
+await step('templates: ave init --template for each (placeholder media made with ffmpeg) validates and renders; the editor\'s New… writes a project next to the open one and opens it in a new editor', async () => {
+  const { listTemplates } = await import('../src/server/templates.ts');
+  const { locateEngine } = await import('../src/server/lyric-engine.ts');
+  const dir = path.join(outDir, 'templates');
+  fs.mkdirSync(dir, { recursive: true });
+  const lines: string[] = [];
+  const engine = !!locateEngine().engine;
+  const ids = listTemplates().map((t) => t.id);
+  assert(ids.join() === 'promo,interview,vertical,data,lyric-mv', `templates: ${ids}`);
+  const listed = JSON.parse(ave('list', 'templates', '--json').stdout).templates.map((t: any) => t.name);
+  assert(listed.join() === ids.join(), `ave list templates: ${listed}`);
+  for (const id of ids) {
+    const file = path.join(dir, id, `${id}.json`);
+    const t0 = Date.now();
+    const made = ave('init', file, '--template', id).stdout.trim().split('\n');
+    const ms = Date.now() - t0;
+    if (id === 'lyric-mv' && !engine) {
+      lines.push(`${id}: written (${made.length - 2} files, ${ms} ms); not rendered here (no local lyric-motion engine)`);
+      continue;
+    }
+    const v = aveMayFail('validate', file);
+    assert(v.code === 0, `${id}: ${v.stderr}${v.stdout}`);
+    const warnings = (v.stderr + v.stdout).split('\n').filter((l) => /^warning/.test(l) && !/uses fonts that are not available here/.test(l));
+    assert(!warnings.length, `${id}: ${warnings.join(' | ')}`);
+    ave('frame', file, '--sheet', 'auto', '--waveform', '--width', '320', '-o', path.join(dir, `${id}.png`));
+    const a = JSON.parse(ave('audio', file, '--json').stdout);
+    assert(Math.abs(a.output.integrated - -14) < 0.6, `${id}: ${a.output.integrated} LUFS`);
+    lines.push(`${id}: ${made.length - 2} files written in ${ms} ms, valid, ${a.output.integrated.toFixed(1)} LUFS, sheet out/acceptance/templates/${id}.png`);
+  }
+  // the editor's New…: the templates, then a project next to the open one, opened in another editor
+  const host = path.join(dir, 'host', 'host.json');
+  fs.mkdirSync(path.dirname(host), { recursive: true });
+  fs.writeFileSync(host, JSON.stringify({ schemaVersion: 1, canvas: { width: 1280, height: 720, fps: 30 }, tracks: [{ id: 'v', type: 'visual', clips: [{ id: 'c', type: 'color', color: '#123', start: 0, duration: 1 }] }] }));
+  let spawnedPort = 0;
+  try {
+    await withPreview(host, async (url) => {
+      const tl = (await (await fetch(`${url}/api/templates`)).json()) as any;
+      assert(tl.templates.length === ids.length && tl.templates.every((t: any) => t.titleZh && t.descriptionZh), 'GET /api/templates');
+      const bad = await postJson(`${url}/api/new`, { template: 'vertical', name: '../x' });
+      assert(bad.status === 400, `a bad name: ${bad.status}`);
+      const r = await postJson(`${url}/api/new`, { template: 'vertical', name: '竖屏-1' });
+      assert(r.status === 200 && r.json.file === path.join(path.dirname(host), '竖屏-1', '竖屏-1.json') && fs.existsSync(r.json.file), `POST /api/new: ${JSON.stringify(r)}`);
+      spawnedPort = Number(new URL(r.json.url).port);
+      const page = await fetch(r.json.url);
+      const info = (await (await fetch(`${r.json.url}api/project`)).json()) as any;
+      assert(page.ok && info.file === r.json.file && info.ok, `the new editor: ${page.status} ${JSON.stringify({ file: info.file, ok: info.ok })}`);
+      const again = await postJson(`${url}/api/new`, { template: 'vertical', name: '竖屏-1' });
+      assert(again.status === 409, `the same name again: ${again.status}`);
+      lines.push(`editor New…: GET /api/templates (${tl.templates.length}, with Chinese titles); POST /api/new → ${path.relative(root, r.json.file)} and a new editor at ${r.json.url} serving it; a bad name → 400, an existing one → 409`);
+    });
+  } finally {
+    if (spawnedPort) {
+      if (process.platform === 'win32')
+        spawnSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match '--port ${spawnedPort}' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`], { windowsHide: true });
+      else spawnSync('pkill', ['-f', `--port ${spawnedPort}`]);
+    }
+  }
+  return lines.join('\n');
+});
+
 await step('render with warm browsers (render daemon): same frames as fresh browsers, the browsers come back, a render without a daemon starts one for the next render', async () => {
   const dir = path.join(outDir, 'r8w');
   fs.mkdirSync(dir, { recursive: true });
