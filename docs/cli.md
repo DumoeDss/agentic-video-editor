@@ -490,8 +490,14 @@ export unless `--skip-spatial`. Accuracy and the `lut` grade layer: [color.md](c
 ## list
 
 ```
-node ave.mjs list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks] [--project p.json] [--json]
+node ave.mjs list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|templates] [<name> …] [--names] [--project p.json] [--json]
+node ave.mjs list effects softBlur          # one entry (several names: several entries)
+node ave.mjs list blurDissolve              # a name alone: looked up in every list
+node ave.mjs list effects --names           # only the names, one line
 ```
+A whole list is long (`list effects` is ~19 KB of text, ~65 KB as JSON): look up the names with `--names`,
+then the one you need by name. A name that is not there exits 1 with the closest one (`"softblr" is not
+in effects (did you mean "softBlur"?)`).
 (`list text-presets`: the library's text animation presets with the text-clip fields each one writes;
 `list components`: the HTML-clip presets — the project's with `--project`, this machine's imported ones,
 and the built-in title components (`where: builtin`); see [titles.md](titles.md).)

@@ -1,7 +1,8 @@
 # The project file on one page
 
 Full reference with every default: `ave guide ref schema` (one part: `ave guide ref schema text`). Parameters of effects, transitions, text
-animations, grade layers: `ave list effects|transitions|text-animations|grade`.
+animations, grade layers: `ave list effects|transitions|text-animations|grade` (`--names` for the names,
+`ave list effects softBlur` for one).
 
 ## Project
 

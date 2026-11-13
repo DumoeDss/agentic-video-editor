@@ -15,8 +15,8 @@ Run commands as `node ave.mjs …` in the ave folder, or `node <ave folder>/ave.
 | `checklist` | what to check before you deliver, and the mistakes we made before |
 | `fields` | the fields of the project file on one page |
 
-Exact parameters of every effect, transition, text animation or clip type: `ave list <kind>` (generated
-from the code, always current; always give the kind — `ave list effects` — the whole list is ~65 KB).
+Exact parameters of every effect, transition, text animation or clip type: `ave list <kind> <name>`
+(generated from the code, always current): `ave list effects --names`, then `ave list effects softBlur`.
 The full reference, one document or heading at a time: `ave guide ref schema`, `ave guide ref cli frame`
 (`ave guide ref` lists them).
 

@@ -41,7 +41,7 @@ Start native; reach for code only when native clips cannot do it. Three costs de
   `AVE_LYRIC_ENGINE=<folder>` or `"lyricEngine"` in `ave.config.json`; `ave list lyric-looks` lists its
   styles. Without it, use text clips per line (`ave guide recipes lyric-video`).
 - **Effects.** `ave list effects` / `ave list transitions` show every one with its category, engine (2d /
-  gpu) and parameters. Items marked `legacy` have a better replacement — use the replacement (`softWipe`
+  gpu) and parameters (`--names`: only the names; `ave list effects softBlur`: one). Items marked `legacy` have a better replacement — use the replacement (`softWipe`
   not `wipe`, `push` not `slide`, `filmGrain` not `grain`, `lensVignette` not `vignette`, `softBlur` not `blur`).
 - **Imported components**: `ave import hyperframes <name>` turns a component of the public hyperframes
   registry into an HTML clip preset (`ave guide ref hyperframes`). Most need GSAP; check the result with
