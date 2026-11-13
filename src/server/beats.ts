@@ -7,6 +7,8 @@
 //   bars: which of the four beat phases has the most low-end attack and harmonic change (a 4/4 guess)
 //   sections: bar lines where loudness and timbre change most between the bars before and after
 //   accents: the strongest attacks
+//   ending: the last strong hit (a loud attack: the level jumps ≥ 3 dB to near the loudest parts) and its
+//           tail — where the sound starts to fall, where it is 20 dB down and where it is silent
 import { spawn } from 'node:child_process';
 import { FFMPEG } from './ffmpeg.ts';
 
@@ -26,6 +28,17 @@ export interface BeatAnalysis {
   downbeats: number[];
   sections: Array<{ bar: number; start: number; end: number; loudness: number; change: number }>;
   accents: Array<{ time: number; beat: number; offBeat: number; bar: number; strength: number }>;
+  /** how the music ends (seconds in the file) */
+  ending: {
+    /** the last loud attack (null: none found) and its level (dBFS, 0.2 s RMS) */
+    lastHit: { time: number; beat: number; offBeat: number; bar: number; level: number } | null;
+    /** the sound holds within 3 dB of that level until here, then falls */
+    decay: number;
+    /** from here on it stays 20 dB or more under that level (null: not in this file) */
+    quiet: number | null;
+    /** from here on it is silent: 50 dB under that level, or under -60 dBFS (null: sound to the end of the file) */
+    silence: number | null;
+  };
   /** fields for the project file */
   project: { bpm: number; beatOffset: number; markers: Record<string, string | number> };
 }
@@ -160,7 +173,13 @@ const at = (o: Float64Array, t: number, w = 2) => {
   return m;
 };
 
-export function analyzeBeats(x: Float32Array): BeatAnalysis {
+export interface BeatOptions {
+  /** how many accents to list (default 5) */
+  accents?: number;
+}
+
+export function analyzeBeats(x: Float32Array, opts: BeatOptions = {}): BeatAnalysis {
+  const accentCount = Math.max(1, Math.round(opts.accents ?? 5));
   const duration = x.length / BEAT_RATE;
   const hopT = HOP / BEAT_RATE;
   const f = features(x);
@@ -286,7 +305,7 @@ export function analyzeBeats(x: Float32Array): BeatAnalysis {
   peaks.sort((a, b) => b.s - a.s);
   const picked: typeof peaks = [];
   for (const p of peaks) {
-    if (picked.length >= 5) break;
+    if (picked.length >= accentCount) break;
     if (picked.every((q) => Math.abs(q.t - p.t) * hopT >= 1)) picked.push(p);
   }
   const top = picked[0]?.s || 1;
@@ -295,12 +314,68 @@ export function analyzeBeats(x: Float32Array): BeatAnalysis {
     const beat = Math.round((time - beatOffset) / beatT);
     return { time: round3(time), beat, offBeat: round3(time - (beatOffset + beat * beatT)), bar: Math.floor(beat / 4), strength: round2(p.s / top) };
   });
+  // ---- the ending: the level in 0.2 s windows (dBFS RMS)
+  const prefix = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) prefix[i + 1] = prefix[i] + f.energy[i];
+  const dbOver = (a: number, b: number) => {
+    const i0 = Math.max(0, Math.min(n, a));
+    const i1 = Math.max(i0 + 1, Math.min(n, b));
+    return 10 * Math.log10(Math.max(1e-12, (prefix[i1] - prefix[i0]) / (i1 - i0)));
+  };
+  const half = Math.max(1, Math.round(0.1 / hopT));
+  const env = Float64Array.from({ length: n }, (_, t) => dbOver(t - half, t + half + 1));
+  const sounding = [...env].filter((v) => v > -70).sort((a, b) => a - b);
+  const loud = sounding.length ? sounding[Math.floor(0.9 * (sounding.length - 1))] : -70;
+  // the last attack where the level jumps ≥ 3 dB to within 6 dB of the loud parts; attacks less than
+  // 0.35 s apart are one hit (its echoes and doubled transients): its first attack with (nearly) the
+  // biggest jump
+  const hits: Array<{ t: number; rise: number }> = [];
+  for (const t of peaks.map((p) => p.t).sort((a, b) => a - b)) {
+    const after = dbOver(t, t + Math.round(0.15 / hopT));
+    const rise = after - dbOver(t - Math.round(0.35 / hopT), t - Math.round(0.05 / hopT));
+    if (rise >= 3 && after >= loud - 6) hits.push({ t, rise });
+  }
+  let k0 = hits.length - 1;
+  while (k0 > 0 && (hits[k0].t - hits[k0 - 1].t) * hopT < 0.35) k0--;
+  const lastCluster = hits.slice(Math.max(0, k0));
+  const maxRise = Math.max(...lastCluster.map((h) => h.rise));
+  const hitFrame = lastCluster.find((h) => h.rise >= maxRise - 2)?.t ?? -1;
+  let level0 = loud;
+  let from = 0;
+  if (hitFrame >= 0) {
+    level0 = -Infinity;
+    for (let t = hitFrame; t < Math.min(n, hitFrame + Math.round(0.3 / hopT)); t++) level0 = Math.max(level0, env[t]);
+    from = hitFrame;
+  }
+  let decayFrame = from;
+  for (let t = from; t < n; t++) if (env[t] >= level0 - 3) decayFrame = t;
+  const sufMax = new Float64Array(n + 1).fill(-Infinity);
+  for (let t = n - 1; t >= 0; t--) sufMax[t] = Math.max(sufMax[t + 1], env[t]);
+  const firstBelow = (lim: number) => {
+    for (let t = decayFrame; t < n; t++) if (sufMax[t] < lim) return round3(t * hopT);
+    return null;
+  };
+  const ending: BeatAnalysis['ending'] = {
+    lastHit:
+      hitFrame >= 0
+        ? (() => {
+            const time = hitFrame * hopT;
+            const beat = Math.round((time - beatOffset) / beatT);
+            return { time: round3(time), beat, offBeat: round3(time - (beatOffset + beat * beatT)), bar: Math.floor(beat / 4), level: round1(level0) };
+          })()
+        : null,
+    decay: round3(decayFrame * hopT),
+    quiet: firstBelow(level0 - 20),
+    silence: firstBelow(Math.max(level0 - 50, -60)),
+  };
   // ---- for the project
   const bpmRaw = 60 / beatT;
   const bpm = Math.abs(bpmRaw - Math.round(bpmRaw)) < 0.15 ? Math.round(bpmRaw) : round2(bpmRaw);
   const markers: Record<string, string | number> = {};
   sections.slice(1).forEach((s, i) => (markers[`section${i + 2}`] = `${s.bar}bar`));
   if (accents[0]) markers.hit = Math.abs(accents[0].offBeat) <= 0.05 ? `${accents[0].beat}b` : accents[0].time;
+  const last = ending.lastHit;
+  if (last) markers.lastHit =Math.abs(last.offBeat) <= 0.05 ? `${last.beat}b` : last.time;
   return {
     duration: round3(duration),
     bpm,
@@ -311,6 +386,7 @@ export function analyzeBeats(x: Float32Array): BeatAnalysis {
     downbeats: downbeats.map(round3),
     sections,
     accents,
+    ending,
     project: { bpm, beatOffset: round3(beatOffset), markers },
   };
 }

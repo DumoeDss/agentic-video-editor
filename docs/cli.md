@@ -243,11 +243,12 @@ warning: audio: the mix is quiet: -24.8 LUFS integrated, …; add "audio": {"lou
 ## beats — tempo, downbeat, sections and hits of a song
 
 ```
-node ave.mjs beats <audio or video file> [--json]
+node ave.mjs beats <audio or video file> [--accents <n>] [--json]
 ```
 Reads the sound (offline, deterministic) and prints the tempo, the first downbeat (`beatOffset`), the
-number of beats and bars, the sections (bar lines where loudness and timbre change) and the strongest
-hits with their beat, then the fields for the project:
+number of beats and bars, the sections (bar lines where loudness and timbre change), the strongest
+hits with their beat (5, at least 1 s apart; `--accents <n>` for more), how the music ends, then the
+fields for the project:
 
 ```
 tempo    120 BPM · beat 0.500 s · bar 2.000 s (4/4) · confidence 0.84
@@ -256,10 +257,24 @@ sections (where loudness and timbre change, on bar lines)
   bar 0    0:00.00–0:08.00  -11.5 dB
   bar 4    0:08.00–0:24.00  -9.7 dB  change 0.37
   …
+ending
+  last strong hit  0:27.99  beat 56 (bar 14, -0.008 s from the beat)  -6.3 dBFS
+  tail             holds to 0:29.06, 20 dB down at 0:31.52, silent from 0:33.10 (file ends 0:34.00)
 for the project:
   "bpm": 120, "beatOffset": 0,
-  "markers": {"section2":"4bar","section3":"12bar","hit":"24b"}
+  "markers": {"section2":"4bar","section3":"12bar","section4":"16bar","hit":"24b","lastHit":"56b"}
 ```
+- **ending**: the *last strong hit* is the last attack where the level jumps by 3 dB or more to near the
+  loudest parts of the song (the final chord, the closing hit) — it is often not among the strongest
+  accents, which rank attacks by their transient. The *tail* after it: `holds to` = the sound stays within
+  3 dB of the hit until here, then falls; `20 dB down` = from here it stays 20 dB or more under the hit
+  (mostly gone — an end card can take over); `silent from` = 50 dB under the hit or below −60 dBFS (end
+  the film here at the latest, or fade the music before). "still loud at the end of the file" = the file
+  stops while the music plays: fade it out (`fadeOut`). `--json`: `ending: { lastHit, decay, quiet,
+  silence }` (seconds in the file; `lastHit` has `time, beat, offBeat, bar, level`).
+- Markers: `hit` = the strongest accent, `lastHit` = the last strong hit, `sectionN` = the sections.
+  They are times **in the song**: a music clip with `"in": 16` starting at 0 moves them all 16 s earlier
+  in the film (`"hit": "24b"` in the song = beat 24 − 32 = −8 b in the film).
 A fixed grid (ave's beat grid is one tempo): music that speeds up or slows down drifts. The bar phase is a
 4/4 guess from the low end and harmonic changes; a low `confidence` (speech, free time, noise) means:
 check by ear or on `ave frame <song> --sheet 8 --waveform`. `--json` adds every beat and downbeat time.

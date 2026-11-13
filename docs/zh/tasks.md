@@ -34,7 +34,7 @@
 { "start": "@drop", … }                                                   // 放在标记处
 ```
 
-配乐的速度和第一个强拍不用自己量：`node ave.mjs beats media/music.mp3` 会给出速度、第一个强拍、段落和最强的重音，并直接打印可以填进工程的 `bpm`、`beatOffset` 和 `markers`。
+配乐的速度和第一个强拍不用自己量：`node ave.mjs beats media/music.mp3` 会给出速度、第一个强拍、段落、最强的重音，以及最后一记重音和它的尾音（从哪里开始衰减、哪里低了 20 dB、哪里归于静音），并直接打印可以填进工程的 `bpm`、`beatOffset` 和 `markers`。
 
 把镜头放在依次排列的轨道上（`"sequence": true`），每个镜头的长度用拍子写，切点自然落在拍点上。拖动片段时也会吸附到拍点。`node ave.mjs info 工程.json` 会列出每个时间换算成的秒数和帧号。
 

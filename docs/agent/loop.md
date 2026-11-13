@@ -21,8 +21,9 @@ ave beats media/song.mp3
 ```
 
 `frame` on a media file shows it as it is (12 frames over it with `--sheet auto`); `audio` measures a song
-to its end; `beats` gives the tempo, the first downbeat, the sections (bar lines where the music changes)
-and the strongest hits, and prints the `"bpm"`, `"beatOffset"` and `"markers"` to paste into the project
+to its end; `beats` gives the tempo, the first downbeat, the sections (bar lines where the music changes),
+the strongest hits, the last strong hit with its tail (where it starts to fall, 20 dB down, silent), and
+prints the `"bpm"`, `"beatOffset"` and `"markers"` to paste into the project
 (a low confidence means: check it on the `--waveform` sheet). Plan clip lengths from it: a `video`
 clip longer than its media holds the last frame (a warning says by how much). Give `in` (the source
 in-point) to skip a slate or a bad start. Vertical phone video: a 1080×1920 canvas, or `fit: "contain"`
