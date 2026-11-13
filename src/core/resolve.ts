@@ -663,6 +663,44 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       };
       b.transitionIn = rt;
       a.transitionOut = rt;
+      transitionMedia(a, b, rt, align);
+    }
+  }
+
+  /**
+   * A transition plays its clips beyond their own range — A after its end, B before its start — and a
+   * video (or comp) shows its source there: when the source has no frames left, a frame is held. Said
+   * here, with how much and what to change (the clip's own length is checked where it is resolved).
+   */
+  function transitionMedia(a: RClip, b: RClip, rt: RTransition, align: string) {
+    const media = (c: RClip) => {
+      const kind = reg().clipTypes.get(c.type)?.media;
+      const asset = c.asset ? assets[c.asset] : undefined;
+      return (kind === 'video' || kind === 'comp') && asset?.duration !== undefined ? asset.duration : undefined;
+    };
+    const after = (rt.endFrame - a.endFrame) / fps;
+    const before = (b.startFrame - rt.startFrame) / fps;
+    const durA = media(a);
+    if (durA !== undefined && after > 0) {
+      const speed = (a.props.speed as number | undefined) ?? 1;
+      const inPt = (a.props.in as number | undefined) ?? 0;
+      const own = inPt + ((a.endFrame - a.startFrame) / fps) * speed;
+      const need = own + after * speed;
+      if (own <= durA + 1 / fps + 1e-6 && need > durA + 1 / fps + 1e-6)
+        warn(
+          [...b.jsonPath, 'transitionIn'],
+          `the transition (align "${align}") plays "${a.id}" ${fmtSec(after)}s past its end, but its media has ${fmtSec(Math.max(0, durA - own) / speed)}s left after the clip (in + duration × speed = ${fmtSec(own)}s of ${fmtSec(durA)}s): its last frame is held for ${fmtSec((need - durA) / speed)}s — shorten "${a.id}", lower its "in", or use "align": "end"`,
+        );
+    }
+    const durB = media(b);
+    if (durB !== undefined && before > 0) {
+      const speed = (b.props.speed as number | undefined) ?? 1;
+      const inPt = (b.props.in as number | undefined) ?? 0;
+      if (inPt < before * speed - 1 / fps - 1e-6)
+        warn(
+          [...b.jsonPath, 'transitionIn'],
+          `the transition (align "${align}") plays "${b.id}" ${fmtSec(before)}s before its start, but its "in" is ${fmtSec(inPt)}s: its first frame is held for ${fmtSec((before * speed - inPt) / speed)}s — set "in" to at least ${fmtSec(before * speed)}s, or use "align": "start"`,
+        );
     }
   }
 

@@ -76,7 +76,7 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
     "position": [960, 700], "clips": [
       { "type": "color", "color": "#1e293b" },
       { "id": "card-text", "type": "text", "text": "Card", "fontSize": 48 } ] },
-  { "id": "fx", "type": "video", "src": "media/clip.mp4", "start": 3, "duration": 3,
+  { "id": "fx", "type": "video", "src": "media/clip.mp4", "start": 3, "duration": 3, "in": 0.5,
     "filters": [{ "type": "softBlur", "radius": 6 }, { "type": "saturation", "value": 1.2 }],
     "transitionIn": { "type": "blurDissolve", "duration": 0.6 } },
   { "id": "reveal", "type": "image", "src": "media/photo.jpg", "start": 0, "duration": 3, "size": [800, 450],

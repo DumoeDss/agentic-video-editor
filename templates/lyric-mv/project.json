@@ -20,7 +20,7 @@
     { "id": "bg", "type": "visual", "sequence": true, "clips": [
       { "id": "plate-a", "style": "plate", "src": "media/plate1.mp4", "start": 0, "end": "16b",
         "scale": [{ "t": 0, "v": 1.05 }, { "t": "end", "v": 1.15 }] },
-      { "id": "plate-b", "style": "plate", "src": "media/plate2.mp4", "end": "36b",
+      { "id": "plate-b", "style": "plate", "src": "media/plate2.mp4", "in": 0.6, "end": "36b",
         "scale": [{ "t": 0, "v": 1.15 }, { "t": "end", "v": 1.05 }], "transitionIn": { "type": "crossfade", "duration": 1 } }
     ] },
     // darker footage and a little grain under the lyrics (an adjustment layer acts on the tracks below it)

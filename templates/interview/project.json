@@ -23,7 +23,7 @@
           "animIn": { "type": "chars", "duration": 0.9, "spread": 0.6 } }
       ] },
       // the recording: its own sound is the voice
-      { "id": "rec", "type": "video", "src": "media/talk.mp4", "duration": 16, "transitionIn": { "type": "crossfade", "duration": 0.5 } },
+      { "id": "rec", "type": "video", "src": "media/talk.mp4", "in": 0.3, "duration": 16, "transitionIn": { "type": "crossfade", "duration": 0.5 } },
       { "id": "close", "type": "group", "duration": 4, "transitionIn": { "type": "crossfade", "duration": 0.5 }, "fadeOut": 1, "clips": [
         { "type": "gradient", "gradient": { "type": "linear", "angle": 160, "stops": [{ "offset": 0, "color": "#0f172a" }, { "offset": 1, "color": "#1e293b" }] } },
         { "id": "close-thanks", "type": "text", "text": "谢谢观看", "fontSize": 96, "fontWeight": 800, "position": [960, 500], "animIn": { "type": "blurIn", "duration": 0.7 } },

@@ -20,9 +20,9 @@
   "tracks": [
     { "id": "shots", "type": "visual", "sequence": true, "clips": [
       { "id": "s1", "style": "shot", "src": "media/v1.mp4", "start": 0, "duration": "8b" },
-      { "id": "s2", "style": "shot", "src": "media/v2.mp4", "duration": "6b", "transitionIn": { "type": "whipPan", "duration": 0.35 } },
+      { "id": "s2", "style": "shot", "src": "media/v2.mp4", "in": 0.2, "duration": "6b", "transitionIn": { "type": "whipPan", "duration": 0.35 } },
       { "id": "s3", "style": "shot", "src": "media/v3.mp4", "duration": "6b" },
-      { "id": "s4", "style": "shot", "src": "media/v4.mp4", "duration": "6b", "transitionIn": { "type": "whipPan", "duration": 0.35 } },
+      { "id": "s4", "style": "shot", "src": "media/v4.mp4", "in": 0.2, "duration": "6b", "transitionIn": { "type": "whipPan", "duration": 0.35 } },
       { "id": "cta", "type": "group", "duration": "6b", "transitionIn": { "type": "crossfade", "duration": 0.4 }, "fadeOut": 0.5, "clips": [
         { "type": "color", "color": "#0b0b0f" },
         { "id": "cta-text", "type": "text", "text": "关注我们\nFOLLOW", "fontSize": 110, "fontWeight": 900, "lineHeight": 1.1, "position": [540, 860],
