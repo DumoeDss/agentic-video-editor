@@ -20,7 +20,9 @@ License and attribution: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 ```
 
 Example: [`examples/lyric-motion/project.json`](../examples/lyric-motion/project.json) (Japanese
-lyrics over a gradient), `portrait-zh.json` (9:16, Chinese), `full.json` (full picture mode).
+lyrics over a gradient), `portrait-zh.json` (9:16, Chinese), `full.json` (full picture mode),
+`composite.json` (lyric clips as ordinary layers: in a group, with keyframed opacity, a blend mode,
+effects, a mask and a transition between two clips).
 
 ## Setup: point ave at the engine
 

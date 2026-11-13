@@ -2219,7 +2219,7 @@ await (await import('./acceptance-color.ts')).colorSteps(step);
 // ------------------------------------------------------------------ lyric motion clips (the user's local JIZURA engine)
 // Skipped, with the reason, when no local copy of the engine is found (it is not part of the tool).
 const lyricEngine = (await import('../src/server/lyric-engine.ts')).locateEngine();
-const LYRIC_EXAMPLES = ['examples/lyric-motion/project.json', 'examples/lyric-motion/portrait-zh.json', 'examples/lyric-motion/full.json'];
+const LYRIC_EXAMPLES = ['examples/lyric-motion/project.json', 'examples/lyric-motion/portrait-zh.json', 'examples/lyric-motion/full.json', 'examples/lyric-motion/composite.json'];
 const lyricSkipped = () => `skipped: no local JIZURA engine — ${lyricEngine.error}`;
 
 await step('lyric motion: examples validate; errors name the lyric line, list the styles with a suggestion, say how to point to the engine; missing fonts name the face drawn instead', () => {

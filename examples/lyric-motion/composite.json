@@ -1,0 +1,33 @@
+{
+  // Lyric motion clips are ordinary layers: inside a group (scene) with a transform, opacity keyframes,
+  // a blend mode, 2D effects, a mask, and a GPU transition into a second lyric clip.
+  // Drawn by your local JIZURA engine (not part of ave; see docs/lyric-motion.md). Original sample lyrics.
+  "schemaVersion": 1,
+  "name": "lyric motion: compositing",
+  "canvas": { "width": 1280, "height": 720, "fps": 30, "background": "#0b0d14" },
+  "tracks": [
+    {
+      "id": "bg", "type": "visual",
+      "clips": [
+        { "id": "field", "type": "gradient", "start": 0, "duration": 11,
+          "gradient": { "type": "radial", "stops": [{ "offset": 0, "color": "#3a2f5c" }, { "offset": 1, "color": "#0b0d14" }] } }
+      ]
+    },
+    {
+      "id": "scene", "type": "visual",
+      "clips": [
+        { "id": "card", "type": "group", "start": 0, "duration": 11, "size": [1280, 720],
+          "position": [{ "t": 0, "v": [640, 380] }, { "t": "end", "v": [640, 340], "ease": "easeInOutSine" }],
+          "clips": [
+            { "id": "verse", "type": "lyricMotion", "duration": 5.6, "lyricsFile": "lyrics/ja-plain.lrc", "look": "mint", "seed": 2,
+              "scale": 0.9, "rotation": -2, "blend": "screen",
+              "opacity": [{ "t": 0, "v": 0.6 }, { "t": 1, "v": 1 }],
+              "filters": [{ "type": "dropShadow", "offsetX": 0, "offsetY": 6, "blur": 18, "color": "rgba(0,0,0,0.6)" }, { "type": "rgbSplit", "amount": 2 }],
+              "mask": { "type": "ellipse", "center": [640, 360], "radius": [620, 330], "feather": 60 } },
+            { "id": "verse2", "type": "lyricMotion", "start": 5.6, "lyricsFile": "lyrics/ja-plain.lrc", "offset": 5.6, "look": "sunset", "seed": 2,
+              "transitionIn": { "type": "slideOver", "duration": 0.8 } }
+          ] }
+      ]
+    }
+  ]
+}
