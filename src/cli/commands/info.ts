@@ -135,6 +135,9 @@ export async function infoCmd(argv: string[]): Promise<number> {
       if (j.animated.length) extra.push(`keyframed ${j.animated.join(',')}`);
       if (c.props.fadeIn || c.props.fadeOut) extra.push(`fade ${c.props.fadeIn ?? 0}/${c.props.fadeOut ?? 0}s`);
       if (c.type === 'video' && c.props.muted) extra.push('muted');
+      // the sound of a clip: its gain (a number: × and dB; keyframed: listed above) and the crossfade from the clip before it
+      if (typeof c.props.volume === 'number' && c.props.volume !== 1) extra.push(`volume ${c.props.volume} (${c.props.volume > 0 ? (20 * Math.log10(c.props.volume)).toFixed(1) : '-inf'} dB)`);
+      if (typeof c.props.crossfade === 'number') extra.push(`crossfade ${c.props.crossfade}s from the clip before (${fmtSec(c.start - c.props.crossfade / 2)}–${fmtSec(c.start + c.props.crossfade / 2)}s)`);
       if (extra.length) out(`  ${' '.repeat(16)}${ind}${extra.join(' · ')}`);
       if (j.transitionIn) {
         out(`  ${' '.repeat(16)}${ind}↳ transitionIn ${j.transitionIn.type} from "${j.transitionIn.from}" ${fmtSec(j.transitionIn.start)}–${fmtSec(j.transitionIn.end)}s (f${j.transitionIn.startFrame}–${j.transitionIn.endFrame})`);
