@@ -73,6 +73,15 @@ export const CLIP_PRELUDE = `(function () {
       }
       return (o.prefix || '') + (Number(v) < 0 && Number(s.replace(/[^\\d.]/g, '')) !== 0 ? '-' : '') + s + (o.suffix || '');
     },
+    // motion without a library: the tool's easings (filled in by the page), a 0..1 progress, interpolation
+    //   ave.onSeek((t) => { var p = ave.progress(t, 0.2, 0.6, "easeOutCubic"); el.style.opacity = p; })
+    ease: function (name, p) { return p; },
+    progress: function (t, start, dur, ease) {
+      var p = dur > 0 ? (t - start) / dur : t >= start ? 1 : 0;
+      p = p < 0 ? 0 : p > 1 ? 1 : p;
+      return this.ease(ease || 'easeOutCubic', p);
+    },
+    lerp: function (a, b, p) { return a + (b - a) * p; },
     // a number to tween with GSAP: tl.fromTo(ave.counter(el, { decimals: 2 }), { value: 0 }, { value: 1.11 })
     counter: function (el, o) {
       var t = typeof el === 'string' ? document.querySelector(el) : el;

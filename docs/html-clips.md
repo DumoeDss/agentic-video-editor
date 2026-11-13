@@ -59,6 +59,9 @@ there from the start:
 | `warn(message)` | report a problem (shown by `render`, `check` and the preview) |
 | `format(v, { decimals, separator, prefix, suffix })` | a number as text: fixed decimals, thousands separator (`true` = `,`, or the character), prefix / suffix |
 | `counter(el, options)` | an object whose `value` writes `format(value, options)` into `el` (a selector or element): tween it with GSAP, see [recipes](#deterministic-recipes) |
+| `ease(name, p)` | one of the tool's easings (`ave list easings`) at `p` (0..1): the same curves keyframes use |
+| `progress(t, start, duration, ease?)` | 0..1 of an animation from `start` lasting `duration` seconds at clip time `t`, eased (default `easeOutCubic`) — motion without a library: `ave.onSeek((t) => el.style.opacity = ave.progress(t, 0.2, 0.6))` |
+| `lerp(a, b, p)` | `a + (b − a) · p` |
 
 `<span data-ave-counter="to">` counts without a script: `to` is a number or a number var;
 `data-ave-from` (default 0), `data-ave-start` (s, default 0), `data-ave-duration` (s, default 1),

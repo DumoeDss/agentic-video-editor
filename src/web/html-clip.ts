@@ -203,6 +203,8 @@ export class HtmlClipInstance {
     this.seedBase = hash32('html', this.clip.id, String(p.seed ?? ''));
     const ave = this.win.ave;
     Object.assign(ave, { duration: this.clip.duration, fps: ctx.fps, width: W, height: H, clipId: this.clip.id });
+    // ave.ease(name, p): the tool's easings (ave list easings), the same curves as keyframes use
+    ave.ease = (name: string, p: number) => getEasing(isEasingName(name) ? name : 'linear')(clamp01(p));
     for (const d of info.vars) this.decls.set(d.name, d);
     // image vars given in the project are project media; defaults are files next to the document
     for (const [k, id] of Object.entries((p.varAssets ?? {}) as Record<string, string>)) {
@@ -726,7 +728,8 @@ export class HtmlClipInstance {
     // only the part of the box the content covers is drawn (a card or a lower third: a fraction of the frame)
     const reg = this.contentRegion(W, H);
     const svg =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${reg.w}" height="${reg.h}" viewBox="${reg.x} ${reg.y} ${reg.w} ${reg.h}">` +
+      // in the SVG image the root element is <svg>: "rem" counts from its font size, so it gets the document's
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${reg.w}" height="${reg.h}" viewBox="${reg.x} ${reg.y} ${reg.w} ${reg.h}" style="font-size:${xmlAttr(this.win.getComputedStyle(html).fontSize)}">` +
       `<foreignObject x="0" y="0" width="${W}" height="${H}">` +
       `<html xmlns="http://www.w3.org/1999/xhtml"${attrs}><head><style>${cdata(css)}</style></head>${bodyXml}</html>` +
       `</foreignObject></svg>`;
