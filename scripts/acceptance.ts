@@ -391,6 +391,32 @@ await step('layout: boxes with measured text, overlap and off-canvas warnings; f
   return `${txt.trim()}\noverlay: ${path.join(outDir, 'layout-boxes.png')}`;
 });
 
+await step('readability: ave layout flags a text that is hard to read on the picture behind it (white on a bright sky), not the same text with a plate or on the dark part; --every samples the film', () => {
+  const pf = path.join(outDir, 'readability.json');
+  const text = (id: string, y: number, extra: object = {}) => ({ id, type: 'text', text: `${id} 文字 Text`, start: 0, duration: 3, fontSize: 72, color: '#ffffff', position: [960, y], ...extra });
+  fs.writeFileSync(
+    pf,
+    JSON.stringify({
+      schemaVersion: 1,
+      canvas: { width: 1920, height: 1080, fps: 30 },
+      tracks: [
+        { id: 'bg', type: 'visual', clips: [{ id: 'sky', type: 'gradient', start: 0, duration: 3, gradient: { type: 'linear', angle: 180, stops: [{ offset: 0, color: '#dbeafe' }, { offset: 1, color: '#0f172a' }] } }] },
+        { id: 't', type: 'visual', clips: [text('on-sky', 150), text('with-plate', 480, { background: { color: '#000000b0' } }), text('with-shadow', 300, { shadow: { color: '#000000', blur: 10, offsetY: 3 }, stroke: { color: '#000000', width: 3 } }), text('on-dark', 900)] },
+      ],
+    }),
+  );
+  const j = json(ave('layout', pf, '--time', '1', '--json'));
+  const flagged = j.frames[0].readability.map((x: any) => x.id);
+  assert(flagged.join() === 'on-sky', `flagged: ${JSON.stringify(j.frames[0].readability)}`);
+  const note = j.frames[0].readability[0];
+  assert(note.ratio < 3 && note.need === 3 && /add a shadow or a stroke, a plate or a dark scrim/.test(note.message), JSON.stringify(note));
+  const every = ave('layout', pf, '--every', '1').stdout;
+  assert(/3 frames every 1s \(3 with text, checked for readability\): 3 problem\(s\) above/.test(every), every);
+  const off = json(ave('layout', pf, '--time', '1', '--json', '--no-contrast'));
+  assert(off.frames[0].readability.length === 0, '--no-contrast');
+  return `on-sky: ${note.ratio}:1 (needs ${note.need}:1) — flagged; with a plate, with a shadow + stroke, on the dark part: readable\n--every 1: ${every.trim().split('\n').pop()}`;
+});
+
 await step('audio: loudness/true peak match ffmpeg ebur128; wav + waveform export; quiet-mix warning', () => {
   const src = promoAssets ? 'promo/promo.json' : demo;
   const wav = path.join(outDir, 'mix.wav');

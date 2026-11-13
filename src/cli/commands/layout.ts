@@ -1,10 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { loadProject } from '../../server/project-loader.ts';
 import { formatTime } from '../../core/time.ts';
+import { allClips } from '../../core/resolve.ts';
 import { checkLayout, isBackground, type LayoutItem } from '../../core/layout-check.ts';
+import { cacheSubdir } from '../../server/paths.ts';
 import { runJob } from '../frame-job.ts';
+import { readRgba, readability, textlessProject, type ReadabilityNote } from '../readability.ts';
 import { EXIT, UsageError, err, out, parse, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
 
-export const usage = 'ave layout <project.json> --time <t> [--time <t> ...] [--all] [--json]';
+export const usage = 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--json]';
 
 const n = (v: number) => String(Math.round(v));
 const rect = (r: { x: number; y: number; w: number; h: number }) => `${n(r.x)},${n(r.y)} ${n(r.w)}×${n(r.h)}`;
@@ -12,11 +17,19 @@ const rect = (r: { x: number; y: number; w: number; h: number }) => `${n(r.x)},$
 export async function layoutCmd(argv: string[]): Promise<number> {
   const { values, positionals } = parse(
     argv,
-    { time: { type: 'string', short: 't', multiple: true }, all: { type: 'boolean' }, json: { type: 'boolean' }, 'no-daemon': { type: 'boolean' } },
+    {
+      time: { type: 'string', short: 't', multiple: true },
+      every: { type: 'string' },
+      all: { type: 'boolean' },
+      'no-contrast': { type: 'boolean' },
+      json: { type: 'boolean' },
+      'no-daemon': { type: 'boolean' },
+    },
     usage,
   );
   if (positionals.length !== 1) throw new UsageError(`expected one project file\nusage: ${usage}`);
-  if (!values.time?.length) throw new UsageError(`give --time <t> (repeatable, or comma separated)\nusage: ${usage}`);
+  if (!values.time?.length && !values.every) throw new UsageError(`give --time <t> (repeatable, or comma separated) or --every <sec>\nusage: ${usage}`);
+  if (values.time?.length && values.every) throw new UsageError('use either --time or --every');
   const load = await loadProject(positionals[0]);
   if (!load.ok || !load.project) {
     if (values.json) printJson({ ok: false, file: load.file, ...splitIssues(load.issues) });
@@ -27,7 +40,13 @@ export async function layoutCmd(argv: string[]): Promise<number> {
     return EXIT.INVALID;
   }
   const p = load.project;
-  const frames = parseFrames(values.time, p);
+  let frames: number[];
+  if (values.every) {
+    const step = parseFloat(values.every);
+    if (!(step > 0)) throw new UsageError('--every expects seconds > 0');
+    frames = [];
+    for (let t = 0; Math.round(t * p.fps) < p.frameCount; t += step) frames.push(Math.round(t * p.fps));
+  } else frames = parseFrames(values.time!, p);
   const r = await runJob(load, { mode: 'layout', frames, scale: 1, format: 'png', hash: false }, { noDaemon: values['no-daemon'] });
   if (r.invalid) {
     printIssues(r.invalid);
@@ -37,10 +56,54 @@ export async function layoutCmd(argv: string[]): Promise<number> {
   const layout = r.result!.layout!;
   const result = frames.map((f) => {
     const items: LayoutItem[] = layout[f] ?? [];
-    return { frame: f, time: f / p.fps, items, warnings: checkLayout(items, p.width, p.height) };
+    return { frame: f, time: f / p.fps, items, warnings: checkLayout(items, p.width, p.height), readability: [] as ReadabilityNote[] };
   });
+
+  // readability: the frames with text, rendered as they are and without their texts (src/cli/readability.ts)
+  const withText = result.filter((fr) => fr.items.some((i) => i.type === 'text' && i.ink && i.opacity >= 0.6));
+  if (!values['no-contrast'] && withText.length) {
+    const scale = Math.min(1, 960 / p.width);
+    const dir = path.join(cacheSubdir('readability'), `${process.pid}-${Date.now().toString(36)}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const fs1 = withText.map((fr) => path.join(dir, `f${fr.frame}.png`));
+    const fs2 = withText.map((fr) => path.join(dir, `f${fr.frame}-behind.png`));
+    const behindFile = textlessProject(load.file, dir);
+    try {
+      const a = await runJob(load, { mode: 'frames', frames: withText.map((fr) => fr.frame), files: fs1, scale, format: 'png', hash: false }, { noDaemon: values['no-daemon'] });
+      const behindLoad = await loadProject(behindFile);
+      const b = behindLoad.project ? await runJob(behindLoad, { mode: 'frames', frames: withText.map((fr) => fr.frame), files: fs2, scale, format: 'png', hash: false }, { noDaemon: values['no-daemon'] }) : null;
+      if (!a.invalid && b && !b.invalid) {
+        const colors = new Map<string, string | undefined>();
+        for (const { clip } of allClips(p)) if (clip.type === 'text') colors.set(clip.id, typeof clip.props.color === 'string' ? clip.props.color : undefined);
+        withText.forEach((fr, i) => {
+          fr.readability = readability(fr.items, readRgba(fs1[i]), readRgba(fs2[i]), p.height, scale, (id) => colors.get(id), fr.frame, p.fps);
+        });
+      } else err('note: the readability check could not render the frames; run with --no-contrast to skip it');
+    } finally {
+      fs.rmSync(behindFile, { force: true });
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
   if (values.json) {
     printJson({ ok: true, file: p.file, canvas: { width: p.width, height: p.height }, frames: result });
+    return EXIT.OK;
+  }
+  if (values.every) {
+    // sampling the film: only what needs attention, one line per problem
+    let problems = 0;
+    for (const fr of result) {
+      const lines = [...fr.warnings.map((w) => `${w.kind}: ${w.message}`), ...fr.readability.map((w) => `readability: ${w.message}`)];
+      if (!lines.length) continue;
+      problems += lines.length;
+      out(`frame ${fr.frame} @ ${formatTime(fr.time)}`);
+      for (const l of lines) out(`  ${l}`);
+    }
+    const texts = result.filter((fr) => fr.items.some((i) => i.type === 'text')).length;
+    out(
+      `${result.length} frames every ${values.every}s (${texts} with text${values['no-contrast'] ? '' : ', checked for readability'}): ` +
+        (problems ? `${problems} problem(s) above; ave layout --time <t> lists every box of a frame` : 'no overlaps, nothing off-canvas, texts readable'),
+    );
     return EXIT.OK;
   }
   for (const fr of result) {
@@ -60,10 +123,11 @@ export async function layoutCmd(argv: string[]): Promise<number> {
       const o = it.opacity < 1 ? it.opacity.toFixed(2) : '1';
       out(`  ${id}${it.type.padEnd(9)}${it.track.padEnd(10)}${rect(it.bounds).padEnd(24)}${(it.ink ? rect(it.ink) : '').padEnd(24)}${o.padEnd(6)} ${extra.join('  ')}`);
     }
-    if (fr.warnings.length) {
+    if (fr.warnings.length || fr.readability.length) {
       out('  warnings:');
       for (const w of fr.warnings) out(`    ${w.kind}: ${w.message}`);
-    } else out('  no overlaps, nothing off-canvas');
+      for (const w of fr.readability) out(`    readability: ${w.message}`);
+    } else out(`  no overlaps, nothing off-canvas${fr.items.some((i) => i.type === 'text') && !values['no-contrast'] ? ', texts readable' : ''}`);
     out('');
   }
   return EXIT.OK;

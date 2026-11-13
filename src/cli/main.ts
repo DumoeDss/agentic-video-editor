@@ -25,7 +25,7 @@ const USAGE = {
     '                 [--from t] [--to t] [--cols c] [--width px (of each thumbnail)] [--boxes] [--waveform] [--json]\n' +
     '   media = a video, a song or a rendered mp4, shown as it is (no project needed)\n' +
     '   time formats: 2.5 | 2.5s | 75f | 0:02.5',
-  layout: 'ave layout <project.json> --time <t> [--time <t> ...] [--all] [--json]',
+  layout: 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--json]',
   audio: 'ave audio <project.json | media> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]',
   render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json]',
   preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',
@@ -51,7 +51,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   info: { run: lazy('info', 'infoCmd'), usage: USAGE.info, about: 'timeline summary: every clip with start/end, type and source' },
   probe: { run: lazy('probe', 'probeCmd'), usage: USAGE.probe, about: 'media facts: duration, size, fps, audio' },
   frame: { run: lazy('frame', 'frameCmd'), usage: USAGE.frame, about: 'export still frames, or a contact sheet (even / auto / chosen times, optional audio strip, debug boxes)' },
-  layout: { run: lazy('layout', 'layoutCmd'), usage: USAGE.layout, about: 'boxes of every visible clip at a time (text measured), with off-canvas / overlap warnings' },
+  layout: { run: lazy('layout', 'layoutCmd'), usage: USAGE.layout, about: 'boxes of every visible clip at a time (text measured), with off-canvas / overlap warnings and texts hard to read on the picture behind them' },
   audio: { run: lazy('audio', 'audioCmd'), usage: USAGE.audio, about: 'loudness (LUFS), true peak, clipping, per-track/clip levels; export the mix (wav) and a waveform' },
   render: { run: lazy('render', 'renderCmd'), usage: USAGE.render, about: 'export an mp4 (use --preview for a fast low-res draft)' },
   preview: { run: lazy('preview', 'previewCmd'), usage: USAGE.preview, about: 'start the read-only web preview (hot reload)' },
