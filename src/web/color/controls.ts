@@ -16,14 +16,14 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text
 };
 
 const tip = el('div', 'cg-tip');
-function showTip(e: PointerEvent, text: string) {
+export function showTip(e: PointerEvent, text: string) {
   if (!tip.isConnected) document.body.append(tip);
   tip.textContent = text;
   tip.style.display = 'block';
   tip.style.left = `${Math.min(innerWidth - 220, e.clientX + 14)}px`;
   tip.style.top = `${e.clientY + 16}px`;
 }
-const hideTip = () => (tip.style.display = 'none');
+export const hideTip = () => (tip.style.display = 'none');
 
 /** A small number input over an element; Enter commits, Esc cancels. */
 export function typeNumber(anchor: HTMLElement, value: number, done: (v: number) => void, digits = 3): void {
@@ -51,7 +51,7 @@ export function typeNumber(anchor: HTMLElement, value: number, done: (v: number)
 }
 
 /** Pointer drag with a 3 px threshold; `move` gets the offset since grab and the modifier state. */
-function dragger(
+export function dragger(
   target: HTMLElement,
   h: { start?(e: PointerEvent): boolean | void; move(dx: number, dy: number, e: PointerEvent): void; end(moved: boolean, e: PointerEvent): void },
 ): void {

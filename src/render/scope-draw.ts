@@ -66,6 +66,8 @@ function levelGrid(ctx: CanvasRenderingContext2D, area: Rect, labels: boolean): 
   ctx.font = FONT;
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 1;
+  // labels every 20 %, every 50 % or none: never closer than 12 px (narrow panels)
+  const step = area.h * 0.2 >= 12 ? 20 : area.h * 0.5 >= 12 ? 50 : 0;
   for (let p = 0; p <= 100; p += 10) {
     const y = Math.round(area.y + area.h * (1 - p / 100)) + 0.5;
     ctx.globalAlpha = p % 50 === 0 ? 1 : 0.55;
@@ -73,7 +75,7 @@ function levelGrid(ctx: CanvasRenderingContext2D, area: Rect, labels: boolean): 
     ctx.moveTo(area.x, y);
     ctx.lineTo(area.x + area.w, y);
     ctx.stroke();
-    if (labels && p % 20 === 0) ctx.fillText(String(p), area.x - 22, y);
+    if (labels && step && p % step === 0) ctx.fillText(String(p), area.x - 22, y);
   }
   ctx.restore();
 }
@@ -183,7 +185,8 @@ export function drawVector(ctx: CanvasRenderingContext2D, d: ScopeData, r: Rect)
       const y = cy - cr * px;
       ctx.strokeStyle = k === 1 ? 'rgba(200,205,215,0.55)' : GRID;
       ctx.strokeRect(x - 4, y - 4, 8, 8);
-      if (k === 1) ctx.fillText(name, x + (cb >= 0 ? 7 : -19), y);
+      // names only where the targets are far enough apart to read them
+      if (k === 1 && size >= 150) ctx.fillText(name, x + (cb >= 0 ? 7 : -19), y);
     }
   }
   ctx.globalCompositeOperation = 'lighter';

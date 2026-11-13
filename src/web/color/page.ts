@@ -17,6 +17,12 @@ import { renderFrame, type FrameRenderer } from '../../render/renderer.ts';
 import { gradeView, gradesSource } from '../../render/grade/apply.ts';
 import { gradeEffects } from '../../plugins/grade-layers/effect.ts';
 import { colorWheel, el, scrubField, typeNumber, type W4 } from './controls.ts';
+import { curveEditor } from './curve-ui.ts';
+import { CURVE_INFO, HUE_KEYS, TONE_KEYS } from '../../plugins/grade-layers/curves.ts';
+import { COLOR_SPACE_IDS } from '../../core/grade/spaces.ts';
+import { CHROMA_100 } from '../../core/grade/hue.ts';
+import { VEC_N, VEC_RANGE, type ScopeData } from '../../core/scopes.ts';
+import type { CurvePoint } from '../../core/grade/curve.ts';
 import { COLOR_CSS } from './style.ts';
 import { itemText, paramText, t, type MessageKey } from '../../i18n/index.ts';
 import { en } from '../../i18n/en.ts';
@@ -83,6 +89,8 @@ const SCRUBS = [
   { key: 'whites', label: 'grade.whites', tip: 'grade.tip.whites', unit: 'st', span: 1.5, digits: 2 },
 ] as const;
 
+const curveIsSet = (l: any, k: string) => Array.isArray(l?.[k]) ? l[k].length > 0 : l?.[k] !== undefined;
+
 export function createColorPage(h: ColorHost) {
   // ------------------------------------------------------------------ state
   let active = false;
@@ -97,6 +105,11 @@ export function createColorPage(h: ColorHost) {
   let dragging = 0;
   let builtFor: { p: RProject | null; clip: string | null; layer: number } = { p: null, clip: null, layer: -1 };
   let before: { key: string; canvas: HTMLCanvasElement } | null = null;
+  let toneKey: (typeof TONE_KEYS)[number] = load('toneKey', 'luma');
+  let hueKey: (typeof HUE_KEYS)[number] = load('hueKey', 'hueSat');
+  let lastScopeData: ScopeData | null = null;
+  /** curve editors on the page: Delete removes their selected point */
+  let curveEditors: Array<{ deleteSelected(): boolean; update(): void }> = [];
 
   const style = el('style');
   style.textContent = COLOR_CSS;
@@ -176,6 +189,7 @@ export function createColorPage(h: ColorHost) {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
+        curveEditors.some((ed) => ed.deleteSelected());
         e.preventDefault();
         e.stopImmediatePropagation();
       }
@@ -459,6 +473,8 @@ export function createColorPage(h: ColorHost) {
     const ctx = c.getContext('2d', { willReadFrequently: true })!;
     const step = Math.max(1, Math.round(Math.sqrt((c.width * c.height) / 400000)));
     const d = computeScopes(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { step, cols: 300 });
+    lastScopeData = d;
+    for (const u of updaters) u();
     slots.forEach((cv, i) => {
       const r = cv.getBoundingClientRect();
       const dpr = devicePixelRatio || 1;
@@ -669,9 +685,55 @@ export function createColorPage(h: ColorHost) {
       };
       setTimeout(() => addEventListener('mousedown', close, true));
     };
-    add.append(bPrim, bFx);
+    const bCurves = el('button', 'btn', t('grade.addCurves'));
+    bCurves.title = t('grade.addCurvesTip');
+    bCurves.onclick = () => addLayer({ type: 'curves' });
+    const bLut = el('button', 'btn', t('grade.addLut'));
+    bLut.title = t('grade.addLutTip');
+    bLut.onclick = () => chooseCube((src) => addLayer({ type: 'lut', src }));
+    add.append(bPrim, bCurves, bLut, bFx);
     list.append(add);
     layersSide.append(list);
+  }
+
+  /** a .cube file picked in the browser, copied next to the project (luts/) by the editor server */
+  function chooseCube(done: (src: string) => void) {
+    const fi = el('input') as HTMLInputElement;
+    fi.type = 'file';
+    fi.accept = '.cube';
+    fi.style.display = 'none';
+    document.body.append(fi);
+    fi.onchange = async () => {
+      const file = fi.files?.[0];
+      fi.remove();
+      if (!file) return;
+      try {
+        const r = await fetch(`/api/upload?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error ?? r.statusText);
+        done(j.src);
+      } catch (e) {
+        h.toast(t('grade.uploadFailed', { msg: (e as Error).message }), true);
+      }
+    };
+    fi.click();
+  }
+
+  /** hue (vectorscope angle) and saturation distributions of the shown picture, from the vectorscope counts */
+  function chromaHist(d: ScopeData, what: 'hue' | 'sat'): Float32Array {
+    const out = new Float32Array(what === 'hue' ? 120 : 64);
+    const vs = VEC_N / (2 * VEC_RANGE);
+    for (let vy = 0; vy < VEC_N; vy++)
+      for (let vx = 0; vx < VEC_N; vx++) {
+        const n = d.vector[vy * VEC_N + vx];
+        if (!n) continue;
+        const cb = (vx + 0.5) / vs - VEC_RANGE;
+        const cr = VEC_RANGE - (vy + 0.5) / vs;
+        const sat = Math.hypot(cb, cr) / CHROMA_100;
+        if (what === 'sat') out[Math.min(out.length - 1, Math.floor(sat * out.length))] += n;
+        else if (sat > 0.04) out[Math.floor(((((Math.atan2(cr, cb) * 180) / Math.PI + 360) % 360) / 360) * out.length) % out.length] += n;
+      }
+    return out;
   }
 
   function addLayer(value: Record<string, unknown>) {
@@ -728,12 +790,15 @@ export function createColorPage(h: ColorHost) {
     builtFor = key;
     tool.innerHTML = '';
     updaters = [];
+    curveEditors = [];
     if (!c || !p) {
       tool.append(el('div', 'cg-note', t('grade.selectClip')));
       return;
     }
     const g = (c.props.grade ?? []) as any[];
     const l = g[layerSel];
+    // the tab names the kind of the selected layer
+    tab.textContent = l?.type === 'curves' ? t('grade.toneCurves') : l?.type === 'lut' ? t('grade.lutTab') : l?.type === 'effect' ? t('grade.effectTab') : t('grade.primaries');
     if (!l) {
       tool.append(el('div', 'cg-note', t('grade.addLayerHint')));
       return;
@@ -805,6 +870,136 @@ export function createColorPage(h: ColorHost) {
         updaters.push(sf.update);
       }
       tool.append(wheels, scr);
+      return;
+    }
+    /** a whole curve: written as points, or removed (no points = no change) */
+    const setPoints = (name: string, pts: CurvePoint[], what: string) => {
+      const has = c.props.grade?.[layerSel]?.[name] !== undefined;
+      if (pts.length) set(name, pts, what);
+      else if (has) void commit([{ op: 'delete', path: [...layerPath(c, layerSel), name] }], `${what} (${c.id})`);
+      else buildTool(true);
+    };
+    if (l.type === 'curves') {
+      const wrap = el('div', 'cg-curves');
+      const COLORS = { luma: '#e8e8ec', red: '#ff7070', green: '#62d87e', blue: '#6aa8ff' };
+      // custom curves (luma, red, green, blue)
+      const toneBox = el('div', 'cg-cbox');
+      const toneChips = el('div', 'cg-chips');
+      const toneSlot = el('div');
+      const buildTone = () => {
+        const ed = curveEditor({
+          kind: 'tone',
+          width: 210,
+          height: 210,
+          yRange: [0, 1],
+          neutral: null,
+          color: COLORS[toneKey],
+          handles: true,
+          fmt: (x, y) => `${(x * 100).toFixed(1)} → ${(y * 100).toFixed(1)} %`,
+          points: () => (val(toneKey, []) as CurvePoint[]) ?? [],
+          draft: (pts) => {
+            dragging = 1;
+            draft(layerSel, toneKey, pts);
+          },
+          commit: (pts, what) => {
+            dragging = 0;
+            setPoints(toneKey, pts, what);
+          },
+          histogram: () => (lastScopeData ? lastScopeData.hist[toneKey === 'luma' ? 'y' : toneKey === 'red' ? 'r' : toneKey === 'green' ? 'g' : 'b'] : null),
+        });
+        toneSlot.replaceChildren(ed.root);
+        return ed;
+      };
+      // i18n-keys: grade.curve.luma, grade.curve.red, grade.curve.green, grade.curve.blue, grade.curve.hueHue, grade.curve.hueSat, grade.curve.hueLum, grade.curve.lumSat, grade.curve.satSat
+      for (const k of TONE_KEYS) {
+        const b = el('button', `cg-chip${k === toneKey ? ' on' : ''}`, t(`grade.curve.${k}` as MessageKey));
+        b.style.color = COLORS[k];
+        if (!curveIsSet(l, k)) b.classList.add('flat');
+        b.onclick = () => {
+          toneKey = k;
+          save('toneKey', k);
+          buildTool(true);
+        };
+        toneChips.append(b);
+      }
+      const toneEd = buildTone();
+      toneBox.append(el('div', 'cg-ctitle', t('grade.toneCurves')), toneChips, toneSlot);
+      // hue curves
+      const hueBox = el('div', 'cg-cbox');
+      const hueChips = el('div', 'cg-chips');
+      for (const k of HUE_KEYS) {
+        const b = el('button', `cg-chip${k === hueKey ? ' on' : ''}`, t(`grade.curve.${k}` as MessageKey));
+        if (!curveIsSet(l, k)) b.classList.add('flat');
+        b.onclick = () => {
+          hueKey = k;
+          save('hueKey', k);
+          buildTool(true);
+        };
+        hueChips.append(b);
+      }
+      const info = CURVE_INFO[hueKey];
+      const isHue = info.periodic;
+      const hueEd = curveEditor({
+        kind: isHue ? 'hue' : 'range',
+        width: 430,
+        height: 168,
+        yRange: hueKey === 'hueHue' ? [-60, 60] : [0, 2],
+        neutral: info.neutral,
+        color: '#e8e8ec',
+        handles: false,
+        fmt: (x, y) => `${isHue ? `${Math.round(x)}°` : `${(x * 100).toFixed(0)} %`} → ${hueKey === 'hueHue' ? `${y >= 0 ? '+' : ''}${y.toFixed(1)}°` : `× ${y.toFixed(2)}`}`,
+        points: () => (val(hueKey, []) as CurvePoint[]) ?? [],
+        draft: (pts) => {
+          dragging = 1;
+          draft(layerSel, hueKey, pts);
+        },
+        commit: (pts, what) => {
+          dragging = 0;
+          setPoints(hueKey, pts, what);
+        },
+        histogram: () => (lastScopeData ? (isHue ? chromaHist(lastScopeData, 'hue') : hueKey === 'lumSat' ? lastScopeData.hist.y : chromaHist(lastScopeData, 'sat')) : null),
+      });
+      hueBox.append(el('div', 'cg-ctitle', t('grade.hueCurves')), hueChips, hueEd.root);
+      wrap.append(toneBox, hueBox);
+      tool.append(wrap);
+      curveEditors = [toneEd, hueEd];
+      updaters.push(toneEd.update, hueEd.update);
+      return;
+    }
+    if (l.type === 'lut') {
+      const box = el('div', 'cg-lut');
+      const a = l.asset ? p.assets[l.asset] : undefined;
+      const fileRow = el('div', 'cg-field');
+      const choose = el('button', 'btn', t('grade.lutChoose'));
+      choose.title = t('grade.lutChooseTip');
+      choose.onclick = () => chooseCube((src) => set('src', src, 'LUT file'));
+      fileRow.append(el('span', '', t('grade.lutFile')), el('span', 'cg-lutsrc', String(l.src ?? '')), el('span', 'cg-sub', a?.lut ?? ''), choose);
+      const select = (label: MessageKey, tip: MessageKey, name: string, options: Array<[string, string]>, current: string, dflt: string) => {
+        const row = el('div', 'cg-field');
+        const sel = el('select') as HTMLSelectElement;
+        for (const [v, text] of options) {
+          const op = el('option', '', text) as HTMLOptionElement;
+          op.value = v;
+          op.selected = v === current;
+          sel.append(op);
+        }
+        sel.title = t(tip);
+        sel.onchange = () => {
+          if (sel.value === dflt) {
+            if (c.props.grade?.[layerSel]?.[name] !== undefined) void commit([{ op: 'delete', path: [...layerPath(c, layerSel), name] }], `${name} of a LUT layer (${c.id})`);
+          } else set(name, sel.value, `${name} of a LUT layer`);
+        };
+        row.append(el('span', '', t(label)), sel);
+        return row;
+      };
+      const spaces = COLOR_SPACE_IDS.map((id) => [id, id] as [string, string]);
+      box.append(
+        fileRow,
+        select('grade.input', 'grade.lutSpaceTip', 'space', spaces, String(l.space ?? 'rec709'), 'rec709'),
+        select('grade.lutOutput', 'grade.lutOutputTip', 'output', [['', t('grade.lutSame')], ...spaces], String(l.output ?? ''), ''),
+        select('grade.lutInterp', 'grade.lutInterpTip', 'interpolation', [['tetrahedral', t('grade.lutTetra')], ['trilinear', t('grade.lutTri')]], String(l.interpolation ?? 'tetrahedral'), 'tetrahedral'),
+      );
+      tool.append(box);
       return;
     }
     if (l.type === 'effect') {
