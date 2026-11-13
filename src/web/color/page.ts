@@ -1,7 +1,8 @@
 // The color page of the editor (docs/color.md): the same picture, timeline state and edit pipeline
 // as the Edit page, with grading tools around it — scopes (left), the picture with zoom and A/B /
 // split compare, the grade layer stack of the selected clip (right), and the tools of the selected
-// layer (bottom). Every change is a file edit through the editor's commit() (minimal diff, undo /
+// layer (bottom: its own tool, its qualifier, its windows; a key view on the picture). Every change
+// is a file edit through the editor's commit() (minimal diff, undo /
 // redo, external edits merged or refused); while a control is dragged the picture and the scopes
 // follow a local draft (gradeView.drafts) that is never written.
 import { reg } from '../../core/hub.ts';
@@ -16,7 +17,11 @@ import { DRAW } from '../../render/scope-draw.ts';
 import { renderFrame, type FrameRenderer } from '../../render/renderer.ts';
 import { gradeView, gradesSource } from '../../render/grade/apply.ts';
 import { gradeEffects } from '../../plugins/grade-layers/effect.ts';
-import { colorWheel, el, scrubField, typeNumber, type W4 } from './controls.ts';
+import { colorWheel, el, hideTip, scrubField, showTip, typeNumber, type W4 } from './controls.ts';
+import { qualifierTool } from './qualifier-ui.ts';
+import { dragWindow, drawWindows, hitWindow, insertPoint, windowList, type Mapping } from './window-ui.ts';
+import { keyFields, objectOps } from './edit-ops.ts';
+import { suggestQualifier } from '../../core/grade/key.ts';
 import { curveEditor } from './curve-ui.ts';
 import { CURVE_INFO, HUE_KEYS, TONE_KEYS } from '../../plugins/grade-layers/curves.ts';
 import { COLOR_SPACE_IDS } from '../../core/grade/spaces.ts';
@@ -109,6 +114,16 @@ export function createColorPage(h: ColorHost) {
   let curveEditors: Array<{ deleteSelected(): boolean; update(): void }> = [];
   /** the hue curve editor on screen (Ctrl+click on the picture adds a point at the color's hue) */
   let hueEditor: { addAt(x: number): void } | null = null;
+  /** the bottom panel: the layer's own tool, its qualifier or its windows */
+  let toolTab: 'layer' | 'qualifier' | 'windows' = load('toolTab', 'layer');
+  /** key view on the picture (gradeView.matte): off / highlight / black and white */
+  let keyView: 'off' | 'highlight' | 'bw' = 'off';
+  /** the selected window of the layer (its handles are shown) */
+  let winSel = 0;
+  /** the eyedropper is armed; the colors picked so far for one layer (Shift adds to them) */
+  let picking = false;
+  let picks: Array<[number, number, number]> = [];
+  let picksFor = '';
 
   const style = el('style');
   style.textContent = COLOR_CSS;
@@ -140,7 +155,9 @@ export function createColorPage(h: ColorHost) {
   const over = el('canvas', 'cg-over') as HTMLCanvasElement;
   const labA = el('div', 'cg-splitlabel', t('grade.splitOriginal'));
   const labB = el('div', 'cg-splitlabel', t('grade.splitGraded'));
-  h.viewer.append(over, hit, labA, labB);
+  /** window handles and the eyedropper's rectangle (drawing only; the pointer goes to `hit`) */
+  const hov = el('canvas', 'cg-hov') as HTMLCanvasElement;
+  h.viewer.append(over, hit, labA, labB, hov);
 
   // ------------------------------------------------------------------ helpers
   const project = () => h.project();
@@ -189,8 +206,18 @@ export function createColorPage(h: ColorHost) {
       if (!active) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Escape' && picking) {
+        picking = false;
+        buildTool(true);
+        drawHandles();
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        curveEditors.some((ed) => ed.deleteSelected());
+        if (toolTab === 'windows' && windowsNow().length) {
+          const ws = windowsNow();
+          ws.splice(Math.min(winSel, ws.length - 1), 1);
+          winSel = Math.max(0, Math.min(winSel, ws.length - 1));
+          commitWindows(ws, t('grade.undo.winRemove', { n: winSel + 1 }));
+        } else curveEditors.some((ed) => ed.deleteSelected());
         e.preventDefault();
         e.stopImmediatePropagation();
       }
@@ -248,6 +275,8 @@ export function createColorPage(h: ColorHost) {
       pan = [0, 0];
       applyZoom();
       gradeView.bypass = null;
+      gradeView.matte = null;
+      picking = false;
       compare = 'off';
       over.style.display = 'none';
       void h.redraw();
@@ -313,6 +342,7 @@ export function createColorPage(h: ColorHost) {
     });
     const b = c.getBoundingClientRect();
     const v = h.viewer.getBoundingClientRect();
+    drawHandles();
     const show = active && compare === 'split';
     labA.style.display = labB.style.display = show ? 'block' : 'none';
     if (show) {
@@ -428,12 +458,15 @@ export function createColorPage(h: ColorHost) {
     const ctx = cv.getContext('2d', { willReadFrequently: true, alpha: true, colorSpace: 'srgb' })!;
     const prev = gradeView.bypass;
     const drafts = new Map(gradeView.drafts);
+    const matte = gradeView.matte;
     gradeView.bypass = bypassSet();
     gradeView.drafts.clear();
+    gradeView.matte = null;
     try {
       renderFrame(h.rendererFor(cv.width / p.width), ctx, h.frame());
     } finally {
       gradeView.bypass = prev;
+      gradeView.matte = matte;
       for (const [k, v] of drafts) gradeView.drafts.set(k, v);
     }
     before = { key, canvas: cv };
@@ -539,9 +572,302 @@ export function createColorPage(h: ColorHost) {
   tAll.onclick = () => setTarget(true);
   const zoomLabel = el('span', 'cg-zoom', '100%');
   zoomLabel.title = t('grade.zoomTip');
-  bar.append(tab, el('span', 'grow'), el('span', 'label', t('grade.compare')), seg, tgt, zoomLabel);
+  tab.dataset.cmd = 'tool-layer';
+  const tabQ = el('button', 'cg-tab', t('grade.qualTab'));
+  tabQ.dataset.cmd = 'tool-qualifier';
+  tabQ.title = t('grade.qualTabTip');
+  const tabW = el('button', 'cg-tab', t('grade.winTab'));
+  tabW.dataset.cmd = 'tool-windows';
+  tabW.title = t('grade.winTabTip');
+  const tabs = { layer: tab, qualifier: tabQ, windows: tabW } as const;
+  for (const [k, b] of Object.entries(tabs)) b.onclick = () => setToolTab(k as typeof toolTab);
+  const kv = el('div', 'cg-seg');
+  const kvBtns = (['off', 'highlight', 'bw'] as const).map((m) => {
+    const b = el('button', m === keyView ? 'on' : '', t(m === 'off' ? 'grade.keyOff' : m === 'highlight' ? 'grade.keyHighlight' : 'grade.keyBw'));
+    b.title = t(m === 'off' ? 'grade.keyOffTip' : m === 'highlight' ? 'grade.keyHighlightTip' : 'grade.keyBwTip');
+    b.dataset.cmd = `key-${m}`;
+    b.onclick = () => setKeyView(m);
+    kv.append(b);
+    return b;
+  });
+  bar.append(tab, tabQ, tabW, el('span', 'grow'), el('span', 'label', t('grade.keyView')), kv, el('span', 'label', t('grade.compare')), seg, tgt, zoomLabel);
   const tool = el('div', 'cg-tool');
   panel.append(bar, tool);
+
+  function setToolTab(k: typeof toolTab) {
+    toolTab = k;
+    save('toolTab', k);
+    picking = false;
+    buildTool(true);
+    drawHandles();
+  }
+  function setKeyView(m: typeof keyView) {
+    keyView = m;
+    kvBtns.forEach((b, i) => b.classList.toggle('on', ['off', 'highlight', 'bw'][i] === m));
+    applyMatte(true);
+  }
+  /** the key view follows the selected clip and layer */
+  function applyMatte(force = false) {
+    const c = clip();
+    const want = active && keyView !== 'off' && c && gradeOf(c)[layerSel] ? { clip: clipKey(c), index: layerSel, mode: keyView } : null;
+    const cur = gradeView.matte;
+    if (!force && JSON.stringify(want) === JSON.stringify(cur)) return;
+    gradeView.matte = want;
+    redrawSoon();
+  }
+
+  // ------------------------------------------------------------------ window handles, the eyedropper (on the picture)
+  /** box px of the selected object ↔ viewer px (its layout box on the canvas, the canvas on screen) */
+  function boxMapping(): Mapping | null {
+    const p = project();
+    const c = clip();
+    if (!p || !c) return null;
+    const it = h.layout(h.frame()).find((x) => x.id === c.id && !x.group);
+    const r = h.canvas.getBoundingClientRect();
+    const v = h.viewer.getBoundingClientRect();
+    const kx = r.width / p.width;
+    const ky = r.height / p.height;
+    let c0: [number, number] = [0, 0];
+    let ux: [number, number] = [1, 0];
+    let uy: [number, number] = [0, 1];
+    if (it && it.size.w > 0 && it.size.h > 0) {
+      c0 = it.corners[0];
+      ux = [(it.corners[1][0] - c0[0]) / it.size.w, (it.corners[1][1] - c0[1]) / it.size.w];
+      uy = [(it.corners[3][0] - c0[0]) / it.size.h, (it.corners[3][1] - c0[1]) / it.size.h];
+    }
+    const det = ux[0] * uy[1] - ux[1] * uy[0] || 1;
+    const ox = r.left - v.left;
+    const oy = r.top - v.top;
+    return {
+      toScreen: (b) => [ox + (c0[0] + ux[0] * b[0] + uy[0] * b[1]) * kx, oy + (c0[1] + ux[1] * b[0] + uy[1] * b[1]) * ky],
+      fromScreen: (q) => {
+        const cx = (q[0] - ox) / kx - c0[0];
+        const cy = (q[1] - oy) / ky - c0[1];
+        return [(cx * uy[1] - cy * uy[0]) / det, (-cx * ux[1] + cy * ux[0]) / det];
+      },
+      scale: Math.sqrt(Math.abs(det) * kx * ky),
+    };
+  }
+  /** the selected layer's windows at the playhead (the draft while dragging) */
+  function windowsNow(): any[] {
+    const c = clip();
+    if (!c) return [];
+    const l = gradeOf(c)[layerSel];
+    return Array.isArray(l?.windows) ? l.windows.map((w: any) => evalDeep(w, localOf(c))) : [];
+  }
+  let pickRect: [number, number, number, number] | null = null;
+  function drawHandles() {
+    const v = h.viewer.getBoundingClientRect();
+    const dpr = devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(v.width * dpr));
+    const hh = Math.max(1, Math.round(v.height * dpr));
+    if (hov.width !== w || hov.height !== hh) {
+      hov.width = w;
+      hov.height = hh;
+    }
+    const g = hov.getContext('2d')!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, v.width, v.height);
+    hov.style.display = active ? 'block' : 'none';
+    if (!active || h.isPlaying()) return;
+    if (toolTab === 'windows') {
+      const m = boxMapping();
+      const ws = windowsNow();
+      if (m && ws.length) drawWindows(g, ws, Math.min(winSel, ws.length - 1), m);
+    }
+    if (pickRect) {
+      const [x0, y0, x1, y1] = pickRect;
+      g.strokeStyle = '#ffffff';
+      g.setLineDash([4, 3]);
+      g.strokeRect(Math.min(x0, x1) + 0.5, Math.min(y0, y1) + 0.5, Math.abs(x1 - x0), Math.abs(y1 - y0));
+      g.setLineDash([]);
+    }
+    hit.style.cursor = picking ? 'crosshair' : '';
+  }
+  const viewerPt = (e: MouseEvent): [number, number] => {
+    const v = h.viewer.getBoundingClientRect();
+    return [e.clientX - v.left, e.clientY - v.top];
+  };
+  /** windows → file: per window only what changed; added / removed windows as such */
+  function commitWindows(ws: any[], what: string) {
+    const c = clip();
+    if (!c) return;
+    const local = localOf(c);
+    const path = [...layerPath(c, layerSel), 'windows'];
+    const raw = (c.props.grade?.[layerSel]?.windows ?? []) as any[];
+    const sa = (pp: Path, cur: unknown, v: unknown) => setAnim(pp, cur, v, local);
+    let ops: Op[];
+    if (!ws.length) ops = raw.length ? [{ op: 'delete', path }] : [];
+    else if (!raw.length) ops = [{ op: 'set', path, value: ws }];
+    else if (ws.length > raw.length) ops = [{ op: 'insert', path, index: raw.length, value: ws[ws.length - 1] }];
+    else if (ws.length < raw.length) {
+      let j = raw.findIndex((w, i) => i >= ws.length || JSON.stringify(evalDeep(w, local)) !== JSON.stringify(ws[i]));
+      if (j < 0) j = raw.length - 1;
+      ops = [{ op: 'remove', path, index: j }];
+    } else ops = ws.flatMap((w, j) => objectOps([...path, j], raw[j], w, sa, local));
+    if (ops.length) void commit(ops, t('grade.undo.param', { what, clip: c.id }));
+    else {
+      dragging = 0;
+      if (gradeView.drafts.delete(clipKey(c))) redrawSoon();
+      drawHandles();
+    }
+  }
+  /** the eyedropper: the colors of an area at the selected layer's input → its qualifier */
+  function pickArea(x0: number, y0: number, x1: number, y1: number, add: boolean) {
+    const c = clip();
+    const p = project();
+    if (!c || !p) return;
+    const x = Math.min(x0, x1);
+    const y = Math.min(y0, y1);
+    const w = Math.max(4, Math.abs(x1 - x0));
+    const hh = Math.max(4, Math.abs(y1 - y0));
+    // the same trace as `ave color sample --suggest-qualifier`: the pixels as they enter the layer
+    const cv = el('canvas');
+    cv.width = h.canvas.width;
+    cv.height = h.canvas.height;
+    const ctx = cv.getContext('2d', { willReadFrequently: true, alpha: true, colorSpace: 'srgb' })!;
+    const matte = gradeView.matte;
+    gradeView.matte = null;
+    gradeView.trace = { clip: c.id, x: x - w / 2 * 0, y, w, h: hh, suggestAt: layerSel };
+    let px: Array<[number, number, number]> | undefined;
+    try {
+      renderFrame(h.rendererFor(cv.width / p.width), ctx, h.frame());
+      px = gradeView.trace?.result?.pixels as any;
+    } finally {
+      gradeView.trace = null;
+      gradeView.matte = matte;
+    }
+    if (!px?.length) {
+      // the clip has no active grade yet: the picture as shown is its input
+      const k = h.canvas.width / p.width;
+      const d = h.canvas.getContext('2d', { willReadFrequently: true })!.getImageData(Math.round(x * k), Math.round(y * k), Math.max(1, Math.round(w * k)), Math.max(1, Math.round(hh * k))).data;
+      px = [];
+      for (let i = 0; i < d.length; i += 4) px.push([d[i] / 255, d[i + 1] / 255, d[i + 2] / 255]);
+    }
+    const key = `${clipKey(c)}#${layerSel}`;
+    if (!add || picksFor !== key) picks = [];
+    picksFor = key;
+    picks.push(...px);
+    if (picks.length > 20000) picks = picks.slice(picks.length - 20000);
+    const local = localOf(c);
+    const raw = c.props.grade?.[layerSel]?.qualifier;
+    const cur = raw ? evalDeep(raw, local) : {};
+    const next: Record<string, unknown> = { ...suggestQualifier(picks) };
+    for (const k of ['denoise', 'blur', 'cleanBlack', 'cleanWhite', 'invert', 'enabled']) if (cur[k] !== undefined) next[k] = cur[k];
+    picking = false;
+    const ops = objectOps([...layerPath(c, layerSel), 'qualifier'], raw, next, (pp, cv2, v) => setAnim(pp, cv2, v, local), local);
+    if (ops.length) void commit(ops, t('grade.undo.qualPick', { clip: c.id }));
+    else buildTool(true);
+  }
+  // picture interactions of the qualifier / windows tools come before selecting and panning
+  hit.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!active || e.button !== 0) return;
+      const c = clip();
+      if (!c) return;
+      const pt = viewerPt(e);
+      if (picking) {
+        e.stopImmediatePropagation();
+        hit.setPointerCapture(e.pointerId);
+        pickRect = [pt[0], pt[1], pt[0], pt[1]];
+        const mv = (ev: PointerEvent) => {
+          const q = viewerPt(ev);
+          pickRect = [pt[0], pt[1], q[0], q[1]];
+          drawHandles();
+        };
+        const up = (ev: PointerEvent) => {
+          hit.removeEventListener('pointermove', mv);
+          hit.removeEventListener('pointerup', up);
+          const m = boxMapping();
+          const r = pickRect!;
+          pickRect = null;
+          drawHandles();
+          if (!m) return;
+          // viewer px → canvas (project) px
+          const p = project()!;
+          const cr = h.canvas.getBoundingClientRect();
+          const v = h.viewer.getBoundingClientRect();
+          const toC = (q: number, o: number, size: number, n: number) => ((q - o) / size) * n;
+          let [ax, ay, bx, by] = [toC(r[0], cr.left - v.left, cr.width, p.width), toC(r[1], cr.top - v.top, cr.height, p.height), toC(r[2], cr.left - v.left, cr.width, p.width), toC(r[3], cr.top - v.top, cr.height, p.height)];
+          if (Math.abs(bx - ax) < 4 && Math.abs(by - ay) < 4) [ax, ay, bx, by] = [ax - 2, ay - 2, ax + 3, ay + 3];
+          pickArea(ax, ay, bx, by, ev.shiftKey);
+        };
+        hit.addEventListener('pointermove', mv);
+        hit.addEventListener('pointerup', up);
+        return;
+      }
+      if (toolTab !== 'windows') return;
+      const m = boxMapping();
+      if (!m) return;
+      const ws = windowsNow();
+      if (e.altKey) {
+        const ins = insertPoint(ws, winSel, m, pt);
+        if (ins) {
+          e.stopImmediatePropagation();
+          commitWindows(ins, t('grade.undo.winPoint'));
+          return;
+        }
+      }
+      const hd = hitWindow(ws, Math.min(winSel, ws.length - 1), m, pt);
+      if (!hd) return;
+      e.stopImmediatePropagation();
+      hit.setPointerCapture(e.pointerId);
+      const sel0 = winSel;
+      winSel = hd.win;
+      const a = m.fromScreen(pt);
+      let fx = 0;
+      let fy = 0;
+      let lx = e.clientX;
+      let ly = e.clientY;
+      let moved = false;
+      let cur = ws;
+      const mv = (ev: PointerEvent) => {
+        const k = ev.shiftKey ? 0.2 : 1;
+        fx += (ev.clientX - lx) * k;
+        fy += (ev.clientY - ly) * k;
+        lx = ev.clientX;
+        ly = ev.clientY;
+        if (!moved && Math.hypot(fx, fy) < 3) return;
+        moved = true;
+        cur = dragWindow(ws, hd, a, m.fromScreen([pt[0] + fx, pt[1] + fy]));
+        dragging = 1;
+        draft(layerSel, 'windows', cur);
+        drawHandles();
+        const w = cur[hd.win];
+        showTip(ev, w.type === 'gradient' ? `${w.from.join(', ')} → ${w.to.join(', ')}` : w.type === 'ellipse' ? `${w.center.join(', ')} · ${[].concat(w.radius).join(' × ')}${w.rotation ? ` · ${w.rotation}°` : ''}${w.feather ? ` · ${t('grade.win.feather')} ${w.feather}` : ''}` : w.type === 'rect' ? `${w.rect.join(', ')}${w.rotation ? ` · ${w.rotation}°` : ''}${w.feather ? ` · ${t('grade.win.feather')} ${w.feather}` : ''}` : `${w.points.length} pt`); // i18n-ok: numbers
+      };
+      const up = () => {
+        hit.removeEventListener('pointermove', mv);
+        hit.removeEventListener('pointerup', up);
+        hideTip();
+        if (moved) commitWindows(cur, t('grade.undo.winShape', { n: hd.win + 1 }));
+        else if (sel0 !== winSel) buildTool(true);
+        drawHandles();
+      };
+      hit.addEventListener('pointermove', mv);
+      hit.addEventListener('pointerup', up);
+    },
+    true,
+  );
+  // double-click a polygon point: remove it (at least three stay)
+  hit.addEventListener(
+    'dblclick',
+    (e) => {
+      if (!active || toolTab !== 'windows') return;
+      const m = boxMapping();
+      const ws = windowsNow();
+      if (!m) return;
+      const hd = hitWindow(ws, winSel, m, viewerPt(e));
+      if (hd?.part !== 'pt') return;
+      e.stopImmediatePropagation();
+      if (ws[hd.win].points.length <= 3) return;
+      const v = JSON.parse(JSON.stringify(ws));
+      v[hd.win].points.splice(hd.index, 1);
+      commitWindows(v, t('grade.undo.winPoint'));
+    },
+    true,
+  );
 
   function setCompare(m: typeof compare) {
     compare = m;
@@ -626,6 +952,16 @@ export function createColorPage(h: ColorHost) {
       on.onchange = () => void commit([on.checked ? { op: 'delete', path: [...layerPath(c, i), 'enabled'] } : { op: 'set', path: [...layerPath(c, i), 'enabled'], value: false }], t(on.checked ? 'grade.undo.enable' : 'grade.undo.disable', { n: i + 1, clip: c.id }));
       const nm = el('div', 'cg-lname');
       nm.append(el('span', '', l.name ?? (l.type === 'effect' ? String(l.effect) : `${i + 1} ${l.type}`)), el('span', 'cg-ltype', l.type));
+      if (l.qualifier) {
+        const q = el('span', `cg-ltype key${l.qualifier.enabled === false ? ' off' : ''}`, 'Q');
+        q.title = t('grade.qualBadge');
+        nm.append(q);
+      }
+      if (Array.isArray(l.windows) && l.windows.length) {
+        const w = el('span', 'cg-ltype key', `W${l.windows.length > 1 ? l.windows.length : ''}`); // i18n-ok: a badge
+        w.title = t('grade.winBadge');
+        nm.append(w);
+      }
       nm.title = t('grade.renameTip');
       nm.ondblclick = (e) => {
         e.stopPropagation();
@@ -772,6 +1108,22 @@ export function createColorPage(h: ColorHost) {
     return out;
   }
 
+  /** the shown picture over hue (0..360), saturation (0..1.5) and luma (0..1): the qualifier's bars */
+  function qualHist(d: ScopeData, what: 'hue' | 'sat' | 'lum'): ArrayLike<number> {
+    if (what === 'hue') return chromaHist(d, 'hue');
+    if (what === 'lum') return d.hist.y;
+    const out = new Float32Array(96);
+    const vs = VEC_N / (2 * VEC_RANGE);
+    for (let vy = 0; vy < VEC_N; vy++)
+      for (let vx = 0; vx < VEC_N; vx++) {
+        const n = d.vector[vy * VEC_N + vx];
+        if (!n) continue;
+        const sat = Math.hypot((vx + 0.5) / vs - VEC_RANGE, VEC_RANGE - (vy + 0.5) / vs) / CHROMA_100;
+        out[Math.min(95, Math.floor((sat / 1.5) * 96))] += n;
+      }
+    return out;
+  }
+
   function addLayer(value: Record<string, unknown>) {
     const c = clip();
     if (!c) return;
@@ -826,7 +1178,11 @@ export function createColorPage(h: ColorHost) {
     builtFor = key;
     tool.innerHTML = '';
     tool.dataset.layer = '';
-    updaters = [];
+    tool.dataset.tool = toolTab;
+    for (const [k, b] of Object.entries(tabs)) b.classList.toggle('on', k === toolTab);
+    applyMatte();
+    drawHandles();
+    updaters = [drawHandles];
     curveEditors = [];
     hueEditor = null;
     if (!c || !p) {
@@ -855,6 +1211,74 @@ export function createColorPage(h: ColorHost) {
       void commit([isKeyframed(raw) ? setAnim([...layerPath(c, layerSel), name], raw, v, local) : { op: 'set', path: [...layerPath(c, layerSel), name], value: [{ t: r4(local), v }] }], t('grade.undo.key', { param: name, clip: c.id }));
     };
     const set = (name: string, v: unknown, what: string) => void commit([setAnim([...layerPath(c, layerSel), name], c.props.grade?.[layerSel]?.[name], v, local)], t('grade.undo.param', { what, clip: c.id }));
+    if (toolTab === 'qualifier') {
+      const path = [...layerPath(c, layerSel), 'qualifier'];
+      const qt = qualifierTool({
+        value: () => {
+          const q = gradeOf(c)[layerSel]?.qualifier;
+          return q ? evalDeep(q, local) : undefined;
+        },
+        draft: (q) => {
+          dragging = 1;
+          draft(layerSel, 'qualifier', q);
+        },
+        commit: (q, what) => {
+          const ops = objectOps(path, c.props.grade?.[layerSel]?.qualifier, q, (pp, cur2, v) => setAnim(pp, cur2, v, local), local);
+          if (ops.length) void commit(ops, t('grade.undo.param', { what, clip: c.id }));
+          else {
+            dragging = 0;
+            if (gradeView.drafts.delete(clipKey(c))) redrawSoon();
+            buildTool(true);
+          }
+        },
+        pick: () => {
+          picking = !picking;
+          qt.update();
+          drawHandles();
+          if (picking) h.toast(t('grade.qual.pickHint'));
+        },
+        picking: () => picking,
+        hist: (k) => (lastScopeData ? qualHist(lastScopeData, k) : null),
+      });
+      tool.append(qt.root);
+      updaters.push(qt.update);
+      return;
+    }
+    if (toolTab === 'windows') {
+      const path = [...layerPath(c, layerSel), 'windows'];
+      const SHAPE = ['center', 'radius', 'rotation', 'rect', 'points', 'from', 'to', 'feather'];
+      const rawWs = () => (c.props.grade?.[layerSel]?.windows ?? []) as any[];
+      const wl = windowList(
+        {
+          windows: windowsNow,
+          keyed: (j) => !!rawWs()[j] && SHAPE.some((k) => isKeyframed(rawWs()[j][k])),
+          draft: (ws) => {
+            dragging = 1;
+            draft(layerSel, 'windows', ws);
+            drawHandles();
+          },
+          commit: (ws, what) => commitWindows(ws, what),
+          key: (j) => {
+            const w = rawWs()[j];
+            if (w) void commit(keyFields([...path, j], w, SHAPE, local, (pp, cur2, v) => setAnim(pp, cur2, v, local)), t('grade.undo.winKey', { n: j + 1 }));
+          },
+          box: () => {
+            const it = h.layout(h.frame()).find((x) => x.id === c.id && !x.group);
+            return it ? it.size : { w: p.width, h: p.height };
+          },
+        },
+        {
+          get: () => winSel,
+          set: (j) => {
+            winSel = j;
+            drawHandles();
+          },
+        },
+      );
+      tool.append(wl.root);
+      updaters.push(wl.update);
+      return;
+    }
     if (l.type === 'primary') {
       const wheels = el('div', 'cg-wheels');
       for (const w of WHEELS) {

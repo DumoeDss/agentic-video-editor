@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort } from './free-port.ts';
 
-type Step = (name: string, fn: () => Promise<string> | string) => Promise<void>;
+export type Step = (name: string, fn: () => Promise<string> | string) => Promise<void>;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = path.join(root, 'out', 'acceptance', 'color');
@@ -100,6 +100,9 @@ function sameGraded(what: string, a: Buffer, b: Buffer, pixels: number): string 
   assert(d.max <= 1 && d.n <= pixels * GPU_TOLERANCE, `${what}: ${d.n} pixels differ, by up to ${d.max} codes`);
   return d.n ? `${d.n} px one code apart` : 'identical';
 }
+
+/** helpers shared with the checks of keys (scripts/acceptance-color-keys.ts) */
+export const H = { root, dir, sh, ave, assert, rawRgb, A, write, withPreview, film, pxDiff, sameGraded, GPU_TOLERANCE };
 
 export async function colorSteps(step: Step): Promise<void> {
   fs.mkdirSync(dir, { recursive: true });
@@ -335,7 +338,7 @@ export async function colorSteps(step: Step): Promise<void> {
     const { reg } = await import('../src/core/hub.ts');
     const { gradeCpu } = await import('../src/core/grade/reference.ts');
     const { resolveInputSpace } = await import('../src/core/grade/spaces.ts');
-    const { parseCube, evalCube, identity3d, writeCube } = await import('../src/core/grade/cube.ts');
+    const { parseCube, identity3d, writeCube, sampleColors, lutError } = await import('../src/core/grade/cube.ts');
     // two grades: a tonal one (contrast, luma curve, a hue-vs-saturation bump) and the same with a
     // saturation boost that pushes channels of saturated colors through 0 (clipped): a 3D LUT can only
     // approximate that kink (and the steep display encoding next to 0) between its grid points
@@ -345,23 +348,24 @@ export async function colorSteps(step: Step): Promise<void> {
     ];
     const boosted = [{ ...tonal[0], saturation: 1.1 }, tonal[1]];
     fs.mkdirSync(path.join(dir, 'luts'), { recursive: true });
-    let seed = 99;
-    const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296);
-    const colors = Array.from({ length: 20000 }, () => [rnd(), rnd(), rnd()] as [number, number, number]);
+    // the random colors ave lut export measures its own LUT on: the CPU reference here must give the
+    // numbers the command prints (it measures with the render engine)
+    const colors = sampleColors(20000);
     const stats: Record<string, { max: number; p99: number; mean: number; over1: number }> = {};
     for (const [name, grade] of [['tonal', tonal], ['boosted', boosted]] as const) {
       const full = grade.map((l) => reg().gradeLayers.require(l.type).schema().parse(l));
       const file = write(`lut-src-${name}.json`, film({ clipGrade: grade }));
-      const want = colors.map((c) => gradeCpu(full, resolveInputSpace(undefined), c)!.out.map((v) => Math.max(0, Math.min(1, v)) * 255));
+      const want = colors.map((c) => gradeCpu(full, resolveInputSpace(undefined), c)!.out.map((v) => Math.max(0, Math.min(1, v))) as [number, number, number]);
       for (const size of [33, 65]) {
         const out = path.join(dir, 'luts', `rt-${name}-${size}.cube`);
-        ave('lut', 'export', file, '--clip', 'shot', '-o', out, '--size', String(size));
-        const lut = parseCube(fs.readFileSync(out, 'utf8'));
-        const errs = colors.map((c, i) => Math.max(...evalCube(lut, c).map((v, k) => Math.abs(v * 255 - want[i][k])))).sort((x, y) => x - y);
-        const st = (stats[`${name}${size}`] = { max: errs[errs.length - 1], p99: errs[Math.floor(errs.length * 0.99)], mean: errs.reduce((x, y) => x + y, 0) / errs.length, over1: errs.filter((e) => e > 1).length / errs.length });
+        const said = JSON.parse(ave('lut', 'export', file, '--clip', 'shot', '-o', out, '--size', String(size), '--json').stdout).sampledError;
+        const st = (stats[`${name}${size}`] = lutError(parseCube(fs.readFileSync(out, 'utf8')), colors, want));
         lines.push(`${name} grade, ${size}³ tetrahedral vs the grade, 20 000 random colors (CPU, codes): mean ${st.mean.toFixed(3)}, p99 ${st.p99.toFixed(3)}, max ${st.max.toFixed(3)}, over 1 code ${(st.over1 * 100).toFixed(2)} %`);
+        // the line ave lut export prints (render engine, same colors) tells the same
+        assert(said && Math.abs(said.mean - st.mean) <= 0.01 && Math.abs(said.p99 - st.p99) <= 0.05 && Math.abs(said.max - st.max) <= 0.1, `ave lut export says ${JSON.stringify(said)}, the CPU reference ${JSON.stringify(st)}`);
       }
     }
+    lines.push('ave lut export --json "sampledError" (measured by the render engine on the same colors) agrees in all four cases: mean within 0.01, p99 within 0.05, max within 0.1 codes');
     // the large single errors sit where a channel is pushed through 0 and clipped (any color shift on a
     // saturated color does that): the LUT interpolates across the kink; elsewhere it is within ~1 code
     assert(stats.tonal65.p99 <= 2 && stats.tonal65.mean <= 0.15, `tonal grade, 65³: ${JSON.stringify(stats.tonal65)}`);
@@ -555,6 +559,9 @@ export async function colorSteps(step: Step): Promise<void> {
     assert(r.code === 0, r.stdout + r.stderr);
     return r.stdout.trim().split('\n').filter((l) => /identical|differ/.test(l)).join('\n');
   });
+
+  // qualifiers, windows and the key view (stage C): their own file
+  await (await import('./acceptance-color-keys.ts')).colorKeySteps(step, H);
 }
 
 // on its own

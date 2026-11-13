@@ -17,7 +17,9 @@ adjustment layer, computed on the GPU in 32-bit float from the input to a dither
       "highlights": -0.3, "shadows": 0.15, "midtoneDetail": 0.2 },
     { "type": "curves", "name": "sky",
       "luma": [[0, 0], [0.6, 0.56, -0.1, -0.08, 0.1, 0.1], [1, 0.97]],   // [x, y] or with Bezier handles
-      "hueSat": [[190, 1], [215, 1.3], [240, 1]] },                    // hue (vectorscope °) → saturation ×
+      "hueSat": [[190, 1], [215, 1.3], [240, 1]],                      // hue (vectorscope °) → saturation ×
+      "qualifier": { "hue": { "center": 318, "width": 40, "soft": 15 }, "lum": { "low": 0.35 } },  // only the sky's blues
+      "windows": [{ "type": "gradient", "from": [960, 0], "to": [960, 560] }] },                   // only the top
     { "type": "lut", "name": "print", "src": "luts/print.cube", "opacity": 0.6 },
     { "type": "effect", "effect": "look", "look": "warmFilm", "amount": 0.3, "opacity": 0.6 }
   ] }
@@ -27,6 +29,7 @@ adjustment layer, computed on the GPU in 32-bit float from the input to a dither
 ```
 
 Contents: [the grade stack](#the-grade-stack) · [primary](#primary) · [curves](#curves) · [lut](#lut) · [effect layers](#effect-layers) ·
+[qualifiers and windows](#qualifiers-and-windows) ·
 [color spaces](#color-spaces-and-the-working-space) · [precision](#precision-float-chain-dither-8-bit-boundaries) ·
 [hue angles](#hue-angles) · [scopes and agents](#scopes-ave-scope-and-ave-color-sample) · [color page](#the-color-page) ·
 [ave lut](#ave-lut-info-and-export) · [performance](#performance) · [limits](#limits-and-what-comes-later)
@@ -42,6 +45,8 @@ layer may have `"grade"`, `"filters"` or both). Layers run in array order, like 
 | `name` | shown in the layer stack |
 | `enabled` | `false` keeps the layer in the file and skips it |
 | `opacity` | 0..1, animatable: how much of the layer is applied (mixed in the working space) |
+| `qualifier` | act only on some colors of the layer's input: hue, saturation, luma ranges ([qualifiers and windows](#qualifiers-and-windows)) |
+| `windows` | act only inside shapes in the graded object's own box: ellipse, rect, path, gradient |
 
 Every number, wheel and color is **animatable** with keyframes in clip-local time, as everywhere else.
 
@@ -150,21 +155,24 @@ filtering, so a LUT does not band. `validate` reads the file and reports a broke
 (`LUT "x.cube" line 12: …`); the preview reloads when the file changes. In the editor, **+ LUT** and
 *Choose .cube…* copy the picked file into `luts/` next to the project.
 
-**Accuracy of a LUT (what a LUT can hold).** A 3D LUT samples a grade on a grid and interpolates
-between the samples. Where the grade is smooth it is very close; where a channel is pushed through 0 and
-clipped (a color shift or a saturation boost on a saturated color), or right next to 0 where the display
-encoding is steep, the grid cannot follow the kink. Measured with `ave lut export` on 20 000 random
-colors against the grade itself (codes of 255, tetrahedral):
+**An exported LUT is an approximation.** A 3D LUT samples a grade on a grid and interpolates between
+the samples. Where the grade is smooth it is very close; where a channel is pushed through 0 and clipped
+(a color shift or a saturation boost on a saturated color), or right next to 0 where the display encoding
+is steep (the shadows), the grid cannot follow the kink, and **single colors can be off by more than ten
+codes**. If you need the exact grade, keep the grade layers in the project: inside ave they are
+evaluated exactly; a baked LUT is for other software, or for freezing a look. `ave lut export` prints
+how far its LUT is from the grade (below). Measured on 20 000 random colors against the grade itself
+(codes of 255, per color its worst channel, tetrahedral):
 
 | grade | LUT | mean | p99 | max |
 |---|---|---|---|---|
-| contrast, color offset / gain, luma curve, hue-vs-sat bump | 33³ | 0.29 | 4.2 | 15.7 |
-| the same | 65³ | 0.09 | 1.6 | 11.8 |
-| the same + saturation 1.1 | 65³ | 0.16 | 3.3 | 14.0 |
+| contrast, color offset / gain, luma curve, hue-vs-sat bump | 33³ | 0.28 | 4.0 | 16.8 |
+| the same | 65³ | 0.09 | 1.5 | 12.7 |
+| the same + saturation 1.1 | 33³ | 0.49 | 8.5 | 21.2 |
+| the same + saturation 1.1 | 65³ | 0.17 | 3.7 | 15.6 |
 
 The large single errors are all at such kinks (the CPU reference shows the true values there); a 128³
-LUT brings p99 to about 1 code (max still ~11). Inside ave the grade itself is exact; a baked LUT is for other software, or for freezing a
-look.
+LUT brings p99 to about 1 code, but the largest errors stay above ten codes.
 
 ## effect layers
 
@@ -176,6 +184,106 @@ Any GPU effect of the effects library in the `color` category (`colorGrade`, `lo
 `selectiveColor`, `splitTone`, `duotone`) can be a layer; its parameters are the same as in `"filters"`.
 It runs on the display picture (Rec.709, gamma 2.4 — the values these effects were written for) and is
 clipped to 0..1 there like in `"filters"`, so put such layers at the end of a stack.
+
+## Qualifiers and windows
+
+Any layer can be limited to a part of the picture. Its **key** is the product of its qualifier (by
+color) and its windows (by shape); the layer's result is mixed with its input by key × opacity:
+
+```jsonc
+{ "type": "primary", "name": "warm faces", "temperature": 6, "saturation": 1.1,
+  "qualifier": { "hue": { "center": 123, "width": 24, "soft": 12 },          // the skin tone line
+                 "sat": { "low": 0.08, "high": 0.6, "soft": 0.05 },
+                 "lum": { "low": 0.25, "soft": 0.1 }, "denoise": 1.5, "blur": 1 },
+  "windows": [{ "type": "ellipse", "center": [960, 420], "radius": [260, 340], "feather": 160 }] }
+```
+
+**The qualifier reads the layer's input** — what the layers above it in the stack made of the picture,
+not the source. So the order matters: a layer that selects greens after a layer that turned reds green
+selects those too. `ave color sample` prints the key of every layer at a point (`key 0.43` after the
+layer), the CPU reference included.
+
+| qualifier field | meaning |
+|---|---|
+| `hue` | `{ "center": °, "width": °, "soft": ° }`: the band fully selected (default width 30) and a soft edge on each side (default 15). Angles are the vectorscope's ([hue angles](#hue-angles)). Pixels without color (saturation below ~0.03) are left out: their hue is noise |
+| `sat` | `{ "low", "high", "soft" }`: saturation, 1 = the 100 % circle of the vectorscope (what `ave scope` prints); no `high` = no upper bound |
+| `lum` | `{ "low", "high", "soft" }`: luma Y′ 0..1 |
+| `denoise` | px: the colors the key reads are blurred first (Gaussian, the radius as CSS `blur()`): steadier keys on noisy footage |
+| `blur` | px: blur of the key itself: softer edges, fewer specks |
+| `cleanBlack`, `cleanWhite` | 0..0.9: key values up to `cleanBlack` become 0 (specks outside go), values from `1 − cleanWhite` become 1 (holes inside close) |
+| `invert` | act on everything except these colors |
+| `enabled` | `false` keeps the qualifier in the file and switches it off |
+
+Ranges are soft on both sides (a C2-smooth step from 0 to 1 across `soft`), so a key never has a hard
+color edge unless asked for. The order inside is: ranges → invert → blur → clean. Radii are project
+pixels, whatever the size of the graded picture (a 4K source in a 1080p film: the same look).
+
+Finding the numbers: **`ave color sample <project> --clip shot --time 4 --at x,y,w,h --suggest-qualifier`**
+prints a qualifier that selects the colors of that area — for a new layer at the end of the stack, or
+with `--layer n` for layer n (it reads the colors as that layer sees them). The color page's eyedropper
+does the same. The suggestion is a starting point: a hue band around the circular mean of the hues
+(when the area has color), a saturation floor, and a luma range.
+
+| window | fields (all animatable) |
+|---|---|
+| `ellipse` | `center` `[x, y]`, `radius` (number or `[rx, ry]`), `rotation` ° |
+| `rect` | `rect` `[x, y, w, h]`, `radius` (rounded corners), `rotation` ° (about its center) |
+| `path` | `points` `[[x, y], …]` (3..64, a closed polygon), `smooth: true` = a curve through them |
+| `gradient` | `from` `[x, y]` (fully selected) → `to` `[x, y]` (not selected from there on), a smooth ramp across |
+
+Common: `feather` px (the soft edge's width, centred on the outline), `invert` (select the outside),
+`subtract` (cut this shape out of the other windows), `enabled`. Several windows select their union,
+minus the subtracting ones; with only subtracting windows, everything but them.
+
+**Windows live in the graded object's own box** (project px, 0..width × 0..height of the clip's box,
+like a text box or a video's fitted frame) — not in canvas coordinates like `mask`. So a window follows
+its clip when the clip moves, scales or turns; keyframes on the window move it within the clip (a window
+that tracks a face is a window with keyframes). Windows are computed per pixel in 32-bit float from their
+geometry (no raster, no blur pass): a feather of any width has no steps, and a hard edge is antialiased
+over one pixel.
+
+**The key view.** `ave frame <project> --time 4 --matte shot:1 -o key.png` writes the key of layer 1
+of clip `shot`: white = the layer acts fully, black = not at all, on black wherever that clip is not. With
+`--highlight` it shows what the layer selects in color and the rest gray. The color page's key view
+(*Key: off / highlight / B/W*) is the same picture (the acceptance compares them pixel for pixel). For an
+adjustment layer the key is computed on what is below it, so that is drawn first; everything above the
+target is left out. The key takes the place of the clip's picture and is drawn the way the clip is drawn
+(crop, position, opacity and fades, mask, filters), so it lines up with the frame. *Highlight* shows the
+layer's input (what it selects from) in color where it acts and a flat gray picture elsewhere.
+
+**Keys on dark footage.** Noise in the shadows makes a raw key speckle and flicker: each pixel's own
+noise moves it across the range edge. `node scripts/key-stability.ts` measures it over 24 consecutive
+frames — specks (blobs of ≤ 20 px) per frame, and flicker (key jumps of more than 0.2 between frames on
+pixels whose neighbourhood did not change, so motion does not count):
+
+| footage · key | raw: specks / frame · flicker | `denoise 3, blur 1.5, cleanBlack 0.1, cleanWhite 0.05` |
+|---|---|---|
+| static dark shot (noise σ ≈ 4 codes, x264) · teal disc (eyedropper) | 0.3 · 0.057 % | 0 · 0 % |
+| the same · deep shadows, `lum` 0.03–0.12 soft 0.05 | 2.2 · 17.6 % | 0 · 0.001 % |
+| generated low-key plate (median luma 2 %, grain, moving light) · warm light (`hue` 145 ± 15, `sat` ≥ 0.03) | 6.8 · 0.22 % | 0.5 · 0.07 % |
+| the same · its lightest parts (`lum` ≥ 0.05, soft 0.03) | 1071 · 0.21 % | 4.7 · 0.03 % |
+| dark 3D plate (1080p, camera moving) · warm tint of the glow (`hue` 157 ± 15, `sat` ≥ 0.03) | 77.8 · 0.11 % | 1.6 · 0 % |
+| the same · glowing bars (eyedropper: `lum` ≥ 0.52) | 101.8 · 0.005 % | 2.4 · 0 % |
+| the same · deep shadows, soft 0.05 | 430.5 · 2.66 % | 2.5 · 0.004 % |
+
+So: **on dark or noisy footage use that matte finesse** — the eyedropper and `--suggest-qualifier` add
+it by themselves when the picked area is dark (median luma below 0.25). One case stays hard: a range edge
+inside a smooth, noisy gradient with a narrow `soft` (deep shadows with soft 0.02: 4.4 % flicker on the
+static shot even with the finesse) — there the key follows the noise because the gradient is as flat as
+the noise is strong; a `soft` of 0.05 or more fixes it (the table). Keys are computed per frame (no
+memory of other frames: any frame renders the same alone or in sequence), so stability comes from the
+spatial finesse, not from averaging frames.
+
+**A LUT cannot hold windows** (they depend on where a pixel is) nor the denoise / blur of a qualifier
+(neighbouring pixels): `ave lut export` refuses them, or leaves them out with `--skip-spatial`. The
+qualifier's ranges are a point operation and go into the LUT.
+
+Measured (`node scripts/color-key-check.ts`): GPU key = CPU reference within 2.2·10⁻⁵ over 64 800 random
+colors through every window type and a rotated, scaled box; the blur of a key is 10 project px both for a
+raster of the project's size and one twice as large (key 0.836 / 0.152 at ∓10 px, Gaussian 0.841 / 0.159);
+a window's soft edge driven through a ×5 stretch (a steep curve after it) stays within 0.10 codes of the
+ideal with no missing code, while the same edge with the key rounded to 8 bits misses half of the codes
+(the steps of an 8-bit mask); a keyed effect layer leaves unselected colors bit-identical.
 
 ## Color spaces and the working space
 
@@ -233,14 +341,23 @@ before anything else, as before, and enter the grade as `rec709`. Not supported:
   the 921 600 pixels one code apart. The input texture, the shader text and the uniforms were the
   same, but in such a browser about 17 % of the float values before the output quantization differ,
   mostly by 1e-5–1e-4 of a code; every flipped code is one whose dither threshold lies between the two
-  float results. Only frames drawn late in a browser's life were affected (frames 10/45/80 in that
-  order: frame 80 in 5 of 28 browsers; in the order 80/45/10: never in 24), which points at the GPU
-  driver replacing a compiled shader while the page runs. No quantizer can hide this: with an unbiased
+  float results. **The same shader gives other results later in a page's life:** only frames drawn late
+  in a browser's life were affected (frames 10/45/80 in that order: frame 80 in 5 of 28 browsers; in the
+  order 80/45/10: never in 24) — the GPU driver replaces a compiled shader with another build of it while
+  the page runs (on the WebGL side the program, its text and its inputs are unchanged).
+- **This is not specific to the grade.** GPU effects without any grade vary the same way: the same frame
+  of a film whose only GPU work was a film-grain adjustment layer (grades switched off in one render,
+  removed from the file in the other: the same shaders and inputs) came out of two separate `ave frame`
+  runs with 18 channel values one code apart. Any check that compares GPU frames rendered by different
+  browser instances (the shader pipeline in general, not only grading) needs the same one-code
+  tolerance; within one browser instance frames are identical.
+- No quantizer can hide this: with an unbiased
   dither the expected number of flipped codes equals the sum of the float differences (in codes) —
   measured on a real frame, ±1 / 4 / 16 ulp on every value flips 21 / 93 / 388 codes with this
   quantizer, 22 / 91 / 386 with value and noise added as 16-bit integers, 18 / 99 / 364 with a fixed
-  rounding direction near the threshold. The grade uses no random or uninitialized data, and the
-  variation was never seen within one browser. The acceptance checks therefore compare graded frames
+  rounding direction near the threshold. So the quantizer stays as it is (same-instance exactness and
+  the bit-exact neutral path are untouched). The grade uses no random or uninitialized data, and the
+  variation was never seen within one browser. The acceptance checks therefore compare GPU frames
   across browsers with a tolerance (at most one code, at most 0.05 % of the pixels) and print how many
   pixels differed.
 - 8-bit boundaries that remain, because compositing is 8-bit canvas: between a graded clip and the
@@ -367,19 +484,33 @@ node ave.mjs lut export film.json --clip shot3 -o looks/shot3.cube [--layers 0-1
   pixels (`midtoneDetail`) cannot go into a LUT: the export stops with the layer's name, or leaves that
   part out with `--skip-spatial` (listed in the file's comments). Camera log clips: the LUT includes the
   clip's soft highlight roll-off (`toneMap`), so inside ave it belongs on a clip with `"toneMap": "none"`.
+- `export` also measures the LUT it wrote: the same layers, run by the render engine on 20 000 random
+  colors (a fixed set), against the LUT's tetrahedral interpolation of them, in codes of 255 (per color,
+  its worst channel). It prints one line, writes it into the file's comments and returns it as
+  `"sampledError"` with `--json`:
+  ```
+    sampled error against the grade (20000 random colors, tetrahedral, codes of 255): mean 0.09, p99 1.51, max 12.71
+  ```
+  Use it to choose the size: if p99 is above 1 code at 33, try 65 (or 128). An exported LUT is an
+  approximation; see [lut](#lut).
 
 ## Performance
 
-Measured with `node scripts/bench-grade.ts --seconds 8 --runs 5` (an 8 s 1080p30 live-action plate with a
-title and a card, `ave render` with warm render browsers, RTX 3080). The machine was busy with other work
-(CPU load 38–100 %, mostly above 90 %), so single runs vary by up to 50 %; the minimum of five runs:
+Measured with `node scripts/bench-grade.ts --seconds 8 --runs 3` (an 8 s 1080p30 clip with a title and a
+card, `ave render` with warm render browsers, RTX 3080). The machine runs other work too, so single runs
+vary (the first run of a variant up to 2× the others); the minimum of the runs:
 
 | film | export | × no grades |
 | --- | --- | --- |
-| no grades | 8.09 s | 1.00 |
-| whole-film adjustment layer with a grade | 9.08 s | 1.12 |
-| one graded clip (2 primary layers, source domain) | 11.35 s | 1.40 |
-| graded clip + graded adjustment layer | 10.16 s | 1.26 (noise: below the clip alone) |
+| no grades | 5.92 s | 1.00 |
+| whole-film adjustment layer with a grade | 6.61 s | 1.12 |
+| one graded clip (2 primary layers, source domain) | 8.42 s | 1.42 |
+| graded clip + graded adjustment layer | 8.15 s | 1.38 (noise: below the clip alone) |
+| graded clip + a keyed layer (qualifier with denoise and blur, 2 windows) | 8.15 s | 1.38 |
+
+(3 runs each, the minimum; an earlier series on a busier machine gave 8.09 s / ×1.12 / ×1.40 / ×1.26.) A
+key costs next to nothing next to moving the picture to the GPU and back: windows and the qualifier's
+ranges are computed inside the grade's own shader; denoise and blur add four small blur passes.
 
 The grade itself costs well under a millisecond per 1080p frame on the GPU; what costs is moving
 pictures between the canvas and the GPU: a graded media clip is one upload of its frame and one read-back
@@ -387,7 +518,11 @@ of the graded result; a top-level adjustment layer stays on the GPU (no extra re
 
 ## Limits and what comes later
 
-- Qualifiers and windows (secondary grading) — next round.
+- Qualifiers are HSL only (no RGB or 3D qualifier); windows do not track motion by themselves (keyframes
+  move them; a tracker is planned separately); a path window has 3..64 points (no SVG path data); 8 windows
+  per layer.
+- A key whose edge runs through a smooth, noisy gradient (a luma range ending in deep shadows) follows the
+  noise however it is filtered within one frame; widen `soft` there ([qualifiers and windows](#qualifiers-and-windows)).
 - A 3D LUT approximates a grade near clipped channels (see [lut](#lut)); hue curves take smooth points
   only (no Bezier handles); exported LUTs are 3D only, output clipped to 0..1.
 - Sources above 8 bits enter as 8 bits (see above); HDR and RAW: see above.

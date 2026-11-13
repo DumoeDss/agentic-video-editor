@@ -3,8 +3,12 @@
 //   before it is cropped, fitted, transformed, masked and filtered (gradeSourceEnv);
 // - other clips, groups and adjustment layers: on their own layer, before their filters
 //   (gradeLayerCanvas); a top-level adjustment layer stays on the GPU (gradeAdjustmentTex).
-// Monitor-only switches (bypass for A/B compare, drafts while a control is dragged) and the trace
-// used by `ave color sample` live in `gradeView`; none of them is project data.
+// Monitor-only switches (bypass for A/B compare, drafts while a control is dragged, the key view)
+// and the trace used by `ave color sample` live in `gradeView`; none of them is project data.
+//
+// Key view (`gradeView.matte`, the color page's key preview and `ave frame --matte`): the target
+// clip shows a layer's key instead of its picture, on black; nothing is drawn after it, and what is
+// below it only when it is an adjustment layer (whose key is computed on that).
 import { evalDeep } from '../../core/anim.ts';
 import { reg } from '../../core/hub.ts';
 import { clipKey, type Box, type RClip } from '../../core/types.ts';
@@ -17,6 +21,8 @@ import { fxSeed, withGpu } from '../gpu/runs.ts';
 import { fitRect } from '../draw-utils.ts';
 import { cropAt } from '../../core/crop.ts';
 import { runGrade, type ActiveLayer, type GradeJob } from './engine.ts';
+import type { DrawItem } from '../../core/timeline.ts';
+import { hasKey } from '../../core/grade/key.ts';
 
 type Mat = [number, number, number, number, number, number];
 
@@ -32,6 +38,8 @@ export interface TraceStage {
   name?: string;
   working: V3;
   display: V3;
+  /** the layer's key over the area (mean; 1 without qualifier and windows) */
+  key: number;
 }
 export interface TraceResult {
   clip: string;
@@ -44,7 +52,9 @@ export interface TraceResult {
   working0: V3;
   stages: TraceStage[];
   /** the CPU reference of the same stack on the same input (point layers only; null if not available) */
-  cpu: { working0: V3; stages: Array<{ layer: number; working: V3; display: V3 }> } | null;
+  cpu: { working0: V3; stages: Array<{ layer: number; working: V3; display: V3; key: number }> } | null;
+  /** display colors of the area's pixels at the input of layer `suggestAt` (the eyedropper, --suggest-qualifier) */
+  pixels?: V3[];
 }
 export interface TraceRequest {
   clip: string;
@@ -53,7 +63,18 @@ export interface TraceRequest {
   y: number;
   w: number;
   h: number;
+  /** also return the area's pixels at the input of this layer ("grade" index; past the end = the stack's output) */
+  suggestAt?: number;
   result?: TraceResult;
+}
+
+export interface MatteView {
+  /** clip key of the target */
+  clip: string;
+  /** index of the layer in its "grade" array */
+  index: number;
+  /** "bw": the key as gray; "highlight": the layer's input where it is selected, gray elsewhere */
+  mode: 'bw' | 'highlight';
 }
 
 export const gradeView: {
@@ -62,7 +83,63 @@ export const gradeView: {
   /** clip key → a resolved "grade" array used instead of the clip's own (the color page while dragging) */
   drafts: Map<string, unknown[]>;
   trace: TraceRequest | null;
-} = { bypass: null, drafts: new Map(), trace: null };
+  /** show a layer's key instead of the picture (monitor / `ave frame --matte`) */
+  matte: MatteView | null;
+} = { bypass: null, drafts: new Map(), trace: null, matte: null };
+
+// ------------------------------------------------------------------ key view: what is drawn
+let matteDrawn = false;
+const containsCache = new WeakMap<RClip, boolean>();
+function contains(g: RClip, key: string): boolean {
+  let v = containsCache.get(g);
+  if (v === undefined) {
+    v = (g.children ?? []).some((c) => clipKey(c) === key || contains(c, key));
+    containsCache.set(g, v);
+  }
+  return v;
+}
+let targetBelow = false;
+/** nesting of renderFrame (comps render their own frames): the key view acts on the top level only */
+let depth = 0;
+export function matteLeave(): void {
+  depth = Math.max(0, depth - 1);
+}
+/** renderFrame starts (a frame, or a comp's frame inside one): the key view starts over at the top level */
+export function matteEnter(project: { tracks: Array<{ clips?: RClip[] }> } | null): void {
+  depth++;
+  if (depth !== 1) return;
+  matteDrawn = false;
+  targetBelow = false;
+  const m = gradeView.matte;
+  if (!m || !project) return;
+  const find = (cs: RClip[] | undefined): RClip | undefined => {
+    for (const c of cs ?? []) {
+      if (clipKey(c) === m.clip) return c;
+      const d = find(c.children);
+      if (d) return d;
+    }
+    return undefined;
+  };
+  for (const t of project.tracks) {
+    const c = find(t.clips);
+    if (c) {
+      targetBelow = c.type === 'adjustment';
+      break;
+    }
+  }
+}
+/** the background of a frame in the key view */
+export const matteBackground = () => (gradeView.matte && depth === 1 ? '#000000' : null);
+/** Leave this item out of the frame (key view)? */
+export function matteSkip(it: DrawItem): boolean {
+  const m = gradeView.matte;
+  if (!m || depth !== 1) return false;
+  if (matteDrawn) return true;
+  const clips = it.kind === 'clip' ? [it.clip] : [it.a, it.b];
+  if (clips.some((c) => clipKey(c) === m.clip || contains(c, m.clip))) return false;
+  return !targetBelow;
+}
+const matteFor = (clip: RClip): MatteView | null => (gradeView.matte && gradeView.matte.clip === clipKey(clip) ? gradeView.matte : null);
 
 const SOURCE_MEDIA = new Set(['video', 'image', 'comp', 'module']);
 
@@ -79,23 +156,29 @@ export function activeGrade(clip: RClip, local: number): ActiveGrade | null {
   const raw = gradeView.drafts.get(key) ?? clip.props.grade;
   const space = resolveInputSpace(gradesSource(clip) ? clip.props.colorSpace : undefined);
   const layers: ActiveLayer[] = [];
+  const mt = matteFor(clip);
   if (Array.isArray(raw)) {
     raw.forEach((l0: any, index: number) => {
-      if (!l0 || l0.enabled === false) return;
+      if (!l0) return;
+      const shown = mt?.index === index;
+      if (l0.enabled === false && !shown) return;
       const def = reg().gradeLayers.get(l0.type);
       if (!def) return;
       const p = evalDeep(l0, local);
       const opacity = Math.max(0, Math.min(1, p.opacity ?? 1));
-      if (opacity <= 0 || def.neutral?.(p)) return;
+      if (!shown && (opacity <= 0 || def.neutral?.(p))) return;
       layers.push({ index, def, p, opacity });
     });
   }
-  if (!layers.length && isPassThrough(space)) return null;
-  return { layers, space, key: `${inputKey(space)}#${JSON.stringify(layers.map((l) => [l.index, l.p, l.opacity]))}` };
+  if (!layers.length && isPassThrough(space) && !mt) return null;
+  return { layers, space, key: `${inputKey(space)}#${mt ? `m${mt.index}${mt.mode}#` : ''}${JSON.stringify(layers.map((l) => [l.index, l.p, l.opacity]))}` };
 }
 
 function job(r: { project: any; scale: number }, clip: RClip, local: number, frame: number, ag: ActiveGrade, input: GpuTex, o: Partial<GradeJob> = {}): GradeJob {
+  const mt = matteFor(clip);
+  if (mt) matteDrawn = true;
   return {
+    matte: mt ? { index: mt.index, mode: mt.mode } : undefined,
     layers: ag.layers,
     space: ag.space,
     input,
@@ -141,34 +224,61 @@ function traceRun(g: GpuHost, jb: GradeJob, clip: RClip, domain: 'source' | 'lay
     }
   };
   const working0 = at(0);
+  const keyAt = (l: ActiveLayer): number => {
+    if (!hasKey(l.p)) return 1;
+    const t = runGrade(g, { ...jb, matte: { index: l.index, mode: 'bw', float: true } });
+    try {
+      return readAvg(g, t, x, y, w, h)[0];
+    } finally {
+      g.freeTex(t);
+    }
+  };
   const stages: TraceStage[] = jb.layers.map((l, k) => {
     const wv = at(k + 1);
-    return { layer: l.index, type: l.def.name, name: l.p.name, working: wv, display: odtCpu(wv) };
+    return { layer: l.index, type: l.def.name, name: l.p.name, working: wv, display: odtCpu(wv), key: keyAt(l) };
   });
+  let pixels: V3[] | undefined;
+  if (req.suggestAt !== undefined) {
+    const n = jb.layers.filter((l) => l.index < req.suggestAt!).length;
+    const t = runGrade(g, { ...jb, stopAfter: n });
+    try {
+      const d = g.readFloat(t, x, y, w, h);
+      const step = Math.max(1, Math.floor(d.length / 4 / 4096));
+      pixels = [];
+      for (let i = 0; i < d.length / 4; i += step) pixels.push(odtCpu([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]));
+    } finally {
+      g.freeTex(t);
+    }
+  }
   // the CPU reference per pixel of the area, averaged like the GPU values (the grade is not linear)
   const px = g.readFloat(jb.input, x, y, w, h);
   const layers = jb.layers.map((l) => ({ ...l.p, opacity: l.opacity }));
   const env = { width: W, height: H, frame: jb.frame, local: jb.local };
+  const box = jb.box ?? [1 / jb.pxScale, 0, 0, 1 / jb.pxScale, 0, 0];
+  const aa = Math.sqrt(Math.abs(box[0] * box[3] - box[1] * box[2])) || 1;
   let cpu: TraceResult['cpu'] = null;
   const n = px.length / 4;
   for (let i = 0; i < px.length; i += 4) {
     const a = px[i + 3];
     const v: V3 = jb.inputStraight ? [px[i], px[i + 1], px[i + 2]] : a > 0 ? [px[i] / a, px[i + 1] / a, px[i + 2] / a] : [0, 0, 0];
-    const c = gradeCpu(layers, jb.space, v, env);
+    const qx = x + ((i / 4) % w) + 0.5;
+    const qy = y + Math.floor(i / 4 / w) + 0.5;
+    const c = gradeCpu(layers, jb.space, v, env, [box[0] * qx + box[2] * qy + box[4], box[1] * qx + box[3] * qy + box[5]], aa);
     if (!c) {
       cpu = null;
       break;
     }
-    if (!cpu) cpu = { working0: [0, 0, 0], stages: c.stages.map((s) => ({ layer: s.layer, working: [0, 0, 0] as V3, display: [0, 0, 0] as V3 })) };
+    if (!cpu) cpu = { working0: [0, 0, 0], stages: c.stages.map((s) => ({ layer: s.layer, working: [0, 0, 0] as V3, display: [0, 0, 0] as V3, key: 0 })) };
     for (let k = 0; k < 3; k++) cpu.working0[k] += c.working0[k] / n;
     c.stages.forEach((s, j) => {
       for (let k = 0; k < 3; k++) {
         cpu!.stages[j].working[k] += s.working[k] / n;
         cpu!.stages[j].display[k] += s.display[k] / n;
       }
+      cpu!.stages[j].key += s.key / n;
     });
   }
-  req.result = { clip: clip.id, domain, raster: { x, y, w, h, width: W, height: H }, input, working0, stages, cpu };
+  req.result = { clip: clip.id, domain, raster: { x, y, w, h, width: W, height: H }, input, working0, stages, cpu, pixels };
 }
 
 const wantsTrace = (clip: RClip) => !!gradeView.trace && !gradeView.trace.result && gradeView.trace.clip === clip.id;
@@ -230,6 +340,39 @@ function invPoint(m: Mat, X: number, Y: number): [number, number] {
   return [(d * x - c * y) / det, (-b * x + a * y) / det];
 }
 
+/** raster px of a layer (device px from `rect`) → box px of the clip whose matrix is `m` (box → device) */
+function layerBox(m: Mat | undefined, rect: { x: number; y: number }, scale: number): Mat {
+  if (!m) return [1 / scale, 0, 0, 1 / scale, rect.x / scale, rect.y / scale];
+  const [a, b, c, d, e, f] = m;
+  const det = a * d - b * c || 1;
+  const ia = d / det;
+  const ib = -b / det;
+  const ic = -c / det;
+  const id = a / det;
+  const ie = -(ia * e + ic * f);
+  const iff = -(ib * e + id * f);
+  return [ia, ib, ic, id, ia * rect.x + ic * rect.y + ie, ib * rect.x + id * rect.y + iff];
+}
+
+/** source px of a media clip (a w × h raster) → its box px: the inverse of sourcePoint without the matrix */
+function sourceBox(clip: RClip, local: number, env: DrawEnv, box: Box, nw: number, nh: number): Mat {
+  if (clip.type === 'module') return [box.w / nw, 0, 0, box.h / nh, 0, 0];
+  const p = clip.props;
+  const dims = clip.type === 'comp' ? env.project.comps?.[clip.asset!] : env.project.assets[clip.asset!];
+  const srcW = dims?.width ?? nw;
+  const srcH = dims?.height ?? nh;
+  // the same crop as the drawing (fractions, a source rect, or an aspect + center: src/core/crop.ts)
+  const c = cropAt(p.crop, local, srcW, srcH, box.w, box.h);
+  const l = c.l;
+  const t = c.t;
+  const sw = srcW * (1 - l - c.r);
+  const sh = srcH * (1 - t - c.b);
+  const dest = fitRect(p.fit ?? 'cover', box, sw, sh);
+  const ax = ((srcW / nw) * dest.w) / sw;
+  const ay = ((srcH / nh) * dest.h) / sh;
+  return [ax, 0, 0, ay, dest.x - (l * srcW * dest.w) / sw, dest.y - (t * srcH * dest.h) / sh];
+}
+
 /** canvas px → source px of a media clip (inverse of drawMedia / the module draw). */
 function sourcePoint(clip: RClip, local: number, env: DrawEnv, scale: number, m: Mat, box: Box, nw: number, nh: number, X: number, Y: number): [number, number] {
   const [bx, by] = invPoint(m, X * scale, Y * scale);
@@ -269,7 +412,7 @@ function gradedSource(r: { project: any; scale: number }, clip: RClip, local: nu
   withGpu(env.frame, (g) => {
     const up = upload(g, src, w, h, alpha, stable);
     try {
-      const jb = job(r, clip, local, env.frame, ag, up.tex);
+      const jb = job(r, clip, local, env.frame, ag, up.tex, { box: sourceBox(clip, local, env, geo.box, w, h) });
       if (trace) {
         const req = gradeView.trace!;
         const [x0, y0] = sourcePoint(clip, local, env, r.scale, geo.matrix, geo.box, w, h, req.x, req.y);
@@ -329,12 +472,14 @@ export function gradeLayerCanvas(
   frame: number,
   ag: ActiveGrade,
   after?: EffectRun[],
+  matrix?: Mat,
 ): void {
   if (rect.w < 1 || rect.h < 1) return;
   withGpu(frame, (g) => {
     const input = g.uploadRect(ctx.canvas, rect);
     try {
-      const jb = job(r, clip, local, frame, ag, input, { offset: [rect.x, rect.y], after });
+      const mt = matteFor(clip);
+      const jb = job(r, clip, local, frame, ag, input, { offset: [rect.x, rect.y], after: mt ? undefined : after, box: layerBox(matrix, rect, r.scale) });
       if (wantsTrace(clip)) {
         const t = gradeView.trace!;
         traceRun(g, jb, clip, 'layer', t.x * r.scale - rect.x, t.y * r.scale - rect.y, t.w * r.scale, t.h * r.scale);
@@ -366,8 +511,10 @@ export function gradeAdjustmentTex(
   ag: ActiveGrade,
   after: EffectRun[],
   mix: number,
+  matrix?: Mat,
 ): GpuTex {
-  const jb = job(r, clip, local, frame, ag, input, { inputStraight: straight, after, mix });
+  const mt = matteFor(clip);
+  const jb = job(r, clip, local, frame, ag, input, { inputStraight: straight, after: mt ? [] : after, mix: mt ? 1 : mix, box: layerBox(matrix, { x: 0, y: 0 }, r.scale) });
   if (wantsTrace(clip)) {
     const t = gradeView.trace!;
     traceRun(g, jb, clip, 'layer', t.x * r.scale, t.y * r.scale, t.w * r.scale, t.h * r.scale);

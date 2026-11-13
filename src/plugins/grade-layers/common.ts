@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { anim, animNum, obj } from '../../core/schema-parts.ts';
 import { preview } from '../../core/strings.ts';
 import type { GradeParamMeta } from '../../core/grade/types.ts';
+import { qualifierSchema, windowsSchema } from '../../core/grade/key.ts';
 
 export function layerCommon() {
   return {
@@ -13,6 +14,10 @@ export function layerCommon() {
     /** how much of the layer is applied (0..1, animatable) */
     opacity: animNum('a number 0..1', 0, 1).optional(),
     notes: z.string().optional(),
+    /** select by color: the layer acts where its input has these hues / saturations / lumas (docs/color.md) */
+    qualifier: qualifierSchema.optional(),
+    /** select by shape: ellipse, rect, path, gradient in the graded object's own box (project px) */
+    windows: windowsSchema.optional(),
   };
 }
 

@@ -16,6 +16,7 @@ export const usage =
   '       --grid: a pixel grid with coordinates (on a media file: source pixels, what "crop": {"rect": [x, y, w, h]} takes)\n' +
   '       file names: one frame -> exactly <out.png>; several -> <out>_f00030.png; --suffix: always _fNNNNN;\n' +
   '       or put {frame} / {time} in -o (out/m_{frame}.png); --grade off|split: without color grades / original | graded\n' +
+  '       --matte <clip>:<layer>: the key of a grade layer (white = selected) on black; --highlight: its selection in color, the rest gray\n' +
   '       ave frame <project.json> --sheet <N|auto> | --every <sec> | --at <t,t,…>  -o <sheet.png>\n' +
   '                 [--from t] [--to t] [--cols c] [--width px] [--boxes] [--waveform] [--json]\n' +
   '       --width: the width of EACH thumbnail (default 400; 320 with 5 columns); a sheet stays under 8000 px wide and 40 megapixels\n' +
@@ -36,6 +37,23 @@ export function outputNames(out: string, frames: number[], fps: number, suffix =
     }
     return `${base}_f${String(f).padStart(5, '0')}${ext}`;
   });
+}
+
+/** a clip anywhere in the project (groups included) by id */
+function findClip(p: { tracks: Array<{ clips?: any[] }> }, id: string): any {
+  const walk = (cs: any[] | undefined): any => {
+    for (const c of cs ?? []) {
+      if (c.id === id) return c;
+      const d = walk(c.children);
+      if (d) return d;
+    }
+    return null;
+  };
+  for (const t of p.tracks) {
+    const c = walk(t.clips);
+    if (c) return c;
+  }
+  return null;
 }
 
 export async function frameCmd(argv: string[]): Promise<number> {
@@ -59,6 +77,8 @@ export async function frameCmd(argv: string[]): Promise<number> {
       hash: { type: 'boolean' },
       suffix: { type: 'boolean' },
       grade: { type: 'string' },
+      matte: { type: 'string' },
+      highlight: { type: 'boolean' },
       json: { type: 'boolean' },
       'no-daemon': { type: 'boolean' },
     },
@@ -161,6 +181,26 @@ export async function frameCmd(argv: string[]): Promise<number> {
       job.sheet!.wave = { from: span[0] / p.fps, to: span[1] / p.fps, lane: { label: 'mix', ...waveColumns(mix.samples, stripW) } };
       if (!mix.sources) err('note: the project has no audio; the strip is flat');
     }
+  } else if (values.matte !== undefined) {
+    // the key of one grade layer (docs/color.md, "Qualifiers and windows")
+    const m = /^(.+):(\d+)$/.exec(values.matte);
+    if (!m) throw new UsageError('--matte <clip>:<layer>, e.g. --matte shot3:1 (the layer\'s index in the clip\'s "grade" array)');
+    if (values.grade !== undefined || values.hash || values.boxes) throw new UsageError('--matte cannot be combined with --grade, --hash or --boxes');
+    const [, clipId, li] = m;
+    const target = load.project.tracks.length ? findClip(load.project, clipId) : null;
+    if (!target) throw new UsageError(`no clip "${clipId}"`);
+    const grade = (target.props.grade ?? []) as unknown[];
+    if (Number(li) >= grade.length) throw new UsageError(`clip "${clipId}" has ${grade.length ? `grade layers 0-${grade.length - 1}` : 'no "grade"'}`);
+    const files = outputNames(outFile, frames, p.fps, !!values.suffix);
+    const names = frames.map((_, i) => String(i));
+    job = {
+      mode: 'call',
+      frames,
+      scale,
+      format,
+      hash: false,
+      call: { fn: 'matteFrames', arg: { frames, names, scale, format, clip: clipId, layer: Number(li), mode: values.highlight ? 'highlight' : 'bw' }, files: Object.fromEntries(names.map((n, i) => [n, files[i]])) },
+    };
   } else if (values.grade !== undefined && values.grade !== 'on') {
     // color grades off, or original | graded side by side (docs/color.md)
     if (values.grade !== 'off' && values.grade !== 'split') throw new UsageError('--grade must be "on", "off" (without color grades) or "split" (left: without, right: graded)');

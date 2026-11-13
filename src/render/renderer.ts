@@ -18,7 +18,7 @@ import { effectRun, fxSeed, isGpuEffect, isGpuTransition, transitionRun, withGpu
 import { CSS_COLOR_FX, cssColorOps } from './gpu/css-color.ts';
 import type { EffectRun, GpuTex } from './gpu/host.ts';
 import { parseColor } from '../core/color.ts';
-import { gradeAdjustmentTex, gradeLayerCanvas, gradeSourceEnv, layerGrade, type ActiveGrade } from './grade/apply.ts';
+import { gradeAdjustmentTex, gradeLayerCanvas, gradeSourceEnv, layerGrade, matteBackground, matteEnter, matteLeave, matteSkip, type ActiveGrade } from './grade/apply.ts';
 
 export function newCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -132,11 +132,13 @@ export function renderFrame(r: FrameRenderer, ctx: Ctx2D, frame: number, opts: {
     withGpu(frame, (g) => g.freeTex(r.gpuFinal));
     r.gpuFinal = null;
   }
-  if (r.project.gpu) {
-    renderFrameGpu(r, ctx, frame, !!opts.keepGpu);
-    return;
+  matteEnter(r.project);
+  try {
+    if (r.project.gpu) renderFrameGpu(r, ctx, frame, !!opts.keepGpu);
+    else renderFrame2d(r, ctx, frame);
+  } finally {
+    matteLeave();
   }
-  renderFrame2d(r, ctx, frame);
 }
 
 function renderFrame2d(r: FrameRenderer, ctx: Ctx2D, frame: number): void {
@@ -159,11 +161,11 @@ function renderFrame2d(r: FrameRenderer, ctx: Ctx2D, frame: number): void {
   ctx.globalCompositeOperation = 'source-over';
   ctx.filter = 'none';
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = p.background;
+  ctx.fillStyle = matteBackground() ?? p.background;
   ctx.fillRect(0, 0, W, H);
   for (const t of p.tracks) {
     if (t.type !== 'visual' || t.hidden) continue;
-    for (const it of trackItemsAt(t, frame, p.fps)) drawItem(r, ctx, it, env);
+    for (const it of trackItemsAt(t, frame, p.fps)) if (!matteSkip(it)) drawItem(r, ctx, it, env);
   }
   ctx.restore();
 }
@@ -196,7 +198,7 @@ function renderFrameGpu(r: FrameRenderer, ctx: Ctx2D, frame: number, keepGpu: bo
   ctx.globalCompositeOperation = 'source-over';
   ctx.filter = 'none';
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = p.background;
+  ctx.fillStyle = matteBackground() ?? p.background;
   ctx.fillRect(0, 0, W, H);
   /** the frame as it is on the GPU (null: the canvas is up to date) */
   let res: GpuTex | null = null;
@@ -215,6 +217,7 @@ function renderFrameGpu(r: FrameRenderer, ctx: Ctx2D, frame: number, keepGpu: bo
     for (const t of p.tracks) {
       if (t.type !== 'visual' || t.hidden) continue;
       for (const it of trackItemsAt(t, frame, p.fps)) {
+        if (matteSkip(it)) continue;
         const next = gpuStep(r, ctx, it, env, res, fresh);
         if (next !== undefined) {
           if (next !== res && res) {
@@ -244,7 +247,7 @@ function renderFrameGpu(r: FrameRenderer, ctx: Ctx2D, frame: number, keepGpu: bo
 }
 
 /** Effects of an adjustment layer that can all run on the GPU, with what it needs; null otherwise. */
-function gpuAdjustment(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv): { opacity: number; chain: EffectRun[]; grade: ActiveGrade | null } | null {
+function gpuAdjustment(r: FrameRenderer, clip: RClip, local: number, env: DrawEnv): { opacity: number; chain: EffectRun[]; grade: ActiveGrade | null; matrix?: Mat } | null {
   const p = clip.props;
   if (p.mask || (p.blend ?? 'normal') !== 'normal') return null;
   // (switched-off effects are left out; their index still seeds the rest)
@@ -265,7 +268,7 @@ function gpuAdjustment(r: FrameRenderer, clip: RClip, local: number, env: DrawEn
       contentRect: [0, 0, 1, 1],
     }),
   );
-  return { opacity, chain, grade };
+  return { opacity, chain, grade, matrix: geo?.matrix };
 }
 
 /**
@@ -285,7 +288,7 @@ function gpuStep(r: FrameRenderer, ctx: Ctx2D, it: DrawItem, env: DrawEnv, res: 
       return withGpu(env.frame, (g) => {
         const input = res ?? g.uploadRect(ctx.canvas, { x: 0, y: 0, w: W, h: H });
         try {
-          return gradeAdjustmentTex(g, r, input, !!res, it.clip, it.local, env.frame, grade, a.chain, Math.min(1, a.opacity));
+          return gradeAdjustmentTex(g, r, input, !!res, it.clip, it.local, env.frame, grade, a.chain, Math.min(1, a.opacity), a.matrix);
         } finally {
           if (!res) g.freeTex(input);
         }
@@ -831,7 +834,7 @@ function drawClip(r: FrameRenderer, target: Ctx2D, clip: RClip, local: number, e
     L.ctx.save();
     drawContent(L.ctx);
     L.ctx.restore();
-    if (lg) gradeLayerCanvas(r, L.ctx, rect, clip, local, env.frame, lg);
+    if (lg) gradeLayerCanvas(r, L.ctx, rect, clip, local, env.frame, lg, undefined, m);
     if (layerFx.length) {
       const lenv = layerEnv(r, local, env, m, box);
       const cb = transformRect(m, 0, 0, box.w, box.h);
@@ -913,7 +916,7 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
       ctx.clip();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
-    for (const it of items) drawItem(r, ctx, it, childEnv, m);
+    for (const it of items) if (!matteSkip(it)) drawItem(r, ctx, it, childEnv, m);
     if (p.clip) ctx.restore();
   };
   const tilt = tiltFor(r, g, local, m, geo.box);
@@ -934,7 +937,7 @@ function drawGroup(r: FrameRenderer, target: Ctx2D, g: RClip, local: number, env
       e.fn.postDraw!(L.ctx, e.params, geo.box, effEnv);
       L.ctx.restore();
     }
-    if (lg) gradeLayerCanvas(r, L.ctx, { x: 0, y: 0, w: L.canvas.width, h: L.canvas.height }, g, local, env.frame, lg);
+    if (lg) gradeLayerCanvas(r, L.ctx, { x: 0, y: 0, w: L.canvas.width, h: L.canvas.height }, g, local, env.frame, lg, undefined, m);
     if (layerFx.length) {
       const lenv = layerEnv(r, local, env, m, geo.box);
       const full = { x: 0, y: 0, w: L.canvas.width, h: L.canvas.height };
@@ -1018,7 +1021,7 @@ function drawAdjustment(r: FrameRenderer, target: Ctx2D, clip: RClip, local: num
           contentRect: [0, 0, 1, 1],
         }),
       );
-      gradeLayerCanvas(r, target, full, clip, local, env.frame, lg, runs);
+      gradeLayerCanvas(r, target, full, clip, local, env.frame, lg, runs, geo.matrix);
       return;
     }
     applyLayerFx(r, target, full, layerFx, layerEnv(r, local, env, geo.matrix, geo.box), { clip, local, frame: env.frame, content: { x0: 0, y0: 0, x1: W, y1: H } });
@@ -1031,7 +1034,7 @@ function drawAdjustment(r: FrameRenderer, target: Ctx2D, clip: RClip, local: num
     L.ctx.globalCompositeOperation = 'copy';
     L.ctx.drawImage(target.canvas, 0, 0);
     L.ctx.restore();
-    if (lg) gradeLayerCanvas(r, L.ctx, full, clip, local, env.frame, lg);
+    if (lg) gradeLayerCanvas(r, L.ctx, full, clip, local, env.frame, lg, undefined, geo.matrix);
     if (layerFx.length) {
       const m = geo.matrix;
       applyLayerFx(r, L.ctx, full, layerFx, layerEnv(r, local, env, m, geo.box), { clip, local, frame: env.frame, content: { x0: 0, y0: 0, x1: W, y1: H } });
