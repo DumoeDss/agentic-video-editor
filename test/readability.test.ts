@@ -76,3 +76,26 @@ test('readability: the texts inside an HTML clip are mapped onto the canvas with
   assert.equal(ln[0].source, 'lyricMotion');
   assert.deepEqual(ln[0].rect, { x: 120, y: 60, w: 56, h: 20 });
 });
+
+test('readability: texts entering, leaving, fading or in a transition are not judged — they are named with when they are fully shown', async () => {
+  const { readabilitySkips } = await import('../src/cli/readability.ts');
+  const t = (id: string, extra: Partial<LayoutItem>): LayoutItem => ({ ...item, id, ...extra });
+  const items = [
+    t('steady', {}),
+    t('enter', { animating: { phase: 'in', until: 16.8 } }),
+    t('leave', { animating: { phase: 'out', until: 20 } }),
+    t('fade', { fading: true }),
+    t('cross', { transition: { type: 'crossfade', role: 'to', progress: 0.4 } }),
+    t('deco', { fading: true, decorative: true }),
+  ];
+  assert.deepEqual(
+    textClipAreas(items, () => '#ffffff').map((a) => a.id),
+    ['steady'],
+  );
+  const html: LayoutItem = { ...item, id: 'card', type: 'html', path: 'h', ink: undefined };
+  const skips = readabilitySkips([...items, html], [{ path: 'h', runs: [{ text: 'Title', opacity: 1, changing: true }, { text: 'Still', opacity: 1 }] }], true);
+  assert.deepEqual(
+    skips.map((s) => `${s.id}${s.text ? `/${s.text}` : ''}:${s.why}${s.until ? `@${s.until}` : ''}`),
+    ['enter:entering@16.8', 'leave:leaving', 'fade:fading', 'cross:in a transition', 'card/Title:animating'],
+  );
+});

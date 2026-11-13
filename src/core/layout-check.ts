@@ -41,6 +41,10 @@ export interface LayoutItem {
   group?: boolean;
   /** `"decorative": true` on the clip or a group around it: skipped by the overlap and off-canvas checks */
   decorative?: boolean;
+  /** text: its entrance (in) or exit (out) animation is running; `until`: project time it is fully shown (in) */
+  animating?: { phase: 'in' | 'out'; until: number };
+  /** its opacity (or a group's around it) changes at this frame: a fade, keyframed opacity */
+  fading?: boolean;
   transition?: { type: string; role: 'from' | 'to'; progress: number };
 }
 

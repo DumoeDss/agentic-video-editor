@@ -6,7 +6,7 @@ import { allClips } from '../../core/resolve.ts';
 import { checkLayout, isBackground, problems, quietReason, quietSummary, type LayoutItem, type LayoutWarning } from '../../core/layout-check.ts';
 import { cacheSubdir } from '../../server/paths.ts';
 import { runJob } from '../frame-job.ts';
-import { htmlTextAreas, lyricAreas, readRgba, readability, textClipAreas, textlessProject, type ReadabilityNote } from '../readability.ts';
+import { htmlTextAreas, lyricAreas, readRgba, readability, readabilitySkips, textClipAreas, textlessProject, type ReadabilityNote, type ReadabilitySkip } from '../readability.ts';
 import { EXIT, UsageError, err, out, parse, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
 
 export const usage = 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--no-lyric-contrast] [--json]\n' +
@@ -61,7 +61,7 @@ export async function layoutCmd(argv: string[]): Promise<number> {
   const result = frames.map((f) => {
     const items: LayoutItem[] = layout[f] ?? [];
     const all = checkLayout(items, p.width, p.height);
-    return { frame: f, time: f / p.fps, items, warnings: problems(all), folded: all.filter((w) => w.quiet), readability: [] as ReadabilityNote[] };
+    return { frame: f, time: f / p.fps, items, warnings: problems(all), folded: all.filter((w) => w.quiet), readability: [] as ReadabilityNote[], readabilitySkipped: [] as ReadabilitySkip[] };
   });
   const foldedAll: LayoutWarning[] = result.flatMap((fr) => fr.folded);
   const foldLine = (ws: LayoutWarning[]) => `${ws.length} more finding(s) folded, not problems: ${quietSummary(ws)}${values.all ? '' : ' (--all lists them)'}`;
@@ -69,9 +69,16 @@ export async function layoutCmd(argv: string[]): Promise<number> {
 
   // readability: the frames with text, rendered as they are and without their texts (src/cli/readability.ts)
   const lyricOn = !values['no-lyric-contrast'];
+  const judged = new Set<string>();
+  const skipKey = (s: ReadabilitySkip) => `${s.source}|${s.id}|${s.text ?? ''}`;
+  const skipName = (s: ReadabilitySkip) => (s.text !== undefined ? `"${s.text.length > 24 ? s.text.slice(0, 24) + '…' : s.text}" in "${s.id}"` : `"${s.id}"`);
+  const skipWhy = (s: ReadabilitySkip) => (s.why === 'entering' && s.until !== undefined ? `entering, fully shown at ${+s.until.toFixed(2)} s` : s.why);
   const shows = (i: LayoutItem) => i.opacity >= 0.6 && !i.transition && !i.decorative;
-  const withText = result.filter((fr) => fr.items.some((i) => (i.type === 'text' && i.ink && i.opacity >= 0.6) || (i.type === 'html' && shows(i)) || (lyricOn && i.type === 'lyricMotion' && shows(i))));
-  if (!values['no-contrast'] && withText.length) {
+  type FrameResult = (typeof result)[number] & { added?: string };
+  /** Readability of these frames: rendered as they are and without their texts, every text judged or named as skipped. */
+  const judgeFrames = async (frs: FrameResult[]): Promise<void> => {
+    const withText = frs.filter((fr) => fr.items.some((i) => (i.type === 'text' && i.ink && i.opacity >= 0.6) || (i.type === 'html' && shows(i)) || (lyricOn && i.type === 'lyricMotion' && shows(i))));
+    if (!withText.length) return;
     const scale = Math.min(1, 960 / p.width);
     const dir = path.join(cacheSubdir('readability'), `${process.pid}-${Date.now().toString(36)}`);
     fs.mkdirSync(dir, { recursive: true });
@@ -86,12 +93,12 @@ export async function layoutCmd(argv: string[]): Promise<number> {
         const h = await runJob(load, { mode: 'call', frames: htmlFrames, scale: 1, format: 'png', hash: false, call: { fn: 'htmlTexts', arg: { frames: htmlFrames } } }, { noDaemon: values['no-daemon'] });
         if (!h.invalid && h.result?.value) htmlRuns = h.result.value as typeof htmlRuns;
       }
-      const a = await runJob(load, { mode: 'frames', frames: withText.map((fr) => fr.frame), files: fs1, scale, format: 'png', hash: false }, { noDaemon: values['no-daemon'] });
+      const ra = await runJob(load, { mode: 'frames', frames: withText.map((fr) => fr.frame), files: fs1, scale, format: 'png', hash: false }, { noDaemon: values['no-daemon'] });
       const behindLoad = await loadProject(behindFile);
-      const b = behindLoad.project
+      const rb = behindLoad.project
         ? await runJob(behindLoad, { mode: 'frames', frames: withText.map((fr) => fr.frame), files: fs2, scale, format: 'png', hash: false, hideText: true }, { noDaemon: values['no-daemon'] })
         : null;
-      if (!a.invalid && b && !b.invalid) {
+      if (!ra.invalid && rb && !rb.invalid) {
         const colors = new Map<string, string | undefined>();
         const fullLyric = new Set<string>();
         for (const { clip } of allClips(p)) {
@@ -105,11 +112,42 @@ export async function layoutCmd(argv: string[]): Promise<number> {
             ...(lyricOn ? lyricAreas(fr.items, p.width, p.height, (id) => fullLyric.has(id)) : []),
           ];
           fr.readability = readability(areas, readRgba(fs1[i]), readRgba(fs2[i]), p.height, scale, fr.frame, p.fps);
+          for (const area of areas) judged.add(`${area.source}|${area.id}|${/^text "(.*)" in HTML clip/.exec(area.label)?.[1] ?? ''}`);
+          // on screen but not judged now: entering or leaving, fading, in a transition (another frame shows them fully)
+          fr.readabilitySkipped = readabilitySkips(fr.items, htmlRuns[fr.frame] ?? [], lyricOn);
         });
       } else err('note: the readability check could not render the frames; run with --no-contrast to skip it');
     } finally {
       fs.rmSync(behindFile, { force: true });
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  if (!values['no-contrast']) {
+    await judgeFrames(result);
+    // sampling: a text the sampled frames only caught while it entered is judged at the frame it is fully shown
+    if (values.every) {
+      const want = new Map<number, string[]>();
+      for (const fr of result)
+        for (const sk of fr.readabilitySkipped) {
+          if (sk.why !== 'entering' || sk.until === undefined || judged.has(skipKey(sk))) continue;
+          const at = Math.min(p.frameCount - 1, Math.ceil(sk.until * p.fps - 1e-6));
+          if (result.some((x) => x.frame === at)) continue;
+          want.set(at, [...new Set([...(want.get(at) ?? []), skipName(sk)])]);
+        }
+      if (want.size) {
+        const extra = [...want.keys()].sort((x, y) => x - y);
+        const lr = await runJob(load, { mode: 'layout', frames: extra, scale: 1, format: 'png', hash: false }, { noDaemon: values['no-daemon'] });
+        if (!lr.invalid && lr.result?.layout) {
+          const added: FrameResult[] = extra.map((fx) => {
+            const items: LayoutItem[] = lr.result!.layout![fx] ?? [];
+            // only readability is asked of these frames: their boxes were not sampled
+            return { frame: fx, time: fx / p.fps, items, warnings: [] as LayoutWarning[], folded: [] as LayoutWarning[], readability: [] as ReadabilityNote[], readabilitySkipped: [] as ReadabilitySkip[], added: `added where ${want.get(fx)!.join(', ')} ${want.get(fx)!.length > 1 ? 'are' : 'is'} fully shown` };
+          });
+          await judgeFrames(added);
+          result.push(...added);
+          result.sort((x, y) => x.frame - y.frame);
+        }
+      }
     }
   }
 
@@ -138,16 +176,28 @@ export async function layoutCmd(argv: string[]): Promise<number> {
     for (const fr of result) {
       const here = [...first.values()].filter((e) => e.frame === fr.frame);
       if (!here.length) continue;
-      out(`frame ${fr.frame} @ ${formatTime(fr.time)}`);
+      out(`frame ${fr.frame} @ ${formatTime(fr.time)}${(fr as any).added ? ` (${(fr as any).added})` : ''}`);
       for (const e of here)
         out(`  ${e.line}${e.later.length ? ` — again at ${e.later.slice(0, 6).map(sec).join(', ')}${e.later.length > 6 ? ` +${e.later.length - 6} more` : ''} s` : ''}`);
     }
-    const texts = result.filter((fr) => fr.items.some((i) => i.type === 'text' || i.type === 'html' || (lyricOn && i.type === 'lyricMotion'))).length;
+    const sampled = result.filter((fr) => !(fr as any).added);
+    const addedN = result.length - sampled.length;
+    const texts = sampled.filter((fr) => fr.items.some((i) => i.type === 'text' || i.type === 'html' || (lyricOn && i.type === 'lyricMotion'))).length;
     out(
-      `${result.length} frames every ${values.every}s (${texts} with text${values['no-contrast'] ? '' : ', checked for readability'}): ` +
+      `${sampled.length} frames every ${values.every}s (${texts} with text${values['no-contrast'] ? '' : ', checked for readability'}${addedN ? `; ${addedN} frame(s) added where a text sampled only while entering is fully shown` : ''}): ` +
         (problems ? `${problems} problem(s) above (each listed once, at the first sampled frame it shows); ave layout --time <t> lists every box of a frame` : 'no overlaps, nothing off-canvas, texts readable'),
     );
     if (foldedAll.length) out(`  ${foldLine(foldedAll)}`);
+    // texts the sampled frames caught entering, leaving, fading or in a transition: judged at other frames, or named
+    const skipped = new Map<string, ReadabilitySkip>();
+    for (const fr of result) if (!(fr as any).added) for (const s of fr.readabilitySkipped) if (!skipped.has(skipKey(s))) skipped.set(skipKey(s), s);
+    if (skipped.size) {
+      const never = [...skipped.entries()].filter(([k]) => !judged.has(k)).map(([, s]) => s);
+      out(
+        `  readability: ${skipped.size} text(s) were entering, leaving, fading or in a transition at some sampled frames (not judged there)` +
+          (never.length ? `; never fully shown at a sampled frame: ${never.map((s) => `${skipName(s)} (${skipWhy(s)})`).join(', ')} — check with --time` : '; all judged at other frames'),
+      );
+    }
     return EXIT.OK;
   }
   for (const fr of result) {
@@ -174,6 +224,8 @@ export async function layoutCmd(argv: string[]): Promise<number> {
       for (const w of fr.warnings) out(`    ${lineOf(w)}`);
       for (const w of fr.readability) out(`    readability: ${w.message}`);
     } else out(`  no overlaps, nothing off-canvas${fr.items.some((i) => i.type === 'text') && !values['no-contrast'] ? ', texts readable' : ''}`);
+    if (fr.readabilitySkipped.length)
+      out(`  readability not judged at this frame: ${fr.readabilitySkipped.map((s) => `${skipName(s)} (${skipWhy(s)}${s.why === 'entering' && s.until !== undefined ? ` — ave layout --time ${+s.until.toFixed(2)} checks it` : ''})`).join(', ')}`);
     if (fr.folded.length) {
       out(`  ${foldLine(fr.folded)}`);
       if (values.all) for (const w of fr.folded) out(`    ${lineOf(w)}`);

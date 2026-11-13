@@ -21,7 +21,10 @@ without installing).
   edges, or with a clip marked `"decorative": true` are no longer listed as problems — they are counted on one
   line (`--all` lists them; `--json`: `warnings` holds the problems only, `folded` the rest). It now also
   renders the frames with text to check **readability** (text clips, the texts inside HTML clips and title
-  components, lyric motion layers) — slower; `--no-contrast` skips it. `--every` lists each problem once,
+  components, lyric motion layers) — slower; `--no-contrast` skips it. A text is judged only when fully
+  shown: while it enters, leaves, fades or is in a transition it is named instead (`--every` adds the frame
+  where it is fully shown). Texts inside two scene groups in a transition are no longer reported as
+  overlapping each other (the groups' transition now counts for their children). `--every` lists each problem once,
   at the first sampled frame it shows, with the times it recurs; the problem count counts it once.
 - **`ave list <word>`**: a word that is not a list name is looked up as an entry name in every list (it
   used to be an error); unknown names exit 1 with the closest match.

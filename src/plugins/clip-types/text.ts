@@ -146,6 +146,24 @@ function activePhases(clip: RClip, local: number, unitCount: (unit: string) => n
   return out;
 }
 
+/**
+ * Is the text entering or leaving at clip time `local` (its animIn / animOut running)? `end`: the
+ * clip time the entrance is over (in), or the clip's end (out). Used by `ave layout`'s readability check.
+ */
+export function textAnimState(clip: RClip, local: number, env: DrawEnv): { phase: 'in' | 'out'; end: number } | null {
+  const p = clip.props;
+  if (!p.animIn && !p.animOut) return null;
+  const l = getLayout(clip, env.measure, local);
+  const ph = activePhases(clip, local, counts(l));
+  const pin = ph.find((x) => x.phase === 'in');
+  if (pin) {
+    const a = p.animIn;
+    const dur = a.duration ?? pin.def.durationFor?.(a, counts(l)(pin.unit)) ?? pin.def.defaultDuration;
+    return { phase: 'in', end: dur };
+  }
+  return ph.length ? { phase: 'out', end: clip.duration } : null;
+}
+
 function combine(into: Required<Omit<UnitStyle, 'char'>> & { char?: string }, s: UnitStyle): void {
   if (s.opacity !== undefined) into.opacity *= s.opacity;
   if (s.dx) into.dx += s.dx;

@@ -6,6 +6,7 @@ import { groupContentFrame, itemsAt, type DrawItem } from '../core/timeline.ts';
 import type { DrawEnv } from '../core/plugin-types.ts';
 import type { RClip } from '../core/types.ts';
 import { clipGeometry, ctx2d, newCanvas, type FrameRenderer } from './renderer.ts';
+import { textAnimState } from '../plugins/clip-types/text.ts';
 import type { LayoutItem, Rect } from '../core/layout-check.ts';
 
 function bounds(pts: Array<[number, number]>): Rect {
@@ -41,13 +42,16 @@ export function collectLayout(r: FrameRenderer, frame: number, onClip?: (clip: R
   const out: LayoutItem[] = [];
   const env: DrawEnv = { project: p, scale: 1, frame, time: frame / p.fps, media: r.media, measure: r.measure };
 
-  const visitItems = (items: DrawItem[], env: DrawEnv, parent: Mat, groups: string[], op: number, trackId: string, trackIndex: number, deco = false) => {
+  // what a group passes to its children: decorative, the transition it takes part in, a fade
+  type Inherit = { deco: boolean; transition?: LayoutItem['transition']; fading: boolean };
+  const none: Inherit = { deco: false, fading: false };
+  const visitItems = (items: DrawItem[], env: DrawEnv, parent: Mat, groups: string[], op: number, trackId: string, trackIndex: number, inh: Inherit = none) => {
     for (const it of items) {
-      if (it.kind === 'clip') visitClip(it.clip, it.local, env, parent, groups, op, trackId, trackIndex, undefined, deco);
+      if (it.kind === 'clip') visitClip(it.clip, it.local, env, parent, groups, op, trackId, trackIndex, inh.transition, inh);
       else {
         const t = { type: it.transition.type, progress: r2(it.progress) };
-        visitClip(it.a, it.localA, env, parent, groups, op, trackId, trackIndex, { ...t, role: 'from' }, deco);
-        visitClip(it.b, it.localB, env, parent, groups, op, trackId, trackIndex, { ...t, role: 'to' }, deco);
+        visitClip(it.a, it.localA, env, parent, groups, op, trackId, trackIndex, { ...t, role: 'from' }, inh);
+        visitClip(it.b, it.localB, env, parent, groups, op, trackId, trackIndex, { ...t, role: 'to' }, inh);
       }
     }
   };
@@ -62,7 +66,7 @@ export function collectLayout(r: FrameRenderer, frame: number, onClip?: (clip: R
     trackId: string,
     trackIndex: number,
     transition?: LayoutItem['transition'],
-    decoGroup = false,
+    inh: Inherit = none,
   ) => {
     const def = reg().clipTypes.get(clip.type);
     if (!def || def.track !== 'visual' || clip.type === 'adjustment') return; // adjustment layers have no picture of their own
@@ -87,8 +91,17 @@ export function collectLayout(r: FrameRenderer, frame: number, onClip?: (clip: R
     if (clip.type === 'text') item.text = String(Array.isArray(clip.props.text) ? clip.props.text.map((x: any) => (typeof x === 'string' ? x : x.text)).join('') : clip.props.text);
     if (transition) item.transition = transition;
     if (clip.children) item.group = true;
-    const deco = decoGroup || clip.props.decorative === true;
+    const deco = inh.deco || clip.props.decorative === true;
     if (deco) item.decorative = true;
+    // a fade in progress: the opacity a frame earlier or later differs (its own; a group's comes inherited)
+    const dt = 1 / p.fps;
+    const near = [clipGeometry(r, clip, local - dt, env, parent), clipGeometry(r, clip, local + dt, env, parent)];
+    const fading = inh.fading || near.some((n) => Math.abs((n?.opacity ?? 0) - g.opacity) > 0.01);
+    if (fading) item.fading = true;
+    if (clip.type === 'text') {
+      const a = textAnimState(clip, local, env);
+      if (a) item.animating = { phase: a.phase, until: Math.round((frame / p.fps + (a.end - local)) * 1000) / 1000 };
+    }
     if (def.ink) {
       const ink = def.ink(clip, env);
       if (ink) item.ink = rr(bounds(corners(g.matrix, ink.x, ink.y, ink.w, ink.h)));
@@ -97,7 +110,7 @@ export function collectLayout(r: FrameRenderer, frame: number, onClip?: (clip: R
     onClip?.(clip, local, item);
     if (clip.children) {
       const f = groupContentFrame(clip, local, p.fps);
-      visitItems(itemsAt(clip.children, f, p.fps), { ...env, frame: f, time: f / p.fps, parentBox: g.box }, g.matrix, [...groups, clip.id], opacity, trackId, trackIndex, deco);
+      visitItems(itemsAt(clip.children, f, p.fps), { ...env, frame: f, time: f / p.fps, parentBox: g.box }, g.matrix, [...groups, clip.id], opacity, trackId, trackIndex, { deco, transition: item.transition, fading });
     }
   };
 

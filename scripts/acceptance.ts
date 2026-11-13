@@ -530,6 +530,41 @@ await step('crop: a source rectangle renders the same as the fractions; aspect +
   return `fractions = rect = aspect+center: ${a.slice(0, 12)}…\ncrop pan: motion blur ${panBlur.slice(0, 12)}… vs sharp ${panSharp.slice(0, 12)}…; still crop: same hash with and without\nvalidate: ${v.stderr.trim().split('\n')[0].slice(0, 160)}…\n--grid: ${g} (${dims})`;
 });
 
+await step('readability while texts move: a text entering, fading or in a transition is not judged at that frame (named, with when it is fully shown); --every adds the frame where a text it only caught entering is fully shown', () => {
+  const pf = path.join(outDir, 'readability-anim.json');
+  const sky = { id: 'sky', type: 'gradient', start: 0, duration: 4, gradient: { type: 'linear', angle: 180, stops: [{ offset: 0, color: '#dbeafe' }, { offset: 1, color: '#eff6ff' }] } };
+  const white = { type: 'text', fontSize: 72, color: '#ffffff' };
+  fs.writeFileSync(
+    pf,
+    JSON.stringify({
+      schemaVersion: 1,
+      canvas: { width: 1280, height: 720, fps: 30 },
+      tracks: [
+        { id: 'bg', type: 'visual', clips: [sky] },
+        {
+          id: 't',
+          type: 'visual',
+          clips: [
+            // white on a pale sky: unreadable once fully shown; at 1 s it is still blurring in
+            { id: 'late', ...white, text: 'Late 入场', position: [400, 150], start: 0.7, end: 1.95, animIn: { type: 'blurIn', duration: 1.1 } },
+            // on a plate (readable once shown); at 1 s 80 % into its fade
+            { id: 'fader', ...white, text: 'Fade 淡入', position: [400, 400], start: 0.6, duration: 3, fadeIn: 0.5, background: { color: '#000000c0' } },
+          ],
+        },
+      ],
+    }),
+  );
+  const at1 = ave('layout', pf, '--time', '1').stdout;
+  assert(!/hard to read/.test(at1), at1);
+  assert(/readability not judged at this frame: "late" \(entering, fully shown at 1\.8 s — ave layout --time 1\.8 checks it\), "fader" \(fading\)/.test(at1), at1);
+  const j = json(ave('layout', pf, '--time', '1.8', '--json'));
+  assert(j.frames[0].readability.some((n: any) => n.id === 'late'), JSON.stringify(j.frames[0].readability));
+  const every = ave('layout', pf, '--every', '1').stdout;
+  assert(/frame 54 @ 00:01\.800 \(added where "late" is fully shown\)\n {2}readability: hard to read: "late"/.test(every), every);
+  assert(/1 frame\(s\) added where a text sampled only while entering is fully shown/.test(every) && /all judged at other frames/.test(every), every);
+  return `at 1 s: ${at1.split('\n').find((l) => /not judged/.test(l))?.trim()}\n--every 1: ${every.trim().split('\n').slice(-2).join(' / ')}`;
+});
+
 await step('readability inside HTML clips and lyric layers: white text of an inline document, an SVG label and a title component on a bright picture are flagged by their text; the same text on a plate is not; --no-lyric-contrast', async () => {
   const dir = path.join(outDir, 'readability-html');
   fs.rmSync(dir, { recursive: true, force: true });

@@ -233,7 +233,13 @@ frame 30 @ 00:01.000 — 4 visible clip(s), canvas 1280×720
   element's text with its box and computed color, read from the document at that frame (HTML and SVG
   `<text>`; not text drawn on a canvas inside the document) — and **lyric motion layers** (`"mode":
   "layer"`: the pixels the layer changes; `--no-lyric-contrast` leaves them out, `"decorative": true`
-  leaves one clip out). A contrast below 3:1 (4.5:1 for
+  leaves one clip out). A text is judged only when it is fully shown: one that is **entering or leaving**
+  (its `animIn` / `animOut` running), **fading** (its opacity or a group's changing at that frame), **in a
+  transition** (also inside a scene group that transitions) or, in an HTML clip, animating (its opacity,
+  place or size changing) is listed instead — `readability not judged at this frame: "t-fix" (entering,
+  fully shown at 16.8 s — ave layout --time 16.8 checks it)`. With `--every`, a text the samples only
+  caught entering is judged at the frame it is fully shown (an added frame, named so); `--json`:
+  `readabilitySkipped` per frame (`id, source, text?, why, until?`), `added` on such frames. A contrast below 3:1 (4.5:1 for
   text under ~28 px at 1080p), or an outline that mostly touches areas as bright as the text, is reported
   with the area and what to do: `hard to read: "title" 1.7:1 against the picture right around it (needs
   3:1 …)`, `hard to read: text "50" in HTML clip "chart" 2.6:1 …`. This sees the picture (a title on a

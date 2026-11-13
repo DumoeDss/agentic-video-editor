@@ -41,6 +41,8 @@ export interface HtmlTextRun {
   color: string;
   /** opacity of the element and its ancestors */
   opacity: number;
+  /** its opacity, place or size changes at this time (an animation running): not judged for readability */
+  changing?: boolean;
 }
 
 /** Hides every glyph of a document (backgrounds, borders, images stay): the picture behind its texts. */

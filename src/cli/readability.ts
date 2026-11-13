@@ -110,10 +110,50 @@ export function textlessProject(file: string, dir: string): string {
   return out;
 }
 
-/** The text clips of a frame as text areas (visible, not in a transition, not decorative). */
+/** A text that is on screen but not judged at this frame, and why (a later or earlier frame shows it fully). */
+export interface ReadabilitySkip {
+  id: string;
+  source: TextArea['source'];
+  /** HTML clips: the start of the text */
+  text?: string;
+  why: 'entering' | 'leaving' | 'fading' | 'in a transition' | 'animating';
+  /** entering: the project time it is fully shown */
+  until?: number;
+}
+
+/** Why a visible item is not judged now, or null when it is. */
+function notNow(it: LayoutItem): Pick<ReadabilitySkip, 'why' | 'until'> | null {
+  if (it.transition) return { why: 'in a transition' };
+  if (it.animating) return it.animating.phase === 'in' ? { why: 'entering', until: it.animating.until } : { why: 'leaving' };
+  if (it.fading) return { why: 'fading' };
+  return null;
+}
+
+/** Texts on screen that are not judged at this frame: entering or leaving, fading, in a transition. */
+export function readabilitySkips(items: LayoutItem[], htmlClips: Array<{ path: string; runs: Array<{ text: string; opacity: number; changing?: boolean }> }>, lyricOn: boolean): ReadabilitySkip[] {
+  const out: ReadabilitySkip[] = [];
+  for (const it of items) {
+    if (it.decorative || it.opacity < 0.6) continue;
+    if (it.type === 'text' && it.ink) {
+      const w = notNow(it);
+      if (w) out.push({ id: it.id, source: 'text', ...w });
+    } else if (it.type === 'lyricMotion' && lyricOn) {
+      const w = notNow(it);
+      if (w) out.push({ id: it.id, source: 'lyricMotion', ...w });
+    } else if (it.type === 'html') {
+      const runs = htmlClips.find((c) => c.path === it.path)?.runs ?? [];
+      const w = notNow(it);
+      for (const r of runs)
+        if (r.opacity * it.opacity >= 0.6 && (w || r.changing)) out.push({ id: it.id, source: 'html', text: r.text, ...(w ?? { why: 'animating' as const }) });
+    }
+  }
+  return out;
+}
+
+/** The text clips of a frame as text areas (visible, fully shown — not entering, leaving, fading or in a transition — not decorative). */
 export function textClipAreas(items: LayoutItem[], colorOf: (id: string) => string | undefined): TextArea[] {
   return items
-    .filter((it) => it.type === 'text' && it.ink && it.opacity >= 0.6 && !it.transition && !it.decorative)
+    .filter((it) => it.type === 'text' && it.ink && it.opacity >= 0.6 && !notNow(it) && !it.decorative)
     .map((it) => ({ id: it.id, source: 'text' as const, label: `"${it.id}"`, rect: it.ink!, color: colorOf(it.id) }));
 }
 
@@ -121,18 +161,21 @@ export function textClipAreas(items: LayoutItem[], colorOf: (id: string) => stri
  * The texts inside the HTML clips of a frame as text areas: `runs` are in the clip box's pixels
  * (from the render page), mapped onto the canvas with the clip's corners.
  */
-export function htmlTextAreas(items: LayoutItem[], clips: Array<{ path: string; runs: Array<{ text: string; x: number; y: number; w: number; h: number; line: number; size: number; color: string; opacity: number }> }>): TextArea[] {
+export function htmlTextAreas(
+  items: LayoutItem[],
+  clips: Array<{ path: string; runs: Array<{ text: string; x: number; y: number; w: number; h: number; line: number; size: number; color: string; opacity: number; changing?: boolean }> }>,
+): TextArea[] {
   const out: TextArea[] = [];
   for (const { path: p, runs } of clips) {
     const it = items.find((i) => i.path === p && i.type === 'html');
-    if (!it || it.opacity < 0.6 || it.transition || it.decorative || it.corners.length !== 4) continue;
+    if (!it || it.opacity < 0.6 || notNow(it) || it.decorative || it.corners.length !== 4) continue;
     const [c0, c1, , c3] = it.corners;
     const bw = it.size.w || 1;
     const bh = it.size.h || 1;
     const at = (u: number, v: number): [number, number] => [c0[0] + (u / bw) * (c1[0] - c0[0]) + (v / bh) * (c3[0] - c0[0]), c0[1] + (u / bw) * (c1[1] - c0[1]) + (v / bh) * (c3[1] - c0[1])];
     const k = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) / bw;
     for (const r of runs) {
-      if (r.opacity * it.opacity < 0.6) continue;
+      if (r.opacity * it.opacity < 0.6 || r.changing) continue;
       const pts = [at(r.x, r.y), at(r.x + r.w, r.y), at(r.x + r.w, r.y + r.h), at(r.x, r.y + r.h)];
       const xs = pts.map((q) => q[0]);
       const ys = pts.map((q) => q[1]);
@@ -146,7 +189,7 @@ export function htmlTextAreas(items: LayoutItem[], clips: Array<{ path: string; 
 /** Lyric motion layers ("mode": "layer") of a frame as text areas: the pixels they change in their box. */
 export function lyricAreas(items: LayoutItem[], W: number, H: number, isFull: (id: string) => boolean): TextArea[] {
   return items
-    .filter((it) => it.type === 'lyricMotion' && it.opacity >= 0.6 && !it.transition && !it.decorative && !isFull(it.id))
+    .filter((it) => it.type === 'lyricMotion' && it.opacity >= 0.6 && !notNow(it) && !it.decorative && !isFull(it.id))
     .map((it) => {
       const x = Math.max(0, it.bounds.x);
       const y = Math.max(0, it.bounds.y);

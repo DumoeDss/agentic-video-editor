@@ -150,7 +150,23 @@ const api = {
         if (clip.type === 'html' && clip.asset) found.push({ clip, local });
       });
       out[f] = [];
-      for (const { clip, local } of found) out[f].push({ path: clip.path, runs: await media!.modules.htmlText(clip, local, 1) });
+      for (const { clip, local } of found) {
+        // the same texts a frame later: those whose opacity, place or size changes are animating
+        const runs = await media!.modules.htmlText(clip, local, 1);
+        const next = await media!.modules.htmlText(clip, local + 1 / project!.fps, 1);
+        const used = new Set<number>();
+        for (const run of runs) {
+          const j = next.findIndex((n, k) => !used.has(k) && n.text === run.text);
+          if (j < 0) {
+            run.changing = true;
+            continue;
+          }
+          used.add(j);
+          const n = next[j];
+          if (Math.abs(n.opacity - run.opacity) > 0.01 || Math.abs(n.x - run.x) + Math.abs(n.y - run.y) > 0.5 || Math.abs(n.w - run.w) + Math.abs(n.h - run.h) > 0.5 || n.color !== run.color) run.changing = true;
+        }
+        out[f].push({ path: clip.path, runs });
+      }
     }
     return out;
   },
