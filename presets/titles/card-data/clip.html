@@ -14,7 +14,8 @@
   "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
   "accent": { "type": "color", "default": "#22c55e", "label": "Accent" },
   "plate": { "type": "color", "default": "#0b0f17", "label": "Card" },
-  "place": { "type": "text", "default": "center", "options": ["left", "center", "right"], "label": "Position" }
+  "place": { "type": "text", "default": "center", "options": ["left", "center", "right"], "label": "Position" },
+  "scale": { "type": "number", "default": 1.15, "min": 0.5, "max": 2, "step": 0.05, "animatable": false, "label": "Size" }
 }
 </script>
 <style>
@@ -40,11 +41,14 @@
   <script>
     (function () {
       var A = ave, $ = function (s) { return document.querySelector(s); };
-      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var S = Math.max(0.5, Math.min(2, Number(A.vars.scale) || 1.15));
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 * S + 'px';
       var place = A.vars.place === 'left' || A.vars.place === 'right' ? A.vars.place : 'center';
       document.body.dataset.place = place;
       var tr = function (y, s) { return place === 'center' ? 'translate(-50%, calc(-50% + ' + y + 'rem)) scale(' + s + ')' : 'translateY(calc(-50% + ' + y + 'rem)) scale(' + s + ')'; };
       var fmt = { decimals: Math.max(0, Math.min(4, Math.round(Number(A.vars.decimals) || 0))), separator: true, prefix: A.vars.prefix || '', suffix: A.vars.suffix || '' };
+      // long texts: smaller, then wrapped — never past the frame's 5 % margin (or out of the card)
+      A.fit('[data-ave-text]', { within: '.card' });
       ave.onSeek(function (t) {
         var d = A.duration;
         var card = A.progress(t, 0, 0.6, 'easeOutCubic');

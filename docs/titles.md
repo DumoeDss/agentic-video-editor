@@ -64,8 +64,14 @@ add an HTML clip:
 
 - **Fonts:** `font-family: system-ui, sans-serif` (the quote mark: `serif`) — what the machine has, no
   files to ship; Chinese falls back to the system's CJK font. Nothing is loaded from the network.
-- **Size:** they fill the clip box and scale with the frame: `1rem = min(W / 1920, H / 1080) × 10 px`, so a
-  1080p layout keeps its proportions at 720p, 4K or vertical sizes (positions are relative to the edges).
+- **Size:** they fill the clip box and scale with the frame: `1rem = min(W / 1920, H / 1080) × 10 px × scale`,
+  so a 1080p layout keeps its proportions at 720p, 4K or vertical sizes (positions are relative to the
+  edges). Every component has the var **`scale`** (Size, 整体大小; 0.5–2) for its overall size. Defaults:
+  1.2 for lower thirds, badges, the watermark and the progress bar (a lower-third name is then ~65 px at
+  1080p, the role ~34 px), 1.15 for cards, lists, captions, the timeline and the credits, 1 for the opening
+  and chapter titles and the end card (already large).
+- **Long texts:** every text is kept inside the frame's 5 % margin (cards: inside the card) with
+  `ave.fit` — its size goes down to 60 % at most, and a text still too wide wraps. Nothing runs off.
 - **Motion:** a seek function (`ave.onSeek(t => …)`) with the tool's easings — `ave.progress(t, start,
   duration, ease)`, `ave.ease(name, p)`, `ave.lerp(a, b, p)` ([html-clips.md](html-clips.md)) — so any
   frame is drawn the same in any order (checked with `ave check`, also in the acceptance).
@@ -122,16 +128,18 @@ Every component card has a **poster** and a **looping preview** that plays on ho
 
 - Imported components (`ave import hyperframes`): rendered at import into the preset folder
   (`poster.png`, `preview.mp4`).
-- Built-in title components: rendered on first request by the editor and cached in
-  `.cache/presets/<id>-<hash>.png|.mp4` (the hash follows the folder's content, so an edited component
-  gets a new preview); one at a time, in the background of the library.
+- Built-in title components: rendered in the background when the editor starts (`ave preview`; the ones
+  missing, one at a time, a few seconds after the start — about a minute for all 20 the first time), and
+  on request if the library asks first. Cached in `.cache/presets/<id>-<hash>.png|.mp4` (the hash follows
+  the component's file, so an edited component gets a new preview). `AVE_PRERENDER=off` turns the
+  background rendering off.
 
 ## Known limits
 
 - The look depends on the machine's `system-ui` font (Segoe UI / Microsoft YaHei on Windows, PingFang /
   SF on macOS, Noto on Linux): the same project can wrap a long line differently on another system. For
   a fixed look, map a font file in the project (`fonts` / `fontMap`, [schema.md](schema.md)).
-- Long texts are not shrunk to fit: very long names or headlines wrap or run wide — keep them short or
-  change the size in the component's CSS (it is a copy in the project).
+- A very long text gets smaller (to 60 %) and then wraps; a lower third with three wrapped lines is still
+  not a good lower third — keep names short, or lower `scale` for that clip.
 - Var labels and choices are shown in Chinese only for the words `fx-zh-CN.ts` knows (all of the built-in
   ones); an imported component's own labels stay as its author wrote them.

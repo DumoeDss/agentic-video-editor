@@ -62,6 +62,7 @@ there from the start:
 | `ease(name, p)` | one of the tool's easings (`ave list easings`) at `p` (0..1): the same curves keyframes use |
 | `progress(t, start, duration, ease?)` | 0..1 of an animation from `start` lasting `duration` seconds at clip time `t`, eased (default `easeOutCubic`) — motion without a library: `ave.onSeek((t) => el.style.opacity = ave.progress(t, 0.2, 0.6))` |
 | `lerp(a, b, p)` | `a + (b − a) · p` |
+| `fit(target, { within, margin, min })` | keep texts inside: each element (a selector, an element or a list) gets a smaller font size — at most down to `min` × its size (0.6) — until its text lies inside the frame minus `margin` (default 5 % of the width), or inside the content box of its `within` ancestor; a text still too wide then wraps. Call it once after the layout is set: `ave.fit('[data-ave-text]')`, `ave.fit('.card .label', { within: '.card' })`. Returns the smallest factor used |
 
 `<span data-ave-counter="to">` counts without a script: `to` is a number or a number var;
 `data-ave-from` (default 0), `data-ave-start` (s, default 0), `data-ave-duration` (s, default 1),

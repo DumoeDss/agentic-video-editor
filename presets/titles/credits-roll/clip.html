@@ -8,7 +8,8 @@
   "credits": { "type": "text", "default": "出品 PRODUCTION\n出品人：姓名\n制片人：姓名\n\n主创 CREW\n导演：姓名\n摄影：姓名\n剪辑：姓名\n音乐：姓名\n\n特别感谢 SPECIAL THANKS\n所有参与者 Everyone involved", "label": "Credits (role：name per line, a line without a colon is a heading)", "multiline": true },
   "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
   "accent": { "type": "color", "default": "#cbd5e1", "label": "Headings" },
-  "speed": { "type": "number", "default": 1, "min": 0.3, "max": 3, "step": 0.05, "animatable": false, "label": "Speed (1 = exactly the clip)" }
+  "speed": { "type": "number", "default": 1, "min": 0.3, "max": 3, "step": 0.05, "animatable": false, "label": "Speed (1 = exactly the clip)" },
+  "scale": { "type": "number", "default": 1.15, "min": 0.5, "max": 2, "step": 0.05, "animatable": false, "label": "Size" }
 }
 </script>
 <style>
@@ -27,7 +28,8 @@
   <script>
     (function () {
       var A = ave, $ = function (s) { return document.querySelector(s); };
-      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var S = Math.max(0.5, Math.min(2, Number(A.vars.scale) || 1.15));
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 * S + 'px';
       var roll = $('.roll');
       String(A.vars.credits || '').split('\n').forEach(function (l) {
         var s = l.trim();
@@ -49,6 +51,8 @@
       });
       var H = A.height, total = roll.offsetHeight;
       var speed = Math.max(0.3, Number(A.vars.speed) || 1);
+      // long texts: smaller, then wrapped — never past the frame's 5 % margin
+      A.fit('[data-ave-text], .row .role, .row .name, .h');
       ave.onSeek(function (t) {
         // from just below the frame until the last line has left the top, over the clip (speed 1)
         var p = Math.min(1, (t / Math.max(1e-6, A.duration)) * speed);

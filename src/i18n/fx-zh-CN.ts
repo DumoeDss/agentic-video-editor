@@ -389,6 +389,7 @@ export const fxZhCN = {
     Position: '位置',
     Alignment: '对齐',
     Corner: '角落',
+    Size: '整体大小',
   } as Record<string, string>,
   // 变量的选项值（位置、角落）
   varValue: {

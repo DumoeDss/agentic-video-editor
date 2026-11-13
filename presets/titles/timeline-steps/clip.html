@@ -9,7 +9,8 @@
   "active": { "type": "number", "default": 3, "min": 1, "max": 8, "step": 1, "animatable": false, "label": "Current step" },
   "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
   "accent": { "type": "color", "default": "#22d3ee", "label": "Accent" },
-  "place": { "type": "text", "default": "bottom", "options": ["bottom", "center", "top"], "label": "Position" }
+  "place": { "type": "text", "default": "bottom", "options": ["bottom", "center", "top"], "label": "Position" },
+  "scale": { "type": "number", "default": 1.15, "min": 0.5, "max": 2, "step": 0.05, "animatable": false, "label": "Size" }
 }
 </script>
 <style>
@@ -33,7 +34,8 @@
   <script>
     (function () {
       var A = ave, $ = function (s) { return document.querySelector(s); };
-      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var S = Math.max(0.5, Math.min(2, Number(A.vars.scale) || 1.15));
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 * S + 'px';
       var place = A.vars.place === 'top' || A.vars.place === 'center' ? A.vars.place : 'bottom';
       document.body.dataset.place = place;
       var steps = String(A.vars.items || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 8);
@@ -55,6 +57,8 @@
         nodes.push(nd);
         labels.push(lb);
       });
+      // long texts: smaller, then wrapped — never past the frame's 5 % margin
+      A.fit('[data-ave-text]');
       ave.onSeek(function (t) {
         var d = A.duration;
         var show = A.progress(t, 0, 0.6, 'easeOutCubic');

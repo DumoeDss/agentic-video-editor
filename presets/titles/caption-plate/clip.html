@@ -8,7 +8,8 @@
   "text": { "type": "text", "default": "这里是一句说明文字，\nA line of caption text.", "label": "Text", "multiline": true },
   "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
   "plate": { "type": "color", "default": "#000000", "label": "Plate" },
-  "place": { "type": "text", "default": "bottom", "options": ["bottom", "top"], "label": "Position" }
+  "place": { "type": "text", "default": "bottom", "options": ["bottom", "top"], "label": "Position" },
+  "scale": { "type": "number", "default": 1.15, "min": 0.5, "max": 2, "step": 0.05, "animatable": false, "label": "Size" }
 }
 </script>
 <style>
@@ -27,9 +28,12 @@ A line of caption text.</div></div></div>
   <script>
     (function () {
       var A = ave, $ = function (s) { return document.querySelector(s); };
-      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var S = Math.max(0.5, Math.min(2, Number(A.vars.scale) || 1.15));
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 * S + 'px';
       var top = A.vars.place === 'top';
       document.body.dataset.place = top ? 'top' : 'bottom';
+      // long texts: smaller, then wrapped — never past the frame's 5 % margin
+      A.fit('[data-ave-text]');
       ave.onSeek(function (t) {
         var d = A.duration;
         var p = A.progress(t, 0, 0.4, 'easeOutCubic');

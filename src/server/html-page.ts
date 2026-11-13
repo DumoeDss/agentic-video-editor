@@ -82,6 +82,45 @@ export const CLIP_PRELUDE = `(function () {
       return this.ease(ease || 'easeOutCubic', p);
     },
     lerp: function (a, b, p) { return a + (b - a) * p; },
+    // texts that must stay inside: each one's font size goes down (to at most min × it, default 0.6)
+    // until its text lies inside the frame minus a margin (default 5 % of the width) — or inside the
+    // content box of its "within" ancestor — and a text still too wide then wraps. Call it once after
+    // the layout is set (vars applied, positions chosen); returns the smallest factor used.
+    //   ave.fit('[data-ave-text]'); ave.fit('.card .label', { within: '.card' })
+    fit: function (target, o) {
+      o = o || {};
+      var self = this;
+      var els = typeof target === 'string' ? document.querySelectorAll(target) : target && target.length !== undefined ? target : target ? [target] : [];
+      var least = 1;
+      Array.prototype.forEach.call(els, function (el) {
+        el.style.fontSize = ''; el.style.whiteSpace = ''; el.style.maxWidth = '';
+        var c = o.within ? (typeof o.within === 'string' ? el.closest(o.within) : o.within) : null;
+        var lo, hi;
+        if (c) {
+          var cr = c.getBoundingClientRect(), cs = getComputedStyle(c);
+          lo = cr.left + (parseFloat(cs.paddingLeft) || 0); hi = cr.right - (parseFloat(cs.paddingRight) || 0);
+        } else {
+          var m = o.margin != null ? o.margin : self.width * 0.05;
+          lo = m; hi = self.width - m;
+        }
+        var fs = parseFloat(getComputedStyle(el).fontSize) || 16, min = o.min || 0.6, k = 1, rg = document.createRange();
+        var over = function () {
+          rg.selectNodeContents(el);
+          var r = rg.getBoundingClientRect();
+          return { r: r, d: Math.max(0, lo - r.left) + Math.max(0, r.right - hi) };
+        };
+        for (var i = 0; i < 6; i++) {
+          var x = over();
+          if (x.d <= 0.5 || k <= min || x.r.width <= 0) break;
+          k = Math.max(min, k * (x.r.width - x.d) / x.r.width);
+          el.style.fontSize = fs * k + 'px';
+        }
+        var y = over();
+        if (y.d > 0.5) { el.style.whiteSpace = 'normal'; el.style.maxWidth = Math.max(1, hi - Math.max(lo, y.r.left)) + 'px'; }
+        if (k < least) least = k;
+      });
+      return least;
+    },
     // a number to tween with GSAP: tl.fromTo(ave.counter(el, { decimals: 2 }), { value: 0 }, { value: 1.11 })
     counter: function (el, o) {
       var t = typeof el === 'string' ? document.querySelector(el) : el;

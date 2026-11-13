@@ -9,7 +9,8 @@
   "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
   "accent": { "type": "color", "default": "#f43f5e", "label": "Accent" },
   "thickness": { "type": "number", "default": 8, "min": 2, "max": 40, "step": 1, "animatable": false, "label": "Thickness (px at 1080p)" },
-  "place": { "type": "text", "default": "bottom", "options": ["bottom", "top"], "label": "Position" }
+  "place": { "type": "text", "default": "bottom", "options": ["bottom", "top"], "label": "Position" },
+  "scale": { "type": "number", "default": 1.2, "min": 0.5, "max": 2, "step": 0.05, "animatable": false, "label": "Size" }
 }
 </script>
 <style>
@@ -31,9 +32,12 @@
     (function () {
       var A = ave, $ = function (s) { return document.querySelector(s); };
       var k = Math.min(A.width / 1920, A.height / 1080);
-      document.documentElement.style.fontSize = k * 10 + 'px';
+      var S = Math.max(0.5, Math.min(2, Number(A.vars.scale) || 1.2));
+      document.documentElement.style.fontSize = k * 10 * S + 'px';
       document.body.dataset.place = A.vars.place === 'top' ? 'top' : 'bottom';
       $('.track').style.height = Math.max(1, (Number(A.vars.thickness) || 8) * k) + 'px';
+      // long texts: smaller, then wrapped — never past the frame's 5 % margin
+      A.fit('[data-ave-text]');
       ave.onSeek(function (t) {
         var d = A.duration;
         var show = A.progress(t, 0, 0.4, 'easeOutCubic') * (1 - A.progress(t, d - 0.3, 0.3, 'linear'));

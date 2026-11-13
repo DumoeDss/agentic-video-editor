@@ -14,7 +14,8 @@
   "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
   "leftColor": { "type": "color", "default": "#94a3b8", "label": "Left color" },
   "accent": { "type": "color", "default": "#38bdf8", "label": "Right color" },
-  "plate": { "type": "color", "default": "#0b0f17", "label": "Card" }
+  "plate": { "type": "color", "default": "#0b0f17", "label": "Card" },
+  "scale": { "type": "number", "default": 1.15, "min": 0.5, "max": 2, "step": 0.05, "animatable": false, "label": "Size" }
 }
 </script>
 <style>
@@ -46,10 +47,13 @@
   <script>
     (function () {
       var A = ave, $ = function (s) { return document.querySelector(s); };
-      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var S = Math.max(0.5, Math.min(2, Number(A.vars.scale) || 1.15));
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 * S + 'px';
       var lv = Number(A.vars.leftValue) || 0, rv = Number(A.vars.rightValue) || 0, top = Math.max(Math.abs(lv), Math.abs(rv), 1e-9);
       var dec = function (v) { var s = String(v); return s.indexOf('.') >= 0 ? Math.min(3, s.split('.')[1].length) : 0; };
       var unit = A.vars.unit || '';
+      // long texts: smaller, then wrapped — never past the frame's 5 % margin (or out of the card)
+      A.fit('[data-ave-text]', { within: '.card' });
       ave.onSeek(function (t) {
         var d = A.duration;
         var card = A.progress(t, 0, 0.6, 'easeOutCubic');

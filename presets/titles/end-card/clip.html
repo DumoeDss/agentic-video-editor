@@ -9,7 +9,8 @@
   "subtitle": { "type": "text", "default": "THANKS FOR WATCHING", "label": "Subtitle" },
   "handle": { "type": "text", "default": "@频道名 · example.com", "label": "Handle / link" },
   "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
-  "accent": { "type": "color", "default": "#f5b942", "label": "Accent" }
+  "accent": { "type": "color", "default": "#f5b942", "label": "Accent" },
+  "scale": { "type": "number", "default": 1, "min": 0.5, "max": 2, "step": 0.05, "animatable": false, "label": "Size" }
 }
 </script>
 <style>
@@ -31,7 +32,10 @@
   <script>
     (function () {
       var A = ave, $ = function (s) { return document.querySelector(s); };
-      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var S = Math.max(0.5, Math.min(2, Number(A.vars.scale) || 1));
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 * S + 'px';
+      // long texts: smaller, then wrapped — never past the frame's 5 % margin
+      A.fit('[data-ave-text]');
       ave.onSeek(function (t) {
         var d = A.duration;
         var title = A.progress(t, 0, 1, 'easeOutCubic');

@@ -9,7 +9,8 @@
   "date": { "type": "text", "default": "2026.11.13", "label": "Date / time" },
   "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
   "accent": { "type": "color", "default": "#f97316", "label": "Accent" },
-  "corner": { "type": "text", "default": "top-left", "options": ["top-left", "top-right", "bottom-left", "bottom-right"], "label": "Corner" }
+  "corner": { "type": "text", "default": "top-left", "options": ["top-left", "top-right", "bottom-left", "bottom-right"], "label": "Corner" },
+  "scale": { "type": "number", "default": 1.2, "min": 0.5, "max": 2, "step": 0.05, "animatable": false, "label": "Size" }
 }
 </script>
 <style>
@@ -38,10 +39,13 @@
   <script>
     (function () {
       var A = ave, $ = function (s) { return document.querySelector(s); };
-      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var S = Math.max(0.5, Math.min(2, Number(A.vars.scale) || 1.2));
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 * S + 'px';
       var c = ['top-left', 'top-right', 'bottom-left', 'bottom-right'].indexOf(A.vars.corner) >= 0 ? A.vars.corner : 'top-left';
       document.body.dataset.corner = c;
       var dir = /right$/.test(c) ? 1 : -1;
+      // long texts: smaller, then wrapped — never past the frame's 5 % margin
+      A.fit('[data-ave-text]');
       ave.onSeek(function (t) {
         var d = A.duration;
         var pin = A.progress(t, 0, 0.5, 'easeOutBack');

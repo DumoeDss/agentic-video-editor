@@ -10,7 +10,8 @@
   "color": { "type": "color", "default": "#111827", "label": "Name color" },
   "plate": { "type": "color", "default": "#ffffff", "label": "Name plate" },
   "accent": { "type": "color", "default": "#2563eb", "label": "Accent" },
-  "place": { "type": "text", "default": "left", "options": ["left", "right"], "label": "Position" }
+  "place": { "type": "text", "default": "left", "options": ["left", "right"], "label": "Position" },
+  "scale": { "type": "number", "default": 1.2, "min": 0.5, "max": 2, "step": 0.05, "animatable": false, "label": "Size" }
 }
 </script>
 <style>
@@ -19,8 +20,8 @@
   .lt { position: absolute; bottom: 12rem; display: flex; flex-direction: column; }
   body[data-place="left"] .lt { left: 12rem; align-items: flex-start; }
   body[data-place="right"] .lt { right: 12rem; align-items: flex-end; }
-  .name { font-size: 4.8rem; font-weight: 800; line-height: 1.2; padding: 1rem 2.8rem; background: var(--plate); color: var(--color); white-space: nowrap; box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.3); }
-  .role { font-size: 2.6rem; font-weight: 600; line-height: 1.2; padding: 0.8rem 2.8rem; background: var(--accent); color: #fff; white-space: nowrap; }
+  .name { font-size: 5.2rem; font-weight: 800; line-height: 1.2; padding: 1rem 2.8rem; background: var(--plate); color: var(--color); white-space: nowrap; box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.3); }
+  .role { font-size: 2.8rem; font-weight: 600; line-height: 1.2; padding: 0.8rem 2.8rem; background: var(--accent); color: #fff; white-space: nowrap; }
   body[data-place="left"] .role { margin-left: 2.4rem; }
   body[data-place="right"] .role { margin-right: 2.4rem; }
 </style>
@@ -33,10 +34,13 @@
   <script>
     (function () {
       var A = ave, $ = function (s) { return document.querySelector(s); };
-      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var S = Math.max(0.5, Math.min(2, Number(A.vars.scale) || 1.2));
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 * S + 'px';
       var right = A.vars.place === 'right';
       document.body.dataset.place = right ? 'right' : 'left';
       var wipe = function (p) { return right ? 'inset(0 0 0 ' + (1 - p) * 100 + '%)' : 'inset(0 ' + (1 - p) * 100 + '% 0 0)'; };
+      // long texts: smaller, then wrapped — never past the frame's 5 % margin
+      A.fit('[data-ave-text]');
       ave.onSeek(function (t) {
         var d = A.duration;
         var name = A.progress(t, 0, 0.55, 'easeOutExpo');

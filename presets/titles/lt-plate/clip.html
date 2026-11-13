@@ -10,7 +10,8 @@
   "color": { "type": "color", "default": "#ffffff", "label": "Text color" },
   "accent": { "type": "color", "default": "#38bdf8", "label": "Accent" },
   "plate": { "type": "color", "default": "#0b0f17", "label": "Plate" },
-  "place": { "type": "text", "default": "left", "options": ["left", "center", "right"], "label": "Position" }
+  "place": { "type": "text", "default": "left", "options": ["left", "center", "right"], "label": "Position" },
+  "scale": { "type": "number", "default": 1.2, "min": 0.5, "max": 2, "step": 0.05, "animatable": false, "label": "Size" }
 }
 </script>
 <style>
@@ -22,8 +23,8 @@
   body[data-place="center"] .lt { left: 50%; transform: translateX(-50%); }
   .plate { position: relative; padding: 2rem 4rem 2.2rem 3.6rem; border-radius: 1rem; background: color-mix(in srgb, var(--plate) 82%, transparent); box-shadow: 0 1.2rem 4rem rgba(0, 0, 0, 0.35); }
   .edge { position: absolute; left: 0; top: 1.6rem; bottom: 1.6rem; width: 0.6rem; border-radius: 0 0.3rem 0.3rem 0; background: var(--accent); }
-  .name { font-size: 4.6rem; font-weight: 700; line-height: 1.2; white-space: nowrap; }
-  .role { margin-top: 0.6rem; font-size: 2.5rem; font-weight: 500; line-height: 1.25; white-space: nowrap; opacity: 0.8; }
+  .name { font-size: 5.2rem; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+  .role { margin-top: 0.6rem; font-size: 2.8rem; font-weight: 500; line-height: 1.25; white-space: nowrap; opacity: 0.8; }
 </style>
 </head>
 <body>
@@ -37,9 +38,12 @@
   <script>
     (function () {
       var A = ave, $ = function (s) { return document.querySelector(s); };
-      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 + 'px';
+      var S = Math.max(0.5, Math.min(2, Number(A.vars.scale) || 1.2));
+      document.documentElement.style.fontSize = Math.min(A.width / 1920, A.height / 1080) * 10 * S + 'px';
       var place = A.vars.place === 'right' || A.vars.place === 'center' ? A.vars.place : 'left';
       document.body.dataset.place = place;
+      // long texts: smaller, then wrapped — never past the frame's 5 % margin
+      A.fit('[data-ave-text]');
       ave.onSeek(function (t) {
         var d = A.duration;
         var open = A.progress(t, 0, 0.6, 'easeOutExpo');

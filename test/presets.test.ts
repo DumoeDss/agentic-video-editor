@@ -26,6 +26,12 @@ test('title components: one folder each, valid, no GSAP, no web fonts, no networ
     const names = info.vars.map((v) => v.name);
     assert.ok(names.some((n) => /color/i.test(n)), `${p.id}: a color var`);
     assert.ok(info.vars.every((v) => v.label), `${p.id}: every var has a label for the inspector`);
+    // one overall size for every component, and texts kept inside (ave.fit)
+    const sc = info.vars.find((v) => v.name === 'scale');
+    assert.ok(sc && sc.type === 'number' && (sc.default as number) >= 1 && (sc.default as number) <= 1.25 && sc.min === 0.5 && sc.max === 2, `${p.id}: a "scale" var 0.5–2, default 1–1.25`);
+    const text = fs.readFileSync(file, 'utf8');
+    assert.match(text, /\* 10 \* S \+ 'px'/, `${p.id}: the root size follows "scale"`);
+    assert.match(text, /A\.fit\('\[data-ave-text\]/, `${p.id}: keeps its texts inside (ave.fit)`);
     assert.ok(p.duration > 0 && p.description && p.title);
   }
   const listed = builtinPresets();
