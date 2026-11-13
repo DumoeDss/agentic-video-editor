@@ -84,6 +84,11 @@ export async function takeManualShots(outDir: string): Promise<{ made: string[];
       const seek = (f: number) => page.evaluate((x) => (window as any).__avePreview.seekExact(x), f);
       const shot = async (n: string, sel?: string) => {
         await settle();
+        // the project path in the top bar: the same in every checkout (the manual shows a user's folder)
+        await page.evaluate(() => {
+          const e = document.getElementById('pfile');
+          if (e?.textContent) e.textContent = e.textContent.replace(/^.*?([^\\/]+[\\/][^\\/]+)$/, 'D:\\我的视频\\$1');
+        });
         if (sel) await page.locator(sel).screenshot({ path: out(n), type: 'jpeg', quality: 82 });
         else await page.screenshot({ path: out(n), type: 'jpeg', quality: 82 });
       };
