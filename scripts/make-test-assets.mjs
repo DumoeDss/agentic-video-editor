@@ -51,6 +51,14 @@ make('clip-480p24.mp4', [
   '-c:a', 'aac', '-b:a', '96k', '-shortest',
 ]);
 
+// a dark, moody stand-in for live action (32 s, 1080p): slowly moving low-key light, grain and a
+// vignette — the background of the effect / title overviews (scripts/fx-overview.ts, preset-overview.ts)
+make('dark-plate.mp4', [
+  '-f', 'lavfi', '-i', 'gradients=size=1920x1080:rate=30:duration=32:c0=0x04060a:c1=0x16202e:c2=0x3b2a1a:c3=0x0b1220:n=4:speed=0.006:type=radial:seed=11',
+  '-vf', 'noise=alls=7:allf=t,vignette=angle=0.7,eq=gamma=0.9,scale=out_color_matrix=bt709,format=yuv420p',
+  '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', ...tag709,
+]);
+
 // --- images
 make('photo-mandelbrot.jpg', ['-f', 'lavfi', '-i', 'mandelbrot=size=1920x1280:start_scale=1.5', '-frames:v', '1', '-q:v', '2']);
 make('photo-gradient.png', ['-f', 'lavfi', '-i', 'gradients=size=1600x1200:n=3:seed=7', '-frames:v', '1', '-pix_fmt', 'rgb24']);

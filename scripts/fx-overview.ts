@@ -1,10 +1,10 @@
 // Overview of EVERY transition and effect as contact sheets, on different kinds of pictures (the
 // same effect looks very different on dark live action and on saturated flat graphics).
 //
-//   node scripts/fx-overview.ts [outDir] [--only name,name] [--video] [--width 1280]
+//   node scripts/fx-overview.ts [outDir] [--only name,name] [--video] [--width 1280] [--plate real-footage.mp4]
 //
 // transitions-sheet.png: one row per transition: in / middle / out (20 %, 50 %, 80 % of the window)
-//   on dark live action (frames of promo/assets/plate2.mp4 if present, else the example clip), then
+//   on dark live action (--plate, or the generated stand-in examples/assets/dark-plate.mp4), then
 //   on flat saturated graphics.
 // effects-sheet.png: one row per effect at its DEFAULT parameters (what you get when you drop it on
 //   a clip): original | effect on dark live action, flat graphics, and a bright picture.
@@ -17,7 +17,7 @@ import { dropInEffect } from '../src/plugins/effects/drop-in.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
-const positional = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--only', '--width'].includes(args[i - 1])));
+const positional = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--only', '--width', '--plate'].includes(args[i - 1])));
 const outDir = path.resolve(positional[0] ?? path.join(root, 'out', 'r7', 'overview'));
 const flag = (n: string) => args.includes(`--${n}`);
 const opt = (n: string) => {
@@ -30,7 +30,9 @@ const H = Math.round((W * 9) / 16);
 fs.mkdirSync(outDir, { recursive: true });
 const relTo = (p: string) => path.relative(outDir, p).replace(/\\/g, '/');
 const A = relTo(path.join(root, 'examples', 'assets')) + '/';
-const plate = fs.existsSync(path.join(root, 'promo', 'assets', 'plate2.mp4')) ? relTo(path.join(root, 'promo', 'assets', 'plate2.mp4')) : A + 'clip-720p30.mp4';
+// dark live action: a real clip with --plate <file> (at least 32 s), else the generated stand-in
+const plateArg = process.argv.indexOf('--plate');
+const plate = relTo(plateArg > 0 ? path.resolve(process.argv[plateArg + 1]) : path.join(root, 'examples', 'assets', 'dark-plate.mp4'));
 const fps = 30;
 
 // ------------------------------------------------------------------ pictures

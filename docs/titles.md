@@ -9,10 +9,10 @@ In the editor they fill the library's **标题组件 / Title components** and **
 kinds. Without the editor: `ave list components` and `ave list text-presets` (below).
 
 Overview of every preset on dark live-action footage and on saturated graphics:
-`node scripts/preset-overview.ts [outDir]` (default `out/preset-overview`) writes `titles-dark.png`,
-`titles-vivid.png`, `text-dark.png`, `text-vivid.png` (each preset on its way in and settled) and the
-projects that make them. The dark footage is `promo/assets/plate2.mp4` when it exists (not part of
-the repository), otherwise the test clip, darkened.
+`node scripts/preset-overview.ts [outDir] [--plate real-footage.mp4]` (default `out/preset-overview`) writes
+`titles-dark.png`, `titles-vivid.png`, `text-dark.png`, `text-vivid.png` (each preset on its way in and
+settled) and the projects that make them. The dark footage is `--plate`, or the generated stand-in
+`examples/assets/dark-plate.mp4` (`node scripts/make-test-assets.mjs`).
 
 ## Title components
 

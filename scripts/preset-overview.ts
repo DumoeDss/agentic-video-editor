@@ -1,8 +1,8 @@
 // Overview of the built-in presets: every title component (and every text animation) on two kinds of
 // background — dark footage and a saturated graphic — as contact sheets.
-//   node scripts/preset-overview.ts [outDir]          (default out/preset-overview)
-// Dark footage: promo/assets/plate2.mp4 when it exists (not part of the repository), else the test clip
-// examples/assets/clip-720p30.mp4 darkened. Writes <outDir>/titles-dark.png, titles-vivid.png,
+//   node scripts/preset-overview.ts [outDir] [--plate real-footage.mp4]     (default out/preset-overview)
+// Dark footage: --plate, else the generated stand-in examples/assets/dark-plate.mp4 (node
+// scripts/make-test-assets.mjs). Writes <outDir>/titles-dark.png, titles-vivid.png,
 // text-dark.png, text-vivid.png (and the projects that make them).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,15 +11,18 @@ import { TITLE_PRESETS, TITLES_DIR } from '../src/presets/titles.ts';
 import { TEXT_ANIMATIONS } from '../src/presets/text-animations.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
-const out = path.resolve(process.argv[2] ?? path.join(root, 'out', 'preset-overview'));
+const outArg = process.argv.slice(2).find((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--plate');
+const out = path.resolve(outArg ?? path.join(root, 'out', 'preset-overview'));
 fs.mkdirSync(out, { recursive: true });
 const rel = (p: string) => path.relative(out, p).replace(/\\/g, '/');
-const plate = path.join(root, 'promo', 'assets', 'plate2.mp4');
-const darkSrc = fs.existsSync(plate) ? plate : path.join(root, 'examples', 'assets', 'clip-720p30.mp4');
+// dark live action: a real clip with --plate <file> (at least 12 s), else the generated stand-in
+const plateArg = process.argv.indexOf('--plate');
+const plate = plateArg > 0 ? path.resolve(process.argv[plateArg + 1]) : '';
+const darkSrc = plate || path.join(root, 'examples', 'assets', 'dark-plate.mp4');
 
 const background = (kind: 'dark' | 'vivid', start: number, duration: number) =>
   kind === 'dark'
-    ? [{ type: 'video', src: rel(darkSrc), start, duration, muted: true, fit: 'cover', ...(darkSrc === plate ? {} : { filters: [{ type: 'brightness', value: 0.35 }] }) }]
+    ? [{ type: 'video', src: rel(darkSrc), start, duration, muted: true, fit: 'cover' }]
     : [
         { type: 'gradient', start, duration, gradient: { type: 'linear', angle: 135, stops: [{ offset: 0, color: '#ff2d75' }, { offset: 0.5, color: '#7c3aed' }, { offset: 1, color: '#00c2ff' }] } },
         { type: 'shape', shape: 'ellipse', start, duration, size: [900, 900], position: [1500, 260], fill: '#ffd60a', opacity: 0.85 },
