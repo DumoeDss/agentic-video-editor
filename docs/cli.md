@@ -403,7 +403,7 @@ and the difference to the CPU reference of the same stack. Disabled / neutral la
 ## list
 
 ```
-node ave.mjs list [transitions|effects|text-animations|easings|clip-types|html-drivers|grade] [--json]
+node ave.mjs list [transitions|effects|text-animations|easings|clip-types|html-drivers|components|grade] [--project p.json] [--json]
 ```
 (`list grade`: grade layer types with their parameters, the input color spaces and the hue angles of
 common colors; see [color.md](color.md).)
