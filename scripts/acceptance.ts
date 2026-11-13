@@ -2216,10 +2216,223 @@ await step('render with warm browsers (render daemon): same frames as fresh brow
 // color grading (docs/color.md): its checks live in scripts/acceptance-color.ts
 await (await import('./acceptance-color.ts')).colorSteps(step);
 
+// ------------------------------------------------------------------ lyric motion clips (the user's local JIZURA engine)
+// Skipped, with the reason, when no local copy of the engine is found (it is not part of the tool).
+const lyricEngine = (await import('../src/server/lyric-engine.ts')).locateEngine();
+const LYRIC_EXAMPLES = ['examples/lyric-motion/project.json', 'examples/lyric-motion/portrait-zh.json', 'examples/lyric-motion/full.json'];
+const lyricSkipped = () => `skipped: no local JIZURA engine — ${lyricEngine.error}`;
+
+await step('lyric motion: examples validate; errors name the lyric line, list the styles with a suggestion, say how to point to the engine; missing fonts name the face drawn instead', () => {
+  if (!lyricEngine.engine) return lyricSkipped();
+  const lines: string[] = [`engine: JIZURA ${lyricEngine.engine.version} in ${lyricEngine.engine.root} (${lyricEngine.engine.via})`];
+  for (const f of LYRIC_EXAMPLES) {
+    const j = JSON.parse(ave('validate', f, '--json', '--no-audio-check').stdout);
+    assert(j.ok, `${f}: ${JSON.stringify(j.errors)}`);
+    const fontWarn = j.warnings.find((w: any) => /uses fonts that are not available here/.test(w.message));
+    if (fontWarn) assert(/→ drawn with "[^"]+"/.test(fontWarn.message) && /"fontMap"/.test(fontWarn.message), `font warning without fallback / fix: ${fontWarn.message}`);
+    lines.push(`${f}: ok, ${j.summary.duration}s, ${j.warnings.length} warning(s)${fontWarn ? ` — fonts: ${fontWarn.message.match(/"[^"]+" \([^)]+\) → drawn with "[^"]+"/)?.[0]} …` : ''}`);
+  }
+  const r = aveMayFail('validate', 'examples/errors/lyric-motion.json');
+  assert(r.code === 1, `broken lyric project: exit ${r.code}`);
+  for (const p of [
+    /clips\[0\]\.lyrics: line 2: malformed time stamp "\[00:2\.5x\]"/,
+    /clips\[0\]\.lyrics: line 3: unclosed emphasis/,
+    /clips\[1\]\.look: unknown look \(engine style\) "noire" \(did you mean "noir"\?\); the engine \(JIZURA [\d.]+\) has: noir \(/,
+    /clips\[2\]\.lyricsFile: lyrics file not found: .*ja-markd\.lrc; did you mean "\.\.\/lyric-motion\/lyrics\/ja-marked\.lrc"\?/,
+  ])
+    assert(p.test(r.stderr), `message not matched ${p}\n${r.stderr}`);
+  lines.push(`examples/errors/lyric-motion.json: exit 1 — ${r.stderr.split('\n').slice(0, 4).map((l) => l.slice(0, 110)).join(' | ')}`);
+  // engine not found: every command says how to point to it
+  const missing = spawnSync(process.execPath, ['ave.mjs', 'validate', LYRIC_EXAMPLES[0]], { encoding: 'utf8', env: { ...process.env, AVE_LYRIC_ENGINE: path.join(outDir, 'no-such-engine') } });
+  assert(missing.status === 1 && /need a local copy of the JIZURA text-motion engine, which is not part of this tool/.test(missing.stderr) && /AVE_LYRIC_ENGINE=<folder>/.test(missing.stderr), `engine missing: exit ${missing.status} ${missing.stderr}`);
+  lines.push(`AVE_LYRIC_ENGINE=<missing folder>: exit 1 — ${missing.stderr.split('\n')[0].slice(0, 160)}…`);
+  const looks = JSON.parse(ave('list', 'lyric-looks', '--json').stdout);
+  assert(looks['lyric-looks'].length >= 20, `ave list lyric-looks: ${looks['lyric-looks'].length}`);
+  lines.push(`ave list lyric-looks: ${looks['lyric-looks'].length} styles (${looks['lyric-looks'].slice(0, 6).map((s: any) => s.key).join(', ')}, …)`);
+  return lines.join('\n');
+});
+
+await step('lyric motion determinism: every frame with 4 workers == 1 worker; shuffled == in order in two browsers (ave check); the same frame twice; warm daemon == fresh Chrome == preview', async () => {
+  if (!lyricEngine.engine) return lyricSkipped();
+  const lines: string[] = [];
+  const dir = path.join(outDir, 'lyric');
+  fs.mkdirSync(dir, { recursive: true });
+  const h4 = path.join(dir, 'hashes-p4.json');
+  const r4 = sh(process.execPath, ['scripts/frame-hashes.ts', ...LYRIC_EXAMPLES, '--parallel', '4', '--out', h4]);
+  const r1 = sh(process.execPath, ['scripts/frame-hashes.ts', ...LYRIC_EXAMPLES, '--parallel', '1', '--compare', h4], { allowFail: true });
+  assert(r1.code === 0, `4 workers vs 1 worker:\n${r1.stdout}${r1.stderr}`);
+  const frames = Object.values(JSON.parse(fs.readFileSync(h4, 'utf8')) as Record<string, { frames: number }>).reduce((n, x) => n + x.frames, 0);
+  lines.push(`frame-hashes, 4 workers (frames dealt round robin) vs 1 worker: ${frames} frames of ${LYRIC_EXAMPLES.length} projects identical (${(r4.ms / 1000).toFixed(0)} s + ${(r1.ms / 1000).toFixed(0)} s)`);
+  for (const f of LYRIC_EXAMPLES) {
+    const c = aveMayFail('check', f, '--frames', '40', '--json');
+    const j = JSON.parse(c.stdout);
+    assert(c.code === 0 && j.ok, `ave check ${f}: ${c.stdout.slice(0, 800)}`);
+    lines.push(`ave check ${path.basename(f)}: ${j.frames?.length ?? j.frames ?? '?'} frames in time order vs shuffled, two separate browsers — identical (clips: ${(j.codeClips ?? []).map((x: any) => x.id).join(', ')})`);
+  }
+  // the same frame exported twice (fresh Chrome both times), and through the warm daemon
+  const t = '7.4';
+  const a = JSON.parse(ave('frame', LYRIC_EXAMPLES[0], '--time', t, '-o', path.join(dir, 'twice-a.png'), '--hash', '--json', '--no-daemon').stdout).files[0].hash;
+  const b = JSON.parse(ave('frame', LYRIC_EXAMPLES[0], '--time', t, '-o', path.join(dir, 'twice-b.png'), '--hash', '--json', '--no-daemon').stdout).files[0].hash;
+  const d = JSON.parse(ave('frame', LYRIC_EXAMPLES[0], '--time', t, '-o', path.join(dir, 'twice-d.png'), '--hash', '--json').stdout).files[0].hash;
+  assert(a === b && b === d, `same frame: ${a} / ${b} / daemon ${d}`);
+  lines.push(`frame at ${t}s twice in a fresh Chrome and once via the warm daemon: ${a.slice(0, 16)}… (all equal)`);
+  // the preview page (a Chrome page with the GPU on, paused): same pixels as `frame`
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  await withPreview(LYRIC_EXAMPLES[0], async (url) => {
+    const browser = await launchBrowser({ gpu: true });
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+      await page.goto(`${url}/#t=${t}`);
+      let ph = '';
+      for (let i = 0; i < 90 && ph !== a; i++) {
+        await page.waitForTimeout(500);
+        ph = await page.evaluate(() => (window as any).__avePreview?.hash?.()).catch(() => '');
+      }
+      assert(ph === a, `preview hash ${ph} != frame ${a}`);
+      lines.push(`preview page (Chrome with GPU, paused at ${t}s): ${String(ph).slice(0, 16)}… == frame`);
+    } finally {
+      await browser.close();
+    }
+  });
+  return lines.join('\n');
+});
+
+await step('lyric motion: render (ffprobe), nothing leaves the machine (requests recorded; also with "network": "offline"), CPU only (no GPU browser, 4 workers)', async () => {
+  if (!lyricEngine.engine) return lyricSkipped();
+  const dir = path.join(outDir, 'lyric');
+  fs.mkdirSync(dir, { recursive: true });
+  const lines: string[] = [];
+  const out = path.join(dir, 'lyric-motion.mp4');
+  const r = sh(process.execPath, ['ave.mjs', 'render', LYRIC_EXAMPLES[0], '-o', out, '--json']);
+  const j = JSON.parse(r.stdout);
+  assert(!/network:/.test(r.stderr) && !(j.warnings ?? []).some((w: string) => /network:/.test(w)), `network warnings: ${r.stderr}`);
+  const v = JSON.parse(sh('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', out]).stdout).streams.find((s: any) => s.codec_type === 'video');
+  assert(v.width === 1920 && v.height === 1080 && parseInt(v.nb_frames, 10) === 525, `video ${v.width}x${v.height} ${v.nb_frames}`);
+  lines.push(`render ${path.basename(out)}: ${j.frames} frames 1080p in ${(j.elapsedMs / 1000).toFixed(1)} s (${j.secondsPerVideoSecond} s per video second), no network warning`);
+  // CPU only: the engine module is a CPU module, so the project keeps the GPU off and the default worker count
+  const { loadProject } = await import('../src/server/project-loader.ts');
+  const { needsGpu, launchBrowser } = await import('../src/server/browser.ts');
+  const lp = await loadProject(LYRIC_EXAMPLES[0]);
+  assert(lp.ok && !needsGpu(lp.project), 'lyric project needs the GPU?');
+  lines.push('the project runs in a Chrome without GPU (needsGpu: false), like projects without module clips');
+  // "network": "offline": every host but the local server is blocked; frames still render, nothing is reported
+  const off = path.join(dir, 'offline.json');
+  const rel = path.relative(dir, path.resolve('examples/lyric-motion/lyrics/ja-marked.lrc')).replace(/\\/g, '/');
+  fs.writeFileSync(off, fs.readFileSync(LYRIC_EXAMPLES[0], 'utf8').replace('"schemaVersion": 1,', '"schemaVersion": 1, "network": "offline",').replace('"lyrics/ja-marked.lrc"', JSON.stringify(rel)));
+  const fo = aveMayFail('frame', off, '--time', '2,9.5,14.8', '-o', path.join(dir, 'offline.png'), '--no-daemon');
+  assert(fo.code === 0 && !/network:/.test(fo.stderr), `offline frame: ${fo.code} ${fo.stderr}`);
+  lines.push('"network": "offline" (every host but the local server blocked): frames render, nothing reported');
+  // every request of the preview page (the editor, the clip, the style thumbnails) goes to the local server
+  await withPreview(LYRIC_EXAMPLES[0], async (url) => {
+    const browser = await launchBrowser({ gpu: true });
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+      const reqs: string[] = [];
+      page.on('request', (q) => reqs.push(q.url()));
+      await page.goto(`${url}/#t=3.6`);
+      await page.waitForFunction(() => (window as any).__aveEditor && document.querySelectorAll('#rows .row').length >= 2, null, { timeout: 60000 });
+      await page.waitForTimeout(3000);
+      const outside = reqs.filter((u) => !/^(data|blob|about):/.test(u) && !u.startsWith(url));
+      assert(outside.length === 0, `requests to other hosts: ${outside.join(', ')}`);
+      lines.push(`preview page: ${reqs.length} requests, all to ${url}`);
+    } finally {
+      await browser.close();
+    }
+  });
+  return lines.join('\n');
+});
+
+await step('lyric motion editor: inspector section, style picker with engine-drawn thumbnails, pick a style / drag a line marker → minimal file edits, undo byte-exact', async () => {
+  if (!lyricEngine.engine) return lyricSkipped();
+  const dir = path.join(outDir, 'lyric-editor');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'p.json');
+  const lyrics = fs.readFileSync('examples/lyric-motion/lyrics/ja-marked.lrc', 'utf8').replace(/\r\n/g, '\n');
+  const orig = [
+    '{',
+    '  // lyric editor test (acceptance)',
+    '  "schemaVersion": 1,',
+    '  "canvas": { "width": 1280, "height": 720, "fps": 30 },',
+    '  "tracks": [',
+    '    { "id": "bg", "type": "visual", "clips": [ { "id": "bg", "type": "color", "color": "#1d2340", "start": 0, "duration": 17 } ] },',
+    '    { "id": "lyrics", "type": "visual", "clips": [',
+    `      { "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 17, "lyrics": ${JSON.stringify(lyrics)}, "look": "noir", "seed": 7 }`,
+    '    ] }',
+    '  ]',
+    '}',
+  ].join('\r\n');
+  fs.writeFileSync(file, orig);
+  const lyricsOf = (text: string) => JSON.parse(text.replace(/^\s*\/\/.*$/gm, '')).tracks[1].clips[0].lyrics as string;
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  return withPreview(file, async (url) => {
+    const browser = await launchBrowser({ gpu: true });
+    const lines: string[] = [];
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
+      await page.goto(`${url}/#t=3.6`);
+      await page.waitForFunction(() => (window as any).__aveEditor && document.querySelectorAll('#rows .row').length === 2, null, { timeout: 60000 });
+      const ed = <T>(fn: string, ...args: unknown[]) => page.evaluate(([f, a]) => (window as any).__aveEditor[f as string](...(a as unknown[])), [fn, args] as const) as Promise<T>;
+      const settle = async () => {
+        await page.waitForTimeout(400);
+        await page.waitForFunction(() => !(window as any).__aveEditor.busy, null, { timeout: 30000 });
+        await page.waitForTimeout(400);
+      };
+      const rc = (await ed<any>('clipRect', 'lyric'))!;
+      await page.mouse.click(rc.left + (rc.right - rc.left) * 0.62, rc.top + 4);
+      await page.waitForSelector('.lyr-look', { timeout: 10000 });
+      const section = await page.evaluate(() => document.querySelector('#insp')!.textContent ?? '');
+      assert(/Lyric motion/.test(section) && /JIZURA/.test(section) && /not part of ave/.test(section), `inspector: ${section.slice(0, 300)}`);
+      // the style picker: a card per style, thumbnails drawn by the engine from the clip's lyrics
+      await page.click('.lyr-look');
+      await page.waitForSelector('.lyr-card');
+      const cards = await page.evaluate(() => document.querySelectorAll('.lyr-card').length);
+      await page.waitForFunction(() => document.querySelectorAll('.lyr-card .th:not(.wait)').length >= 6, null, { timeout: 90000 });
+      const drawn = await page.evaluate(() => document.querySelectorAll('.lyr-card .th:not(.wait)').length);
+      await page.screenshot({ path: path.join(outDir, 'editor-lyric-styles.png') });
+      lines.push(`style picker: ${cards} styles, ${drawn}+ thumbnails drawn by the engine (screenshot editor-lyric-styles.png)`);
+      await page.click('.lyr-card:nth-child(4)');
+      await settle();
+      const afterLook = fs.readFileSync(file, 'utf8');
+      const changed = changedLines(orig, afterLook);
+      assert(changed.length === 1 && /"look": "magenta"/.test(changed[0]) && afterLook.replace('"magenta"', '"noir"') === orig, `style edit: ${changed.join(' / ')}`);
+      lines.push(`picked "magenta": one value changed in the file`);
+      await page.keyboard.press('Control+z');
+      await settle();
+      assert(fs.readFileSync(file, 'utf8') === orig, 'undo of the style: bytes differ');
+      lines.push('undo: the file is byte-identical to before');
+      // drag the marker of lyric line 4 ([00:03.40]) half a second later: its stamp is rewritten, nothing else
+      const rc2 = (await ed<any>('clipRect', 'lyric'))!;
+      const pps = (rc2.right - rc2.left) / 17;
+      const y = rc2.top + (rc2.bottom - rc2.top) * 0.7;
+      const x = rc2.left + 3.4 * pps;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 0.25 * pps, y, { steps: 3 });
+      await page.mouse.move(x + 0.5 * pps, y, { steps: 3 });
+      await page.mouse.up();
+      await settle();
+      const afterDrag = fs.readFileSync(file, 'utf8');
+      const row4 = lyricsOf(afterDrag).split('\n')[3];
+      assert(/^\[00:03\.(8|9)\d\]\*名前\*/.test(row4), `dragged line: ${row4}`);
+      assert(changedLines(orig, afterDrag).length === 1 && lyricsOf(afterDrag).split('\n').filter((l, i) => l !== lyrics.split('\n')[i]).length === 1, 'the drag changed more than that time stamp');
+      lines.push(`dragged the marker of line 4 by ~0.5 s: "${row4.slice(0, 12)}…" (only that time stamp changed)`);
+      await page.keyboard.press('Control+z');
+      await settle();
+      assert(fs.readFileSync(file, 'utf8') === orig, 'undo of the drag: bytes differ');
+      lines.push('undo: byte-identical');
+      await page.screenshot({ path: path.join(outDir, 'editor-lyric.png') });
+    } finally {
+      await browser.close();
+    }
+    return lines.join('\n');
+  });
+});
+
 await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {
   const base = 'out/compat/baseline-keep.json';
   if (!fs.existsSync(base)) return 'skipped (no baseline file out/compat/baseline-keep.json)';
-  const files = ['examples/demo.json', 'examples/features.json', 'examples/transitions.json', ...(fs.existsSync('promo/promo.json') ? ['promo/promo.json'] : [])];
+  // the projects the baseline covers (the lyric motion examples are new: not in it)
+  const files = Object.keys(JSON.parse(fs.readFileSync(base, 'utf8'))).filter((f) => fs.existsSync(f));
   const r = sh(process.execPath, ['scripts/frame-hashes.ts', ...files, '--parallel', '2', '--compare', base], { allowFail: true });
   assert(r.code === 0, r.stdout + r.stderr);
   return r.stdout.trim().split('\n').filter((l) => /identical|differ/.test(l)).join('\n');

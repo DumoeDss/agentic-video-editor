@@ -598,6 +598,7 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
           for (const k of ['fx', 'timing', 'colors']) if ((p0.project as any)[k]) project[k] = { ...s.sb.J.defaultProject()[k], ...(p0.project as any)[k] };
           s.plan = s.sb.J.plan(project, p0.beats?.length ? { beats: p0.beats } : null);
           if (!p0.transparent) s.R.paper(s.plan.W, s.plan.H);
+          s.last = undefined; // another style: never the previous picture
           draw(s, g, o.t, o.width, o.height);
           out[style] = c.toDataURL('image/png');
           o.onThumb?.(style, out[style]);

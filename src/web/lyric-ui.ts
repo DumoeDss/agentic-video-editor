@@ -53,7 +53,8 @@ function css(): void {
   styled = true;
   const s = document.createElement('style');
   s.textContent = `
-  .lyr-look { width: 100%; justify-content: space-between; border-color: var(--line2); background: var(--s2); color: var(--text); height: 26px; }
+  .lyr-look { width: 100%; min-width: 0; justify-content: space-between; border-color: var(--line2); background: var(--s2); color: var(--text); height: 26px; }
+  .lyr-look span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .lyr-pop { position: fixed; z-index: 30; width: 560px; max-height: 70vh; overflow: auto; padding: 8px; border-radius: 10px; background: var(--s1); border: 1px solid var(--line2); box-shadow: 0 12px 40px rgba(0,0,0,.5); display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .lyr-card { display: flex; flex-direction: column; gap: 3px; padding: 4px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; background: transparent; color: var(--text2); text-align: left; font: inherit; }
   .lyr-card:hover { background: var(--s3); color: var(--text); }
@@ -114,6 +115,8 @@ function stylePicker(h: LyricHost, c: RClip): HTMLElement {
     pop.style.setProperty('--ar', `${bw} / ${bh}`);
     if (portrait) pop.style.gridTemplateColumns = 'repeat(5, 1fr)';
     const t = thumbTime(h, c);
+    // a text layer is shown over a mid-grey checkerboard (dark and light text both read); a full picture covers it
+    const bg = (u: string) => `url(${u}) center / cover no-repeat, repeating-conic-gradient(#5a5f69 0 25%, #737883 0 50%) 0 0 / 14px 14px`;
     const key = (s: string) => `${c.asset}|${JSON.stringify(c.props.params?.project ?? {})}|${c.props.params?.lyrics ?? ''}|${c.props.mode}|${t.toFixed(2)}|${s}|${portrait}`;
     const cards = new Map<string, HTMLElement>();
     const want: string[] = [];
@@ -121,7 +124,7 @@ function stylePicker(h: LyricHost, c: RClip): HTMLElement {
       const card = el('button', `lyr-card${s.key === cur ? ' on' : ''}`);
       const th = el('div', 'th');
       const have = thumbs.get(key(s.key));
-      if (have) th.style.backgroundImage = `url(${have})`;
+      if (have) th.style.background = bg(have);
       else {
         th.classList.add('wait');
         want.push(s.key);
@@ -169,7 +172,7 @@ function stylePicker(h: LyricHost, c: RClip): HTMLElement {
           const e = cards.get(s);
           if (e) {
             e.classList.remove('wait');
-            e.style.backgroundImage = `url(${url})`;
+            e.style.background = bg(url);
           }
         },
       });
@@ -214,7 +217,7 @@ export function lyricSection(h: LyricHost, c: RClip, field: (lbl: string, input:
     s.onchange = () => set(k, s.value, k);
     return s;
   };
-  sec.append(field('Mode', sel('mode', [['layer', 'text layer (transparent)'], ['full', 'full picture']], c.props.mode ?? 'layer')));
+  sec.append(field('Mode', sel('mode', [['layer', 'layer'], ['full', 'full picture']], c.props.mode ?? 'layer')));
   sec.append(field('Language', sel('lang', [['auto', 'auto'], ['ja', '日本語'], ['zh-Hans', '简体中文'], ['zh-Hant', '繁體中文'], ['ko', '한국어'], ['en', 'English']], c.props.lang ?? 'auto')));
   const off = el('input') as HTMLInputElement;
   off.type = 'number';

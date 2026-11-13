@@ -70,8 +70,8 @@ from the user's machine (see below).
 The fonts JIZURA's styles name (Noto Sans JP, Noto Serif JP, Dela Gothic One, Zen Kaku Gothic New, Zen
 Old Mincho, Kaisei Tokumin, M PLUS Rounded 1c, Mochiy Pop One, DotGothic16, Yuji Syuku, IBM Plex Mono,
 IBM Plex Sans JP and others) are not included either; they are distributed by their authors under the
-SIL Open Font License 1.1. Users who want them provide local font files (project `"fonts"` or the font
-map in `ave.config.json`).
+SIL Open Font License 1.1. Users who want them provide local font files (the project's `"fonts"` or
+`"fontMap"`).
 
 JIZURA's LICENSE file (version 0.13.0), in full:
 
