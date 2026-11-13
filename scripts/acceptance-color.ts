@@ -73,7 +73,32 @@ const gradedFilm = () =>
     textGrade: [{ type: 'primary', gain: [1, 0.85, 0.7, 1] }],
     adj: { grade: [{ type: 'primary', saturation: 0.85, temperature: 6 }], filters: [{ type: 'filmGrain', amount: 0.15 }], opacity: 0.9 },
   });
-const hashes = (f: string, frames: string, extra: string[] = []) => (JSON.parse(ave('frame', f, '--time', frames, '-o', path.join(dir, `${path.basename(f, '.json')}.png`), '--hash', '--json', ...extra).stdout).files as any[]).map((x) => x.hash as string);
+const hashes = (f: string, frames: string, extra: string[] = [], name = path.basename(f, '.json')) => (JSON.parse(ave('frame', f, '--time', frames, '-o', path.join(dir, `${name}.png`), '--hash', '--json', ...extra).stdout).files as any[]).map((x) => x.hash as string);
+const png = (name: string, f: number) => path.join(dir, `${name}_f${String(f).padStart(5, '0')}.png`);
+
+/** Pixels (RGB) that differ between two pictures of the same size, and the largest difference. */
+function pxDiff(a: Buffer, b: Buffer): { n: number; max: number } {
+  let n = 0;
+  let max = 0;
+  for (let i = 0; i < a.length; i += 3) {
+    const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+    if (d) {
+      n++;
+      max = Math.max(max, d);
+    }
+  }
+  return { n, max };
+}
+/**
+ * Graded frames from two browser instances: identical, or (GPU driver; docs/color.md, "Reproducibility")
+ * a few pixels one code apart. Returns a description; throws when they differ by more.
+ */
+const GPU_TOLERANCE = 0.0005;
+function sameGraded(what: string, a: Buffer, b: Buffer, pixels: number): string {
+  const d = pxDiff(a, b);
+  assert(d.max <= 1 && d.n <= pixels * GPU_TOLERANCE, `${what}: ${d.n} pixels differ, by up to ${d.max} codes`);
+  return d.n ? `${d.n} px one code apart` : 'identical';
+}
 
 export async function colorSteps(step: Step): Promise<void> {
   fs.mkdirSync(dir, { recursive: true });
@@ -96,44 +121,58 @@ export async function colorSteps(step: Step): Promise<void> {
     assert(h0.join() === h1.join(), `neutral grades changed pixels: ${h0.map((x) => x.slice(0, 8))} vs ${h1.map((x) => x.slice(0, 8))}`);
     lines.push(`3 frames: no grade == neutral primary layers on the video / text / adjustment layer + "colorSpace": "rec709" (sha256 ${h0.map((x) => x.slice(0, 10)).join(', ')})`);
     const graded = write('graded.json', gradedFilm());
-    const warm = hashes(graded, '10f,45f,80f');
-    const fresh = hashes(graded, '10f,45f,80f', ['--no-daemon']);
-    assert(warm.join() === fresh.join(), `warm daemon ${warm} != fresh Chrome ${fresh}`);
+    const FR = [10, 45, 80];
+    const warm = hashes(graded, '10f,45f,80f', [], 'graded-warm');
+    const fresh = hashes(graded, '10f,45f,80f', ['--no-daemon'], 'graded-fresh');
     assert(warm.join() !== h0.join(), 'the grades changed nothing');
-    lines.push(`graded film (source-domain clip grade with detail + effect layer, layer grade on a title, GPU-resident adjustment layer with grain at 0.9): warm daemon == fresh Chrome`);
+    const wf = FR.map((f, i) => (warm[i] === fresh[i] ? 'identical' : sameGraded(`frame ${f}, warm daemon vs fresh Chrome`, rawRgb(png('graded-warm', f)), rawRgb(png('graded-fresh', f)), 1280 * 720)));
+    lines.push(`graded film (source-domain clip grade with detail + effect layer, layer grade on a title, GPU-resident adjustment layer with grain at 0.9), warm daemon vs fresh Chrome, frames 10/45/80: ${wf.join(' / ')}`);
     // the preview (paused) shows the same pixels
     const { launchBrowser } = await import('../src/server/browser.ts');
+    const pv: string[] = [];
     await withPreview(graded, async (url) => {
       const browser = await launchBrowser({ gpu: true });
       try {
         const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
         await page.goto(url);
         await page.waitForFunction(() => (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
-        for (const [i, f] of [10, 45, 80].entries()) {
+        for (const [i, f] of FR.entries()) {
           const h = await page.evaluate(async (fr) => {
             await (window as any).__avePreview.seekExact(fr);
             return (window as any).__avePreview.hash();
           }, f);
-          assert(h === warm[i], `preview frame ${f}: ${h.slice(0, 12)} != export ${warm[i].slice(0, 12)}`);
+          if (h === warm[i]) {
+            pv.push('identical');
+            continue;
+          }
+          const url64: string = await page.evaluate(() => (document.getElementById('canvas') as HTMLCanvasElement).toDataURL('image/png'));
+          const file = png('graded-preview', f);
+          fs.writeFileSync(file, Buffer.from(url64.split(',')[1], 'base64'));
+          pv.push(sameGraded(`preview frame ${f} vs export`, rawRgb(file), rawRgb(png('graded-warm', f)), 1280 * 720));
         }
       } finally {
         await browser.close();
       }
     });
-    lines.push('preview (paused) == export for frames 10/45/80');
+    lines.push(`preview (paused) vs export, frames 10/45/80: ${pv.join(' / ')}`);
     // lossless render: the frame of the video equals the RGBA → I420 conversion of the exported PNG
     const { rgbaToI420 } = await import('../src/render/yuv.ts');
     const ll = path.join(dir, 'graded-lossless.mp4');
     ave('render', graded, '-o', ll, '--from', '44f', '--to', '47f', '--crf', '0', '--no-audio');
     const yuv = spawnSync('ffmpeg', ['-v', 'error', '-i', ll, '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-'], { maxBuffer: 1 << 28 }).stdout as Buffer;
     const fsz = 1280 * 720 * 1.5;
-    const rgba = spawnSync('ffmpeg', ['-v', 'error', '-i', path.join(dir, 'graded_f00045.png'), '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 28 }).stdout as Buffer;
-    const ref = rgbaToI420(new Uint8Array(rgba), 1280, 720);
     const got = yuv.subarray(1 * fsz, 2 * fsz);
-    let diff = 0;
-    for (let i = 0; i < fsz; i++) if (ref[i] !== got[i]) diff++;
-    assert(diff === 0, `lossless render frame 45 differs from the PNG in ${diff} bytes`);
-    lines.push('lossless render (GPU-resident frame, YUV on the GPU): frame 45 byte-identical to the exported PNG');
+    const rgba = spawnSync('ffmpeg', ['-v', 'error', '-i', png('graded-warm', 45), '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 28 }).stdout as Buffer;
+    const ref = rgbaToI420(new Uint8Array(rgba), 1280, 720);
+    let n = 0;
+    let max = 0;
+    for (let i = 0; i < fsz; i++)
+      if (ref[i] !== got[i]) {
+        n++;
+        max = Math.max(max, Math.abs(ref[i] - got[i]));
+      }
+    assert(max <= 1 && n <= fsz * GPU_TOLERANCE, `lossless render frame 45 differs from the exported PNG in ${n} bytes (up to ${max})`);
+    lines.push(`lossless render (GPU-resident frame, YUV on the GPU), frame 45 vs the exported PNG in I420: ${n ? `${n} bytes one step apart` : 'byte-identical'}`);
     return lines.join('\n');
   });
 

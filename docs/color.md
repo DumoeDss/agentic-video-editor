@@ -148,6 +148,15 @@ before anything else, as before, and enter the grade as `rec709`. Not supported:
 - The output is quantized to 8 bits once, with **dither**: ±0.5 LSB of uniform noise from an integer hash of
   (pixel, frame, clip) — the same on every GPU, the same in the preview and the export. A value within
   0.01 LSB of an 8-bit code is not dithered, so 8-bit material passes a neutral path unchanged.
+- **Reproducibility.** Within one browser the same frame always gives the same pixels, and the preview,
+  `ave frame` and `ave render` run the same shaders. Across browser instances on a hardware GPU a graded
+  frame is usually bit-identical, but not always: on an NVIDIA GPU (Direct3D 11 through ANGLE), about
+  3 % of the graded frames rendered in a new browser (4 of ~130 in the tests) came out with 17–130 of
+  the 921 600 pixels one code apart. The input texture, the shader text and the uniforms were the
+  same; a float result one bit off flips a dithered (or rounded) code when it sits right at the
+  threshold. The grade uses no random or uninitialized data, and the variation was never seen within
+  one browser (the cause is below the WebGL API). The acceptance checks therefore compare graded frames across browsers with a
+  tolerance (at most one code, at most 0.05 % of the pixels) and print how many pixels differed.
 - 8-bit boundaries that remain, because compositing is 8-bit canvas: between a graded clip and the
   layers it is composited with, between two stacked adjustment layers, and the final frame. Each one is
   dithered, so none of them bands.
@@ -155,7 +164,7 @@ before anything else, as before, and enter the grade as `rec709`. Not supported:
   control: max error ≈ 1e-5 in ACEScct, the 8-bit output within one code), and the **banding proof** — a
   ramp through *offset −2.5 stops → contrast 1.25 → offset +2.2 stops*: as one float chain the local mean
   stays within 0.11 codes of the ideal curve with no missing codes; the same layers with 8-bit pictures
-  between them miss 121 of 211 codes (the measure sees the bands).
+  between them miss 120 of 218 codes (the measure sees the bands).
 - H.264 at 8 bits can smooth away part of a 1-LSB dither in flat areas; a 10-bit export is not part of
   this round.
 
