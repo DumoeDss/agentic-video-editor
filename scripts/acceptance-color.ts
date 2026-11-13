@@ -207,17 +207,28 @@ export async function colorSteps(step: Step): Promise<void> {
     const off = rawRgb(path.join(dir, 'off.png'));
     const sp = rawRgb(path.join(dir, 'split.png'));
     const plainF = rawRgb(path.join(dir, 'nograde.png'));
-    let leftDiff = 0;
-    let offDiff = 0;
-    for (let y = 0; y < 720; y++)
-      for (let x = 0; x < 600; x++)
-        for (let c = 0; c < 3; c++) {
-          const i = (y * 1280 + x) * 3 + c;
-          leftDiff = Math.max(leftDiff, Math.abs(sp[i] - off[i]));
-          offDiff = Math.max(offDiff, Math.abs(off[i] - plainF[i]));
-        }
-    assert(leftDiff === 0 && offDiff === 0, `split left ≠ off (${leftDiff}) or off ≠ no grade (${offDiff})`);
-    lines.push('--grade off == the same film without its "grade" fields; --grade split: left half == off');
+    // max difference and number of differing values (left 600 px); separate renders of a GPU frame
+    // (here the grain of the adjustment layer, no grade at all) may differ by one code on a few
+    // pixels (docs/color.md, "Reproducibility")
+    const cmp = (x: Buffer, y: Buffer) => {
+      let max = 0;
+      let n = 0;
+      for (let yy = 0; yy < 720; yy++)
+        for (let xx = 0; xx < 600; xx++)
+          for (let c = 0; c < 3; c++) {
+            const i = (yy * 1280 + xx) * 3 + c;
+            const d = Math.abs(x[i] - y[i]);
+            if (d) n++;
+            max = Math.max(max, d);
+          }
+      return { max, n };
+    };
+    const left = cmp(sp, off);
+    const offd = cmp(off, plainF);
+    const ok = (d: { max: number; n: number }) => d.max <= 1 && d.n <= 600 * 720 * 3 * 0.0005;
+    assert(ok(left) && ok(offd), `split left vs off ${JSON.stringify(left)}, off vs no grade ${JSON.stringify(offd)}`);
+    const say = (d: { max: number; n: number }) => (d.n ? `${d.n} values one code apart` : 'identical');
+    lines.push(`--grade off vs the same film without its "grade" fields: ${say(offd)}; --grade split, left half vs off: ${say(left)}`);
     const lg = ave('list', 'grade').stdout;
     assert(/123°\s+skin tone line/.test(lg) && /slog3-sgamut3cine/.test(lg) && /gain: \[R, G, B, master\]/.test(lg), lg.slice(0, 500));
     lines.push('ave list grade: layers with parameters, color spaces, hue angle table');
