@@ -58,8 +58,10 @@ ave frame film.json --time 4.2 --boxes -o out/f.png
 `--sheet auto` takes one thumbnail just after every clip start and one in the middle of every transition,
 each labeled with why — the frames where things go wrong. `--waveform` adds the mixed audio under the
 sheet. `--boxes` draws every clip's box and the glyph area of texts; red boxes overlap or leave the canvas.
-`--time` gives full-size frames (repeat it or give a comma list). Frames are exact: what you see is what
-the render will be.
+`--time` gives full-size frames (repeat it or give a comma list); with several times the files are named
+`out/f_f00126.png` … (frame numbers), with one time exactly `-o`. `--width` is the width of **each
+thumbnail** of a sheet (default 400 px; the sheet is `--cols` (4) thumbnails wide), not of the whole
+sheet. Frames are exact: what you see is what the render will be.
 
 Look for: text that is hard to read (bright or busy picture behind it), elements that collide, empty
 frames at transitions, a title that shows before its animation (HTML clips: see `ave guide checklist`),
@@ -76,6 +78,11 @@ Every visible clip with its box in canvas pixels after position, anchor, scale a
 measured text (`ink` = where the glyphs really are). Warnings name overlaps and text past an edge, with
 the pixels. Fix by moving `position`, setting `anchor`, a smaller `fontSize`, or `maxWidth` to wrap.
 
+What `layout` does not see: the **picture content**. It compares clip boxes, so a text over a logo, a sign
+or lettering that is part of the footage, or over a bright sky, is "no overlap" — check those on the
+frames. A full-frame or full-width background (≥ 90 % of the canvas, e.g. a gradient scrim behind
+captions) and an element fully inside another (a text on its card) are not reported as overlaps.
+
 ## audio — the sound, in numbers
 
 ```sh
@@ -88,6 +95,12 @@ Read `output`: integrated loudness (target −14 LUFS for online video) and true
 whole mix quiet or loud → `"audio": { "loudness": -14 }` on the project; music covers the voice →
 `"duck": { "under": "voice", "amount": -12 }` on the music track, or volume keyframes; clicks or abrupt
 ends → `fadeIn` / `fadeOut` on the audio clip.
+
+`ave audio` measures the project **up to its duration** (the end of the last picture, or `duration`): to
+hear a whole song in a test project, make the project as long as the song. `volume` is a linear factor:
+`0.5` ≈ −6 dB, `2` ≈ +6 dB (it may be above 1). Sound effects at `volume` 1 are often too quiet under
+music: compare their line in `clips` with the music's — a whoosh or a hit should be about as loud as the
+music at that moment (within ±3 LU) — and raise `volume` until it is.
 
 ## scope — grading by numbers (scope, color sample)
 
@@ -103,7 +116,9 @@ ave frame film.json --time 4.2 --grade split -o out/ab.png
 (the color of shadows, midtones, highlights — "neutral" is the goal for a neutral scene), `skin`. Order of
 work: exposure and balance per shot (`offset`, `temperature`/`tint`) → black and white points (`lift`,
 `gain`) → contrast, saturation → a look on a second layer or an adjustment layer. `--grade split` shows
-before | after in one frame. Details: `docs/color.md`.
+before | after in one frame. `--grade off` leaves out every `grade` stack (on clips and on adjustment
+layers) and the input color spaces; `filters` (grain, vignette, a look used as a filter) stay on.
+Details: `ave guide ref color`.
 
 ## check — same frames everywhere
 

@@ -5,10 +5,31 @@ import path from 'node:path';
 import { TOOL_ROOT } from '../../server/paths.ts';
 import { EXIT, UsageError, out, parse, printJson } from '../util.ts';
 
-export const usage = 'ave guide [<topic> [<section>]] [--list] [--path] [--json]';
+export const usage = 'ave guide [<topic> [<section>]] | ave guide ref [<doc> [<heading>]]  [--list] [--path] [--json]';
 
 const MAIN = path.join(TOOL_ROOT, 'docs', 'agent-guide.md');
 const DIR = path.join(TOOL_ROOT, 'docs', 'agent');
+const DOCS = path.join(TOOL_ROOT, 'docs');
+
+/** The reference documents (docs/*.md: schema, cli, color …): `ave guide ref <name>`. */
+export function guideRefs(): Array<{ id: string; title: string; file: string }> {
+  return fs
+    .readdirSync(DOCS)
+    .filter((f) => f.endsWith('.md') && f !== 'agent-guide.md')
+    .sort()
+    .map((f) => ({ id: f.slice(0, -3), file: path.join(DOCS, f), title: titleOf(read(path.join(DOCS, f))) }));
+}
+
+/** One "## " (or "### ") part of a document whose heading contains the words asked for. */
+function partOf(text: string, want: string): string | undefined {
+  const w = want.toLowerCase();
+  for (const level of ['## ', '### ']) {
+    const parts = text.split(new RegExp(`^(?=${level})`, 'm')).filter((p) => p.startsWith(level));
+    const hit = parts.find((p) => p.split('\n')[0].toLowerCase().includes(w));
+    if (hit) return level === '## ' ? hit : hit.split(/^(?=##? )/m)[0];
+  }
+  return undefined;
+}
 
 export interface GuideTopic {
   id: string;
@@ -36,10 +57,21 @@ export function guideTopics(): GuideTopic[] {
 }
 
 /** The text to print: the main guide, a topic, or one "## " section of a topic. */
-export function guideText(topic?: string, section?: string): { file: string; title: string; text: string } {
+export function guideText(topic?: string, section?: string, heading?: string): { file: string; title: string; text: string } {
   if (!topic) {
     const text = read(MAIN);
     return { file: MAIN, title: titleOf(text), text };
+  }
+  if (topic.toLowerCase() === 'ref') {
+    const refs = guideRefs();
+    if (!section) return { file: DOCS, title: 'Reference documents', text: `# Reference documents (ave guide ref <name> [<heading words>])\n\n${refs.map((r) => `- ${r.id.padEnd(14)} ${r.title}`).join('\n')}\n` };
+    const r = refs.find((x) => x.id === section.toLowerCase());
+    if (!r) throw new UsageError(`no reference document "${section}"; documents: ${refs.map((x) => x.id).join(', ')}`);
+    const text = read(r.file);
+    if (!heading) return { file: r.file, title: r.title, text };
+    const part = partOf(text, heading);
+    if (!part) throw new UsageError(`no heading with "${heading}" in ${r.id}; headings: ${[...text.matchAll(/^##+ (.+)$/gm)].map((m) => m[1]).slice(0, 40).join(' · ')}`);
+    return { file: r.file, title: part.split('\n')[0].replace(/^#+ /, ''), text: part.trimEnd() + '\n' };
   }
   const topics = guideTopics();
   const t = topics.find((x) => x.id === topic.toLowerCase());
@@ -57,17 +89,18 @@ export function guideText(topic?: string, section?: string): { file: string; tit
 
 export async function guideCmd(argv: string[]): Promise<number> {
   const { values, positionals } = parse(argv, { list: { type: 'boolean' }, path: { type: 'boolean' }, json: { type: 'boolean' } }, usage);
-  if (positionals.length > 2) throw new UsageError(`too many arguments\nusage: ${usage}`);
+  if (positionals.length > (positionals[0]?.toLowerCase() === 'ref' ? 3 : 2)) throw new UsageError(`too many arguments\nusage: ${usage}`);
   if (values.list) {
     const topics = guideTopics();
-    if (values.json) printJson({ main: MAIN, topics: topics.map(({ id, title, sections }) => ({ id, title, sections })) });
+    if (values.json) printJson({ main: MAIN, topics: topics.map(({ id, title, sections }) => ({ id, title, sections })), refs: guideRefs().map(({ id, title }) => ({ id, title })) });
     else {
       out(`ave guide              ${titleOf(read(MAIN))} (the short version)`);
       for (const t of topics) out(`ave guide ${t.id.padEnd(12)} ${t.title}${t.sections.length ? `\n    sections: ${t.sections.join(', ')}` : ''}`);
+      out(`ave guide ref <doc>    the full reference: ${guideRefs().map((r) => r.id).join(', ')}`);
     }
     return EXIT.OK;
   }
-  const g = guideText(positionals[0], positionals[1]);
+  const g = guideText(positionals[0], positionals[1], positionals[2]);
   if (values.json) printJson({ topic: positionals[0] ?? null, section: positionals[1] ?? null, file: g.file, title: g.title, text: g.text });
   else if (values.path) out(g.file);
   else process.stdout.write(g.text.endsWith('\n') ? g.text : g.text + '\n');

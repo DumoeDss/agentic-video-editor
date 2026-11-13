@@ -12,7 +12,7 @@ Start native; reach for code only when native clips cannot do it. Three costs de
 | text features: `animIn`/`animOut`, `counter`, `highlight`, `underline`, rich text runs | animated words, numbers that count, emphasis | fast | identical | fields; 16 presets in the editor's library |
 | transitions (`transitionIn`) | cuts between shots or scenes | 2D: fast; GPU: a few ms | identical | type + duration |
 | `filters` on a clip | blur, shadow, glow, grain, looks on one clip | 2D: fast; GPU: a pass each | identical | parameters |
-| `adjustment` clip | one look over everything below it (a whole-film grade, a flash) | one pass per filter over the frame | identical | one clip for the film |
+| `adjustment` clip | one look over everything below it (a whole-film grade, a flash) — on a track above the footage and below titles | one pass per filter over the frame | identical | one clip for the film |
 | `grade` (primary / effect layers) | exposure, balance, contrast, looks — read with `ave scope` | GPU, float | identical | numbers; the editor's color page |
 | `mask`, `motionBlur`, 3D tilt (`rotateX/Y`) | reveals, video inside text, real motion blur, cards turning | mask: cheap; motion blur: × samples while moving; tilt: CPU, 30–60 ms for a full frame | identical | fields |
 | `comp` | a reusable piece in its own project file (a screen recording with its own titles) | as its content | identical | its own file |
@@ -31,18 +31,18 @@ Start native; reach for code only when native clips cannot do it. Three costs de
   comparison cards, lists, credits): `ave list components`; copy the folder `presets/titles/<id>/` next to
   the project (`components/<id>/`) and give `vars` (`ave guide recipes lower-third`). The editor's library
   does the copy itself. Text animation presets: `ave list text-presets` (the fields to merge into a text clip).
-- **HTML clip rules** (`docs/html-clips.md`): animation must be a function of the clip time — CSS
+- **HTML clip rules** (`ave guide ref html-clips`): animation must be a function of the clip time — CSS
   animations, a GSAP timeline, or your own `ave.onSeek(t => …)`. No timers, no wall clock, no network
   (files next to the HTML file), no GSAP callbacks that write the page. Run `ave check`.
-- **Module clips** (`docs/modules.md`): `export function render(ctx)` draws the frame for `ctx.time`; keep
+- **Module clips** (`ave guide ref modules`): `export function render(ctx)` draws the frame for `ctx.time`; keep
   state derivable from the time, or declare `sequential`. 2D-only modules: `"gpu": false` (no GPU needed,
   4 render workers).
-- **Lyric motion** (`docs/lyric-motion.md`) needs the user's local copy of the lyric-motion engine:
+- **Lyric motion** (`ave guide ref lyric-motion`) needs the user's local copy of the lyric-motion engine:
   `AVE_LYRIC_ENGINE=<folder>` or `"lyricEngine"` in `ave.config.json`; `ave list lyric-looks` lists its
   styles. Without it, use text clips per line (`ave guide recipes lyric-video`).
 - **Effects.** `ave list effects` / `ave list transitions` show every one with its category, engine (2d /
   gpu) and parameters. Items marked `legacy` have a better replacement — use the replacement (`softWipe`
   not `wipe`, `push` not `slide`, `filmGrain` not `grain`, `lensVignette` not `vignette`, `softBlur` not `blur`).
 - **Imported components**: `ave import hyperframes <name>` turns a component of the public hyperframes
-  registry into an HTML clip preset (`docs/hyperframes.md`). Most need GSAP; check the result with
+  registry into an HTML clip preset (`ave guide ref hyperframes`). Most need GSAP; check the result with
   `ave check`.

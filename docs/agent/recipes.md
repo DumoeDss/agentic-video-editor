@@ -5,7 +5,7 @@ relative to the project file (`media/clip.mp4` …). Every recipe is checked by 
 the acceptance. One recipe: `ave guide recipes <id>`.
 
 Ids: `opening-title` · `lower-third` · `subtitles` · `beat-cut` · `picture-in-picture` · `split-screen` ·
-`ken-burns` · `duck-music` · `film-grade` · `film-look` · `data-chart` · `lyric-video` · `end-card`
+`ken-burns` · `duck-music` · `music-edit` · `film-grade` · `film-look` · `data-chart` · `lyric-video` · `end-card`
 
 ## opening-title — opening title over footage
 
@@ -234,10 +234,46 @@ The music track goes down 12 dB while the voice track has sound; the master brin
 Check with `ave audio`: the `music` lane must drop while `voice` speaks; voice about 10 dB above the
 music. Without a voice track, keyframe the music: `"volume": [{ "t": 2.8, "v": 0.8 }, { "t": 3.2, "v": 0.25 }]`.
 
+## music-edit — a long song cut short, its final hit on the end card
+
+Two clips of the same song on one track: the opening, then a jump to the song's ending, joined by a short
+crossfade. The song's last hit is at 13.5 s in the file; clip B starts at 5 s with `in` 9, so file time
+13.5 plays at 5 + (13.5 − 9) = **9.5 s** — the marker `end` puts the end card there. Make the jump
+where both places are at the same point of a bar (the difference of the two file times is a whole number
+of bars), so the cut is not heard. Find the hits on `ave frame … --waveform` or in `ave audio`'s levels.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "markers": { "end": 9.5 },
+  "audio": { "loudness": -14 },
+  "tracks": [
+    { "id": "shots", "type": "visual", "sequence": true, "clips": [
+      { "id": "s1", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 5, "muted": true },
+      { "id": "s2", "type": "video", "src": "media/clip2.mp4", "end": "@end", "muted": true },
+      { "id": "end-card", "type": "group", "duration": 2.5, "fadeOut": 0.8, "clips": [
+        { "type": "color", "color": "#0f172a" },
+        { "id": "end-name", "type": "text", "text": "品牌名 BRAND", "fontSize": 96, "fontWeight": 800, "animIn": { "type": "pop", "duration": 0.4 } }
+      ] }
+    ] },
+    { "id": "music", "type": "audio", "clips": [
+      { "id": "song-a", "type": "audio", "src": "media/music.mp3", "start": 0, "in": 0, "duration": 5, "fadeIn": 0.3 },
+      { "id": "song-b", "type": "audio", "src": "media/music.mp3", "start": 5, "in": 9, "duration": 7, "crossfade": 0.3, "fadeOut": 1.5 }
+    ] }
+  ]
+}
+```
+
+Check: `ave audio` (no jump in the levels at 5 s), `ave frame … --sheet auto --waveform` (the hit under
+the end card's first frame). The film is as long as its pictures: the song's tail after 12 s is cut —
+end the music with the picture (`fadeOut`).
+
 ## film-grade — one grade for the whole film
 
 Balance each shot on its own clip first (exposure `offset` in stops, `temperature`), then one adjustment
-layer on the top track for the look. Read `ave scope` before and after.
+layer for the look on a track **above the footage and below the titles** (an adjustment layer works on
+everything below it: titles above it stay clean). Read `ave scope` before and after.
 
 ```jsonc project
 {
@@ -254,6 +290,9 @@ layer on the top track for the look. Read `ave scope` before and after.
         { "type": "primary", "name": "base", "contrast": 1.08, "saturation": 0.95 },
         { "type": "effect", "name": "look", "effect": "look", "look": "tealOrange", "amount": 0.35 }
       ] }
+    ] },
+    { "id": "titles", "type": "visual", "clips": [
+      { "id": "caption", "type": "text", "text": "不被调色 Not graded", "start": 0.5, "duration": 5, "fontSize": 56, "position": [960, 960] }
     ] }
   ]
 }
@@ -261,8 +300,9 @@ layer on the top track for the look. Read `ave scope` before and after.
 
 ## film-look — a filmic finish on live action
 
-A gentle print look, grain and a vignette on an adjustment layer; optional letterbox bars on top.
-Restraint: grain 0.1–0.25, vignette ≤ 0.3, look amount 0.3–0.5.
+A gentle print look, grain and a vignette on an adjustment layer above the footage — below titles and
+captions, which should not get grain; optional letterbox bars on top. Restraint: grain 0.1–0.25,
+vignette ≤ 0.3, look amount 0.3–0.5.
 
 ```jsonc project
 {
@@ -276,6 +316,10 @@ Restraint: grain 0.1–0.25, vignette ≤ 0.3, look amount 0.3–0.5.
       { "id": "film-look", "type": "adjustment", "start": 0, "duration": 6,
         "grade": [{ "type": "effect", "effect": "look", "look": "warmFilm", "amount": 0.4 }],
         "filters": [{ "type": "filmGrain", "amount": 0.18, "size": 1.4 }, { "type": "lensVignette", "amount": 0.25 }] }
+    ] },
+    { "id": "titles", "type": "visual", "clips": [
+      { "id": "place", "type": "text", "text": "清晨 · 码头", "start": 0.5, "duration": 4, "fontSize": 48, "position": [960, 880],
+        "shadow": { "color": "#00000099", "blur": 12, "offsetY": 2 } }
     ] },
     { "id": "bars", "type": "visual", "clips": [
       { "id": "bar-top", "type": "shape", "size": [1920, 132], "fill": "#000000", "anchor": [0.5, 0], "position": [960, 0], "start": 0, "duration": 6 },
@@ -390,3 +434,17 @@ Thanks, a line, a logo; the scene fades out and the music with it.
 ```
 
 Credits that roll: the built-in title component `credits-roll` (one line per credit, `role：name`).
+
+When the logo is a **video** (an animated logo, or the last shot shows the product): make it the last
+shot, `fit: "contain"` if nothing may be cut off, and keep the text clear of it — check with
+`--boxes` on a frame, `layout` cannot see what is inside the video. A logo video with transparency
+(ProRes 4444, VP9 with alpha) can also sit over a background like an image.
+
+```jsonc clip
+[
+  { "id": "logo-shot", "type": "video", "src": "media/clip2.mp4", "start": 0, "duration": 4, "fit": "contain",
+    "size": [1920, 760], "anchor": [0.5, 0], "position": [960, 60], "fadeOut": 0.8, "muted": true },
+  { "id": "logo-line", "type": "text", "text": "写下来，就是成片。", "start": 1, "duration": 3, "fontSize": 44,
+    "letterSpacing": 6, "position": [960, 930], "animIn": { "type": "fade", "duration": 0.6 }, "fadeOut": 0.8 }
+]
+```

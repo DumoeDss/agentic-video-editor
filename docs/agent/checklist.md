@@ -10,8 +10,10 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
    1080×1920: x 54–1026, y 96–1824). `ave layout --time …` gives the boxes in pixels.
 3. **Readable text.** Body text ≥ 36 px and names ≥ 56 px at 1080p (scale with the canvas height); white
    text on a bright or busy area needs help: a `shadow`, a `background` plate, a darker picture under it
-   (`filters: [{ "type": "brightness", "value": 0.6 }]`) or a dark gradient shape behind it. Look at the
-   frame where the picture is brightest, not at the first frame.
+   (`filters: [{ "type": "brightness", "value": 0.6 }]`) or a dark gradient band behind it (`scrim` in
+   `ave guide fields`). Look at the frame where the picture is brightest, not at the first frame.
+   `ave layout` cannot see the picture: text over a logo, a sign or lettering in the footage is "no
+   overlap" there — only the frames show it.
 4. **Nothing collides.** `ave layout` lists overlaps; `--boxes` shows them in red. A caption and a lower
    third at the same time need different heights.
 5. **Rhythm.** Shots of 2–5 s for most films (shorter on music, longer for interviews); cuts on beats when
@@ -31,7 +33,10 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
 10. **Determinism.** With HTML, module or lyric clips: `ave check` says identical.
 11. **The end.** The last frame is intended (an end card, or a fade to black), the music ends with it,
     nothing runs past the project's `duration`.
-12. **Draft first.** Watch `ave render … --preview` once from start to end before the full render.
+12. **Look at the whole film.** You cannot watch a video, so sample it: a sheet every second over the
+    whole film (`ave frame film.json --every 1 --width 240 -o out/every.png`), the cuts and transitions
+    (`--sheet auto --waveform`), and `ave audio film.json` for the sound. After the render, read the
+    warnings it prints (held frames, audio level) once more.
 
 ## Mistakes we made before
 

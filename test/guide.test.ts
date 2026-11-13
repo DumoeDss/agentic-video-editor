@@ -118,16 +118,20 @@ test('guide: every topic and section it names can be printed; the recipe lists m
     const a = splitArgs(line);
     if (a[1] !== 'guide') continue;
     const pos = a.slice(2).filter((x) => !x.startsWith('--'));
-    assert.doesNotThrow(() => guideText(pos[0], pos[1]), `${at}: ${line}`);
+    assert.doesNotThrow(() => guideText(pos[0], pos[1], pos[2]), `${at}: ${line}`);
   }
+  // an agent that only has the tool reads the reference through `ave guide ref`, not as files
+  const paths = files.flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(/docs\/[\w./-]+/g)].map((m) => `${path.basename(f)}: ${m[0]}`));
+  assert.deepEqual(paths, [], 'write `ave guide ref <doc>` instead of a docs/ path');
   // the main guide's topic table names every topic, and only those
   const main = fs.readFileSync(path.join(root, 'docs', 'agent-guide.md'), 'utf8');
   assert.deepEqual([...main.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1]).sort(), topics.map((t) => t.id).sort());
-  // the recipe id lists (main guide, top of recipes.md) are the recipes, in order
+  // the recipe id lists (main guide, top of recipes.md) are the recipes, in order; the count is right
   const recipes = topics.find((t) => t.id === 'recipes')!.sections;
-  const idLine = (text: string) => [...(/^`opening-title`.*(?:\n.*`)*$/m.exec(text)?.[0] ?? '').matchAll(/`([\w-]+)`/g)].map((m) => m[1]);
+  const idLine = (text: string) => [...(/(?:^|Ids: )`opening-title`.*(?:\n.*`)*$/m.exec(text)?.[0] ?? '').matchAll(/`([\w-]+)`/g)].map((m) => m[1]);
   assert.deepEqual(idLine(main), recipes);
-  assert.ok(fs.readFileSync(topics.find((t) => t.id === 'recipes')!.file, 'utf8').includes(recipes.map((r) => `\`${r}\``).join(' · ').slice(0, 60)));
+  assert.deepEqual(idLine(fs.readFileSync(topics.find((t) => t.id === 'recipes')!.file, 'utf8')), recipes);
+  assert.match(main, new RegExp(`\\| ${recipes.length} projects to copy`));
   // every recipe has a project
   const withProject = new Set(blocks.filter((b: GuideBlock) => b.kind === 'project' && b.file.endsWith('recipes.md')).map((b) => b.section));
   assert.deepEqual(recipes.filter((r) => !withProject.has(r)), []);

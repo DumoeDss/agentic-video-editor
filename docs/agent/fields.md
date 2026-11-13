@@ -1,6 +1,6 @@
 # The project file on one page
 
-Full reference with every default: `docs/schema.md`. Parameters of effects, transitions, text
+Full reference with every default: `ave guide ref schema` (one part: `ave guide ref schema text`). Parameters of effects, transitions, text
 animations, grade layers: `ave list effects|transitions|text-animations|grade`.
 
 ## Project
@@ -47,6 +47,20 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
   Easings: `ave list easings`.
 - **Colors** — `"#rrggbb"`, `"#rrggbbaa"`, `"rgba(…)"`, CSS names; gradients
   `{ "type": "linear", "angle": 135, "stops": [{ "offset": 0, "color": "#111" }, { "offset": 1, "color": "#345" }] }`.
+  `angle` is the direction the gradient runs, as in CSS: **0 = upwards, 90 = to the right, 180 = downwards
+  (the default), 270 = to the left** — stop 0 is where it starts. A dark band under captions:
+  `"angle": 180` from transparent (offset 0, top) to dark (offset 1, bottom); see the `scrim` example below.
+- **Transitions** — `transitionIn` on clip B blends from clip A that ends exactly where B starts (same
+  track or group). With `"align": "center"` (the default) the window is centered on the cut: A runs on
+  for half the duration after its end and B starts half the duration early, so **both need that much
+  material beyond their range** (video: source frames after A's out-point and before B's `in`; without
+  them the frame is held). `"align": "start"` puts the whole window after the cut (only A runs on),
+  `"end"` before it (only B starts early).
+- **Audio editing** — `in` is the source in-point (seconds into the file); `duration` or `end` how much
+  is used; `speed` changes the tempo (pitch kept). Two clips of the same song on one track, the second
+  with `"crossfade": 0.3`, cut a song shorter: the crossfade is centered on the cut (each clip plays
+  0.15 s beyond it). `volume` is a linear factor (`0.5` ≈ −6 dB, `2` ≈ +6 dB); `fadeIn` / `fadeOut` in
+  seconds. Recipe: `ave guide recipes music-edit`.
 - **Placement** — `position` puts the `anchor` point (fractions of the box, default `[0.5, 0.5]`) at canvas
   pixels; `"anchor": [0, 0.5]` + `"align": "left"` for left-aligned text.
 - **Styles and constants** — `"style": "caption"` merges the named style (the clip's own fields win);
@@ -66,6 +80,12 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
     "filters": [{ "type": "softBlur", "radius": 6 }, { "type": "saturation", "value": 1.2 }],
     "transitionIn": { "type": "blurDissolve", "duration": 0.6 } },
   { "id": "reveal", "type": "image", "src": "media/photo.jpg", "start": 0, "duration": 3, "size": [800, 450],
-    "mask": { "type": "rect", "rect": [560, 0, 800, 1080] } }
+    "mask": { "type": "rect", "rect": [560, 0, 800, 1080] } },
+  { "id": "scrim", "type": "gradient", "start": 0, "duration": 3, "size": [1920, 420], "anchor": [0.5, 1], "position": [960, 1080],
+    "gradient": { "type": "linear", "angle": 180,
+      "stops": [{ "offset": 0, "color": "#00000000" }, { "offset": 0.5, "color": "#00000080" }, { "offset": 1, "color": "#000000cc" }] } }
 ]
 ```
+
+`scrim`: a band that darkens the bottom of the picture so white captions read over anything; put it on the
+captions' track (or in their group) just before the text.

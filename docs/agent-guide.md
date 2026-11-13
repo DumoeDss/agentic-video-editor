@@ -11,12 +11,14 @@ Run commands as `node ave.mjs …` in the ave folder, or `node <ave folder>/ave.
 |---|---|
 | `loop` | every step of the work loop: the command, what to read in its output, the usual fixes |
 | `choose` | which building block for which job, and what each costs |
-| `recipes` | 13 projects to copy (`ave guide recipes lower-third` prints one) |
+| `recipes` | 14 projects to copy (`ave guide recipes lower-third` prints one) |
 | `checklist` | what to check before you deliver, and the mistakes we made before |
 | `fields` | the fields of the project file on one page |
 
 Exact parameters of every effect, transition, text animation or clip type: `ave list <kind>` (generated
-from the code, always current). The full reference: `docs/schema.md`, `docs/cli.md`.
+from the code, always current; always give the kind — `ave list effects` — the whole list is ~65 KB).
+The full reference, one document or heading at a time: `ave guide ref schema`, `ave guide ref cli frame`
+(`ave guide ref` lists them).
 
 ## The loop
 
@@ -74,19 +76,22 @@ film. Details per step: `ave guide loop`.
 - One **group** per scene, scenes on a `"sequence": true` track, `transitionIn` between scenes: a scene
   then moves or stretches by changing one number. Repeated looks go into `styles`, colors into
   `constants`, copies into `repeat`, music timing into `bpm` + `"8b"` / markers `"@drop"`.
-- `transitionIn` blends from the clip that **ends exactly where this one starts** on the same track. For
-  a fade from or to black use `fadeIn` / `fadeOut`.
+- `transitionIn` blends from the clip that **ends exactly where this one starts** on the same track; the
+  window is centered on the cut, so both clips need half the duration of extra material (`ave guide fields`).
+  For a fade from or to black use `fadeIn` / `fadeOut`.
 - Keyframes: `[{ "t": 0, "v": 0 }, { "t": "end", "v": 1, "ease": "easeOutCubic" }]`, `t` local to the
   clip; `"end-0.5"` follows the clip's end when you change its length.
 - Prefer native clips (text, shape, image, video, groups). Use HTML clips, module clips or lyric motion
   clips only for what native clips cannot do — then run `ave check`. Why: `ave guide choose`.
+- An `adjustment` layer (grade, grain, vignette) acts on everything **below** it: put it on a track above
+  the footage and below titles and captions.
 - Start every film with `"audio": { "loudness": -14 }` and keep text inside the 5 % margin
   (1920×1080: x 96–1824, y 54–1026). Before delivering: `ave guide checklist`.
 
 ## Recipes
 
 `opening-title` · `lower-third` · `subtitles` · `beat-cut` · `picture-in-picture` · `split-screen` ·
-`ken-burns` · `duck-music` · `film-grade` · `film-look` · `data-chart` · `lyric-video` · `end-card`
+`ken-burns` · `duck-music` · `music-edit` · `film-grade` · `film-look` · `data-chart` · `lyric-video` · `end-card`
 
 ```sh
 ave guide recipes lower-third
