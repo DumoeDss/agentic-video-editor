@@ -2334,6 +2334,72 @@ await step('interface language: the editor in 简体中文 (a zh-CN browser) —
   return lines.join('\n');
 });
 
+await step('round 10 presets: 20 title components and 16 text animations — listed, valid, deterministic (ave check), contact sheets on dark footage and on saturated graphics; previews (poster + loop) on request; GSAP components hidden when GSAP is off', async () => {
+  const dir = path.join(outDir, 'r10-presets');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const lines: string[] = [];
+  // listed
+  const tp = JSON.parse(ave('list', 'text-presets', '--json').stdout)['text-presets'];
+  const comps = JSON.parse(ave('list', 'components', '--json').stdout).components.filter((c: any) => c.where === 'builtin');
+  assert(tp.length === 16 && comps.length === 20 && comps.every((c: any) => c.license.startsWith('MIT')), `text presets ${tp.length}, built-in components ${comps.length}`);
+  lines.push(`ave list: ${tp.length} text presets (${['in', 'out', 'emphasis'].map((k) => `${tp.filter((x: any) => x.category === k).length} ${k}`).join(', ')}), ${comps.length} built-in title components`);
+  // the overview: every preset on both kinds of background (validates and renders them)
+  const ov = sh(process.execPath, ['scripts/preset-overview.ts', dir]);
+  const sheets = ['titles-dark', 'titles-vivid', 'text-dark', 'text-vivid'].map((n) => path.join(dir, `${n}.png`));
+  assert(sheets.every((f) => fs.existsSync(f) && fs.statSync(f).size > 100000), `overview: ${ov.stdout}`);
+  assert(!/warnings/.test(ov.stdout), `overview warnings: ${ov.stdout}`);
+  for (const n of ['titles-dark', 'text-vivid']) {
+    const v = ave('validate', path.join(dir, `${n}.json`));
+    assert(!/warning/.test(v.stdout + v.stderr), `${n}: ${v.stdout}${v.stderr}`);
+  }
+  lines.push(`contact sheets (no warnings): ${sheets.map((f) => path.relative(root, f)).join(', ')}`);
+  // deterministic: every title component, first/second/middle/last frame in two Chrome processes
+  const ck = ave('check', path.join(dir, 'titles-dark.json'), '--frames', '8', '--scale', '0.5');
+  assert(/ok: every frame and every module\/HTML clip picture is identical in both/.test(ck.stdout), ck.stdout.slice(-800));
+  lines.push(`ave check titles-dark.json (20 HTML clips, two Chrome processes, in order + shuffled): ${ck.stdout.trim().split('\n').pop()}`);
+  // previews on request, and GSAP components hidden with AVE_GSAP=off
+  const pf = path.join(dir, 'ui', 'p.json');
+  fs.mkdirSync(path.join(dir, 'ui', 'components', 'gsap-demo'), { recursive: true });
+  fs.writeFileSync(pf, JSON.stringify({ schemaVersion: 1, canvas: { width: 1280, height: 720, fps: 30 }, tracks: [{ id: 'v', type: 'visual', clips: [] }] }));
+  fs.writeFileSync(path.join(dir, 'ui', 'components', 'gsap-demo', 'clip.html'), '<div id="b">x</div><script>gsap.to("#b", { x: 100, duration: 1 });</script>');
+  fs.writeFileSync(
+    path.join(dir, 'ui', 'components', 'gsap-demo', 'component.json'),
+    JSON.stringify({ ave: 1, id: 'gsap-demo', title: 'GSAP demo', description: 'a test preset that needs GSAP', category: 'title', tags: [], entry: 'clip.html', size: null, duration: 2, vars: [], fonts: { mapped: {}, requested: [], fallback: [] }, source: { kind: 'hyperframes', item: 'gsap-demo', type: 'test', origin: 'test', importedAt: '', files: [] }, driver: 'gsap', license: 'MIT', notes: [] }),
+  );
+  const listed = async (env: Record<string, string>) => {
+    const keep = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, env);
+    try {
+      return await withPreview(pf, async (url) => {
+        const items = ((await (await fetch(`${url}/api/components`)).json()) as any).items as any[];
+        let pv: { type: string; bytes: number; file: string } | null = null;
+        if (!env.AVE_GSAP) {
+          const r = await fetch(`${url}/api/components/preview?where=builtin&id=title-hero`);
+          const file = path.join(dir, 'title-hero-preview.mp4');
+          fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+          pv = { type: r.headers.get('content-type') ?? '', bytes: fs.statSync(file).size, file };
+        }
+        return { items, pv };
+      });
+    } finally {
+      for (const [k, v] of Object.entries(keep)) if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
+  };
+  const on = await listed({});
+  const offList = await listed({ AVE_GSAP: 'off' });
+  const has = (l: any[], id: string) => l.some((x) => x.id === id);
+  assert(has(on.items, 'gsap-demo') && on.items.find((x) => x.id === 'gsap-demo').gsap === true && on.items.filter((x) => x.where === 'builtin').every((x) => !x.gsap && x.poster && x.preview), `GSAP on: ${JSON.stringify(on.items.map((x) => [x.id, x.gsap]))}`);
+  assert(!has(offList.items, 'gsap-demo') && offList.items.filter((x) => x.where === 'builtin').length === 20, `GSAP off: ${offList.items.map((x) => x.id)}`);
+  lines.push(`library list: GSAP on → ${on.items.length} components (gsap-demo tagged "gsap"); AVE_GSAP=off → ${offList.items.length} (gsap-demo hidden, the 20 built-in titles stay: no GSAP)`);
+  const p = on.pv!;
+  const probe = JSON.parse(sh('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height,r_frame_rate,nb_read_frames', '-of', 'json', p.file]).stdout).streams[0];
+  assert(p.type === 'video/mp4' && probe.codec_name === 'h264' && probe.width === 320 && probe.r_frame_rate === '12/1' && Number(probe.nb_read_frames) <= 60, `preview: ${p.type} ${JSON.stringify(probe)}`);
+  lines.push(`hover preview of title-hero (rendered on request): ${p.type}, ${probe.codec_name} ${probe.width}x${probe.height} @ ${probe.r_frame_rate} fps, ${probe.nb_read_frames} frames, ${(p.bytes / 1024).toFixed(0)} KiB`);
+  return lines.join('\n');
+});
+
 await step('render with warm browsers (render daemon): same frames as fresh browsers, the browsers come back, a render without a daemon starts one for the next render', async () => {
   const dir = path.join(outDir, 'r8w');
   fs.mkdirSync(dir, { recursive: true });

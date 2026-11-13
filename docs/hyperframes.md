@@ -24,7 +24,7 @@ node ave.mjs list components [--project p.json]                    # imported co
 | `--font "Family=file"` | a local font file for a family the component asks for (copied into the preset; repeatable) |
 | `--allow-asset-hosts` | also fetch the item's files that the registry hosts elsewhere (pictures, videos on a CDN) |
 | `--force` | replace a preset with the same id |
-| `--no-verify` | skip the check render (no poster, fonts not checked) |
+| `--no-verify` | skip the check render (no poster or preview, fonts not checked) |
 | `--json` | `{ ok, id, where, dir, entry, src, meta, warnings }`, or `{ ok: false, unsupported: [...] }` |
 
 The result names everything you need to know:
@@ -160,10 +160,13 @@ on this machine (not installed, not mapped) — that text would be drawn with a 
   fonts/           font files mapped at import
   LICENSE.md       source, author, license, unmodified and modified files; Apache-2.0.txt (the license text), the item's own license files
   poster.png       a frame of the check render (the library card)
+  preview.mp4      a short loop (≤ 60 frames, 12 fps, 320 px, H.264) played when the pointer is on the card
 ```
 
 In the editor, **Library → Components** lists the project's and the library's presets with their
-posters (categories: caption, title, transition, chart, other). Drag one onto a picture track (or
+posters, playing their preview on hover (categories: caption, title, transition, chart, other); the
+built-in title components ([titles.md](titles.md)) have their own kind, **Title components**. A preset
+that needs GSAP carries a "GSAP" tag and is hidden while GSAP is turned off (`AVE_GSAP=off`). Drag one onto a picture track (or
 click it: at the playhead on the top picture track): a library preset is first **copied into the
 project's `components/`** (the same files there already: reused; different files under that name:
 `<id>-2`), so the project stays self-contained. The inspector edits the vars like those of any HTML

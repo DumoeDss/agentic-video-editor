@@ -337,7 +337,8 @@ Handling (timeline):
   width); both are remembered. The page reloads itself when the preview server is restarted or
   updated (it never keeps running an old script or an old undo history).
 - **Library (7C)**: the *Library* tab next to *Inspector* lists every transition and effect (GPU and
-  2D alike; text animations and title components will join the same panel). Search box (name,
+  2D alike), the text animations and the title components ([titles.md](titles.md)): a text animation
+  drops onto a text clip, a title component onto a picture track (copied into the project). Search box (name,
   description, category), kind chips, category chips (they stay at the top while the list scrolls);
   each card shows a thumbnail that plays on hover. ⤢ makes the library a large panel (most of the
   editor's width, a taller editor: 20–30 thumbnails at once; the timeline stays usable for dropping).
@@ -403,8 +404,11 @@ and the difference to the CPU reference of the same stack. Disabled / neutral la
 ## list
 
 ```
-node ave.mjs list [transitions|effects|text-animations|easings|clip-types|html-drivers|components|grade] [--project p.json] [--json]
+node ave.mjs list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade] [--project p.json] [--json]
 ```
+(`list text-presets`: the library's text animation presets with the text-clip fields each one writes;
+`list components`: the HTML-clip presets — the project's with `--project`, this machine's imported ones,
+and the built-in title components (`where: builtin`); see [titles.md](titles.md).)
 (`list grade`: grade layer types with their parameters, the input color spaces and the hue angles of
 common colors; see [color.md](color.md).)
 All registered plugins with descriptions and parameters (type, range, default) — generated from the

@@ -178,7 +178,6 @@ function readPresets(root: string, where: PresetRef['where']): PresetRef[] {
   return out.sort((a, b) => a.meta.title.localeCompare(b.meta.title));
 }
 
-/** The presets of a project (if any) and of this machine's library. */
 /** The title components that come with ave (src/presets/titles.ts): presets like imported ones. */
 export function builtinPresets(): PresetRef[] {
   return TITLE_PRESETS.filter((p) => fs.existsSync(path.join(TITLES_DIR, p.id, 'clip.html'))).map((p) => {

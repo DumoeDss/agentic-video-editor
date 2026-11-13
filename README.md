@@ -79,6 +79,11 @@ project/media, `2` usage error, `3` runtime failure (ffmpeg/Chrome).
   your own seek function as a layer; variables editable in the editor; determinism rules and
   `ave check`; `examples/e10-html.json` (title, lower third, chart). GSAP is an optional dependency
   under a proprietary license: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- [docs/titles.md](docs/titles.md) — **title components and text animations** of ave itself: 20 titles
+  (opening, chapter, lower thirds, badges, data / quote / comparison cards, lists, credits), 16 text
+  animations, their vars, previews and an overview on dark and saturated backgrounds.
+- [docs/i18n.md](docs/i18n.md) — the editor in **简体中文 / English**: how texts are added, the glossary,
+  the hooks scripts use instead of words.
 - [docs/hyperframes.md](docs/hyperframes.md) — **components from the hyperframes registry** (captions,
   titles, overlay transitions, charts) imported as HTML-clip presets: what is refused and why, the
   network rule (only the registry), fonts, licenses, the editor's Components library.
