@@ -191,7 +191,7 @@ warning: audio: the mix is quiet: -24.8 LUFS integrated, …; add "audio": {"lou
 
 ```
 node ave.mjs render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t]
-                    [--crf n] [--preset p] [--no-audio] [--parallel n] [--json] [-q]
+                    [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json] [-q]
 ```
 - H.264 (yuv420p, BT.709, `+faststart`) + AAC 48 kHz stereo. Projects without audio get a silent track (`--no-audio` for none).
 - `--preview`: half resolution, x264 `ultrafast`, CRF 28, AAC 128k — a fast draft.
@@ -202,9 +202,19 @@ node ave.mjs render <project.json> -o <out.mp4> [--preview] [--scale s] [--from 
   [module clips](modules.md): every worker initializes its own copy of each module, and they share one
   GPU — for a heavy three.js film 2 workers were as fast as 4 at half the GPU memory).
 - Workers take batches of 8 consecutive frames from a queue; frames are written to the encoder in order.
+- **Warm browsers.** Starting a headless Chrome takes 1–15 s depending on the machine and its load
+  (most of it waiting, not computing), and the workers' Chromes used to be started and ended by every
+  render. Now the [render daemon](#frame--still-frames-and-contact-sheets) keeps them: a render takes
+  warm browsers of the kind its project needs (GPU or not, browser features, network policy) from the
+  daemon, opens its own pages in them, and gives them back at the end (closing takes ~20 ms instead of
+  1–3 s). A render that finds no daemon starts its own browsers as before and, when it is done, starts
+  the daemon in the background with that kind of browser for the next render. Every page is new, so the
+  pixels are the same as with fresh browsers (checked: identical frames). `--no-daemon` /
+  `AVE_NO_DAEMON=1`: always fresh browsers, no daemon. The warm browsers end with the daemon (10 idle
+  minutes, `ave daemon stop`); `ave check` always uses fresh browsers.
 - Progress on stderr; result line on stdout:
   `E:\…\demo.mp4  1920x1080 30fps 00:15.000 (450 frames)  7.96 MB  in 18.9s (1.26s per video second)`.
-- `--json`: `{ ok, file, width, height, fps, frames, from, to, duration, audio, sizeBytes, elapsedMs, renderFps, secondsPerVideoSecond, audioLevels, retries, warnings }`; `audioLevels` and the audio warnings are the same as in `validate`; `retries` lists batches that were rendered again.
+- `--json`: `{ ok, file, width, height, fps, frames, from, to, duration, audio, sizeBytes, elapsedMs, renderFps, secondsPerVideoSecond, warmBrowsers, audioLevels, retries, warnings }`; `audioLevels` and the audio warnings are the same as in `validate`; `retries` lists batches that were rendered again.
 - `AVE_PROFILE=1` prints phase timings and per-worker timings to stderr.
 
 **Failures.** A frame whose upload to the local server fails (connection cut) is re-sent by the page
@@ -400,7 +410,8 @@ See [html-clips.md](html-clips.md#determinism-rules) and [modules.md](modules.md
 ```
 node ave.mjs daemon [status|stop] [--json]
 ```
-Shows or stops the warm render daemon used by `frame` (see above).
+Shows or stops the warm render daemon used by `frame` and `render` (see above): `status` lists its
+warm render browsers (kind, in use or free).
 
 ## cache
 
@@ -449,7 +460,7 @@ Writes a small valid starter project (gradient background + animated title).
 | `AVE_FFMPEG`, `AVE_FFPROBE` | `ffmpeg`, `ffprobe` on PATH | executables |
 | `AVE_PROFILE` | – | print render timing breakdown (incl. GPU uploads / shader passes / read-backs) |
 | `AVE_DEBUG` | – | print stack traces for runtime errors and daemon diagnostics |
-| `AVE_NO_DAEMON` | – | `frame` renders in-process (same as `--no-daemon`) |
+| `AVE_NO_DAEMON` | – | `frame` renders in-process, `render` starts its own browsers (same as `--no-daemon`) |
 | `AVE_CACHE_LIMIT` | `5GB` | size limit of extracted video frames (LRU eviction), overrides `ave cache limit` |
 | `AVE_GPU` | `hardware` | WebGL for module clips and GPU transitions/effects: `hardware` (the GPU via ANGLE/D3D11), `software` (SwiftShader, identical everywhere), `off`; see `ave gpu` |
 | `AVE_CHROME_ARGS` | – | extra flags for every headless Chrome of the tool (space-separated, `"…"` for spaces); `--enable-features` / `--disable-features` / `--enable-blink-features` are merged with the tool's own |

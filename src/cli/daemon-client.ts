@@ -8,6 +8,10 @@ import { TOOL_ROOT, cacheSubdir } from '../server/paths.ts';
 import { daemonFingerprint } from '../server/fingerprint.ts';
 import type { FrameJob, JobResult } from './frame-job.ts';
 import type { Issue } from '../core/errors.ts';
+import type { browserNeeds } from '../server/browser.ts';
+
+/** The kind of browser a project needs (GPU, features, network policy) and its key. */
+export type BrowserNeed = ReturnType<typeof browserNeeds>;
 
 export interface DaemonState {
   pid: number;
@@ -65,7 +69,13 @@ export function post(port: number, route: string, body: unknown, timeoutMs: numb
   });
 }
 
-async function ensureDaemon(debug: (m: string) => void): Promise<DaemonState | null> {
+/** The running daemon, when it runs the current sources. */
+function currentDaemon(): DaemonState | null {
+  const st = readState();
+  return st && alive(st.pid) && st.fingerprint === daemonFingerprint() ? st : null;
+}
+
+async function ensureDaemon(debug: (m: string) => void, env: NodeJS.ProcessEnv = process.env, wait = true): Promise<DaemonState | null> {
   const fp = daemonFingerprint();
   let st = readState();
   if (st && alive(st.pid)) {
@@ -100,11 +110,12 @@ async function ensureDaemon(debug: (m: string) => void): Promise<DaemonState | n
         stdio: 'ignore',
         windowsHide: true,
         cwd: TOOL_ROOT,
-        env: process.env,
+        env,
       });
       child.unref();
       debug(`spawned render daemon pid ${child.pid}`);
     }
+    if (!wait) return null;
     const deadline = Date.now() + 15000;
     while (Date.now() < deadline) {
       st = readState();
@@ -114,6 +125,51 @@ async function ensureDaemon(debug: (m: string) => void): Promise<DaemonState | n
     return null;
   } finally {
     if (haveLock) fs.rmSync(lock, { force: true });
+  }
+}
+
+const debugLog = (m: string) => {
+  if (process.env.AVE_DEBUG) process.stderr.write(`[daemon] ${m}
+`);
+};
+
+/** Warm browsers leased from the daemon for a render. */
+export interface BrowserLease {
+  port: number;
+  lease: string;
+  endpoints: string[];
+}
+
+/**
+ * Lease up to `n` warm browsers of this kind from the running daemon (it starts the missing ones).
+ * Null when no daemon with the current sources runs (the caller starts its own browsers, and
+ * prewarmBrowsers when it is done).
+ */
+export async function daemonBrowsers(need: BrowserNeed, n: number): Promise<BrowserLease | null> {
+  try {
+    const st = currentDaemon();
+    if (!st) return null;
+    const r = await post(st.port, '/browsers', { need, n, pid: process.pid }, 120_000);
+    return r?.endpoints ? { port: st.port, lease: r.lease, endpoints: r.endpoints } : null;
+  } catch (e) {
+    debugLog(`no warm browsers: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+export async function releaseBrowsers(l: BrowserLease): Promise<void> {
+  await post(l.port, '/release', { lease: l.lease }, 3000).catch(() => {});
+}
+
+/**
+ * Start the daemon in the background (not waited for) with `n` browsers of this kind, for the next
+ * render: called by a render that found no daemon, when it is done (its own start-up is not slowed).
+ */
+export async function prewarmBrowsers(need: BrowserNeed, n: number): Promise<void> {
+  try {
+    if (!currentDaemon()) await ensureDaemon(debugLog, { ...process.env, AVE_DAEMON_PREWARM: JSON.stringify({ need, n }) }, false);
+  } catch (e) {
+    debugLog(`prewarm failed: ${(e as Error).message}`);
   }
 }
 

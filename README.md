@@ -129,7 +129,7 @@ Nothing goes to the system temp folder or the user profile:
 | outputs | only where `-o` says |
 | probe results, frame indexes, extracted video frames, audio mixes, browser bundles | `.cache/` in the repo (`AVE_CACHE_DIR` to move; safe to delete any time) |
 | temp files of the tool and child processes: headless Chrome profiles, Playwright artifacts | `.cache/tmp/` (`AVE_TMP_DIR`; `TEMP`/`TMP` are redirected there; leftovers older than 5 min are removed by the next command) |
-| warm render daemon state + log | `.cache/daemon/` (the daemon is a background `node ave.mjs __daemon` process with one headless Chrome; it exits after 10 idle minutes; `node ave.mjs daemon stop`) |
+| warm render daemon state + log | `.cache/daemon/` (the daemon is a background `node ave.mjs __daemon` process with one headless Chrome for `frame` and the warm browsers of `render` — up to 4 per kind of project, more while renders run at the same time; it exits after 10 idle minutes; `node ave.mjs daemon stop`) |
 | npm cache (only when running npm in this folder) | `.cache/npm/` via `.npmrc` |
 
 Extracted frames take roughly 100–400 KB per 1080p frame of every video frame used; the least recently

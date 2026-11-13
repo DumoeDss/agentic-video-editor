@@ -1,6 +1,6 @@
 // Headless Chromium via playwright-core, reusing an installed Chrome or Edge (no browser download).
 import fs from 'node:fs';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type BrowserServer, type Page } from 'playwright-core';
 import { redirectTempDir } from './paths.ts';
 
 const ARGS = [
@@ -104,6 +104,23 @@ export function browserNeeds(p: { assets: Record<string, { kind: string }>; gpu?
 }
 
 export async function launchBrowser(opts: { gpu?: boolean } & BrowserOptions = {}): Promise<Browser> {
+  return startChrome((o) => chromium.launch(o), opts);
+}
+
+/**
+ * A headless Chrome that other processes connect to (connectBrowser): the warm daemon keeps such
+ * browsers for renders (src/cli/daemon.ts), same flags as launchBrowser.
+ */
+export async function launchBrowserServer(opts: { gpu?: boolean } & BrowserOptions = {}): Promise<BrowserServer> {
+  return startChrome((o) => chromium.launchServer(o), opts);
+}
+
+/** Connect to a browser of launchBrowserServer; close() then only closes this client's pages and disconnects. */
+export async function connectBrowser(wsEndpoint: string): Promise<Browser> {
+  return chromium.connect(wsEndpoint, { timeout: 15000 });
+}
+
+async function startChrome<T>(start: (o: { executablePath?: string; channel?: string; headless: true; args: string[] }) => Promise<T>, opts: { gpu?: boolean } & BrowserOptions): Promise<T> {
   // Playwright creates the throw-away Chrome profile in os.tmpdir(): keep it in the tool's temp dir
   redirectTempDir();
   const tried: string[] = [];
@@ -111,11 +128,11 @@ export async function launchBrowser(opts: { gpu?: boolean } & BrowserOptions = {
   const args = browserArgs(!!opts.gpu, opts);
   if (exe) {
     if (!fs.existsSync(exe)) throw new BrowserError(`AVE_BROWSER points to a missing file: ${exe}`);
-    return chromium.launch({ executablePath: exe, headless: true, args });
+    return start({ executablePath: exe, headless: true, args });
   }
   for (const channel of ['chrome', 'msedge', 'chromium']) {
     try {
-      return await chromium.launch({ channel, headless: true, args });
+      return await start({ channel, headless: true, args });
     } catch (e) {
       tried.push(`${channel}: ${(e as Error).message.split('\n')[0]}`);
     }

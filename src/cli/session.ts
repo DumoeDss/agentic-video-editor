@@ -1,7 +1,8 @@
 // A render session: local server + headless browser + N initialized render pages.
 import type { Browser, Page } from 'playwright-core';
 import { startServer, type AveServer } from '../server/server.ts';
-import { browserNeeds, killBrowsers, launchBrowser, openRenderPage } from '../server/browser.ts';
+import { browserNeeds, connectBrowser, killBrowsers, launchBrowser, openRenderPage } from '../server/browser.ts';
+import { daemonBrowsers, prewarmBrowsers, releaseBrowsers } from './daemon-client.ts';
 import { ensureFrames, getPtsIndex } from '../server/vframes.ts';
 import { frameIndexAt, frameNeeds } from '../core/timeline.ts';
 import type { LoadResult } from '../server/project-loader.ts';
@@ -22,22 +23,42 @@ export interface Session {
    * temp profiles then.
    */
   closeFast(): Promise<void>;
+  /** how many of the browsers are warm ones of the daemon (pool: true) */
+  warm: number;
 }
 
 /**
  * One headless browser per page: each Chromium instance has a single network process, which caps
  * how fast frames can be uploaded, so parallel workers get separate browsers.
  */
-export async function openSession(load: LoadResult, pageCount = 1): Promise<Session> {
+export async function openSession(load: LoadResult, pageCount = 1, opts: { pool?: boolean } = {}): Promise<Session> {
   const pageErrors: string[] = [];
   const serverP = startServer({ projectFile: load.file, initial: load });
   const need = browserNeeds(load.project);
   const launch = () => launchBrowser({ gpu: need.gpu, ...need.options });
-  const browsersP = Promise.allSettled(Array.from({ length: pageCount }, launch));
-  const [server, settled] = await Promise.all([serverP, browsersP]);
+  // pool: warm browsers of the daemon (connected to, given back at the end, kept warm for the next
+  // render); without a daemon our own, and the daemon is started at the end for the next render
+  const lease = opts.pool ? await daemonBrowsers(need, pageCount) : null;
+  const warmP = (lease?.endpoints ?? []).map((ws) => connectBrowser(ws));
+  const browsersP = Promise.allSettled([...warmP, ...Array.from({ length: pageCount - warmP.length }, launch)]);
+  const [server, all] = await Promise.all([serverP, browsersP]);
+  // a warm browser that cannot be reached is replaced by a new one
+  const settled = await Promise.all(all.map(async (r, i) => (r.status === 'rejected' && i < warmP.length ? (await Promise.allSettled([launch()]))[0] : r)));
   const browsers = settled.filter((r): r is PromiseFulfilledResult<Browser> => r.status === 'fulfilled').map((r) => r.value);
+  /** connected to (daemon), not started here: closing only disconnects */
+  const remote = new Set(browsers.filter((_, i) => i < warmP.length && all[i].status === 'fulfilled'));
+  const local = () => browsers.filter((b) => !remote.has(b));
+  let released = false;
+  const giveBack = async () => {
+    if (released) return;
+    released = true;
+    await Promise.all([...remote].map((b) => b.close().catch(() => {})));
+    if (lease) await releaseBrowsers(lease);
+    else if (opts.pool) await prewarmBrowsers(need, pageCount);
+  };
   const closeAll = async () => {
-    await Promise.all(browsers.map((b) => b.close().catch(() => {})));
+    await Promise.all(local().map((b) => b.close().catch(() => {})));
+    await giveBack();
     await server.close().catch(() => {});
   };
   const failed = settled.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined;
@@ -62,10 +83,10 @@ export async function openSession(load: LoadResult, pageCount = 1): Promise<Sess
     return pages[i];
   };
   const closeFast = async () => {
-    await killBrowsers(browsers);
+    await Promise.all([killBrowsers(local()), giveBack()]);
     await server.close().catch(() => {});
   };
-  return { server, browsers, pages, pageErrors, reopenPage, close: closeAll, closeFast };
+  return { server, browsers, pages, pageErrors, reopenPage, close: closeAll, closeFast, warm: remote.size };
 }
 
 /** Pre-extract (in the background, batched) every exact video frame the given timeline frames need. */

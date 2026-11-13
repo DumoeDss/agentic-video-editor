@@ -1969,6 +1969,54 @@ await step('round 8 feedback: GSAP callbacks found by validate (line, consequenc
   return lines.join('\n');
 });
 
+await step('render with warm browsers (render daemon): same frames as fresh browsers, the browsers come back, a render without a daemon starts one for the next render', async () => {
+  const dir = path.join(outDir, 'r8w');
+  fs.mkdirSync(dir, { recursive: true });
+  const lines: string[] = [];
+  const file = path.join(dir, 'w.json');
+  fs.writeFileSync(
+    file,
+    r8Project(
+      [
+        { id: 'bg', type: 'video', src: r8Rel(dir, 'examples/assets/clip-1080p25.mp4'), start: 0, duration: 2, muted: true, filters: [{ type: 'softBlur' }, { type: 'brightness', value: 0.6 }] },
+        { id: 'lt', type: 'html', src: r8Rel(dir, 'examples/html/lower-third.html'), start: 0.3, duration: 1.7 },
+      ],
+      {},
+      1280,
+      720,
+    ),
+  );
+  ave('daemon', 'stop');
+  const rend = (o: string, ...extra: string[]) => {
+    const t = Date.now();
+    process.env.AVE_PROFILE = '1';
+    const r = sh(process.execPath, ['ave.mjs', 'render', file, '-o', path.join(dir, o), '--no-audio', '--json', ...extra]);
+    delete process.env.AVE_PROFILE;
+    return { ms: Date.now() - t, json: JSON.parse(r.stdout), log: r.stderr };
+  };
+  const first = rend('first.mp4');
+  assert(first.json.warmBrowsers === 0, `no daemon ran: the first render must start its own browsers (${first.json.warmBrowsers})`);
+  // the daemon was started in the background with this kind of browser
+  let st = '';
+  for (let i = 0; i < 120 && !/warm render browsers \[GPU\]: 4 \(0 in use\)/.test(st); i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    st = ave('daemon', 'status').stdout;
+  }
+  assert(/warm render browsers \[GPU\]: 4 \(0 in use\)/.test(st), `daemon status: ${st}`);
+  const warm = rend('warm.mp4');
+  assert(warm.json.warmBrowsers === 4, `second render: ${warm.json.warmBrowsers} warm browsers`);
+  assert(/closed \(\d{1,3}ms\)/.test(warm.log), `giving the browsers back should take milliseconds: ${warm.log.split('\n').find((l) => /closed/.test(l))}`);
+  const fresh = rend('fresh.mp4', '--no-daemon');
+  assert(fresh.json.warmBrowsers === 0);
+  const md5 = (f: string) => sh('ffmpeg', ['-v', 'error', '-i', path.join(dir, f), '-f', 'framemd5', '-']).stdout.split('\n').filter((l) => l && !l.startsWith('#')).join('\n');
+  assert(md5('warm.mp4') === md5('fresh.mp4') && md5('first.mp4') === md5('fresh.mp4'), 'warm and fresh browsers rendered different frames');
+  assert(/warm render browsers \[GPU\]: 4 \(0 in use\)/.test(ave('daemon', 'status').stdout), 'the warm browsers were not given back');
+  lines.push(`first render (no daemon): own browsers, ${(first.ms / 1000).toFixed(1)} s; then "${st.trim().split('\n').pop()!.trim()}"`);
+  lines.push(`second render: 4 of 4 warm browsers, ${(warm.ms / 1000).toFixed(1)} s (${warm.log.split('\n').find((l) => /closed/.test(l))!.replace('[profile] ', '')}); --no-daemon: ${(fresh.ms / 1000).toFixed(1)} s`);
+  lines.push('all three renders: identical frames (framemd5); the browsers are free again afterwards');
+  return lines.join('\n');
+});
+
 await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {
   const base = 'out/compat/baseline-keep.json';
   if (!fs.existsSync(base)) return 'skipped (no baseline file out/compat/baseline-keep.json)';

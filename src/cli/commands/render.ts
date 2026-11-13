@@ -14,7 +14,7 @@ import { needsGpu } from '../../server/browser.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseBoundary, printIssues, printJson, splitIssues } from '../util.ts';
 
 export const usage =
-  'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--json]';
+  'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json]';
 
 export async function renderCmd(argv: string[]): Promise<number> {
   const { values, positionals } = parse(
@@ -29,6 +29,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
       preset: { type: 'string' },
       'no-audio': { type: 'boolean' },
       parallel: { type: 'string' },
+      'no-daemon': { type: 'boolean' },
       json: { type: 'boolean' },
       quiet: { type: 'boolean', short: 'q' },
     },
@@ -99,8 +100,10 @@ export async function renderCmd(argv: string[]): Promise<number> {
     : import('./validate.ts').then((m) => m.audioIssues(p)).catch((e) => ({ issues: [{ severity: 'warning' as const, path: 'audio', message: `audio check failed: ${(e as Error).message}` }], summary: null }));
   const mark = (what: string) => process.env.AVE_PROFILE && err(`[profile] ${what} at ${Date.now() - t0}ms`);
   mark('loaded');
-  const session = await openSession(load, Math.min(parallel, total));
-  mark('browsers ready');
+  // warm browsers of the render daemon when it runs (src/cli/daemon.ts); otherwise our own, and the
+  // daemon is asked to have warm ones ready for the next render
+  const session = await openSession(load, Math.min(parallel, total), { pool: !values['no-daemon'] && !process.env.AVE_NO_DAEMON });
+  mark(`browsers ready (${session.warm} of ${session.browsers.length} warm)`);
   prefetch.catch(() => {});
   let ffErr = '';
   let encoder: ReturnType<typeof spawn> | null = null;
@@ -313,6 +316,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
     elapsedMs: elapsed,
     renderFps: Math.round((total / (elapsed / 1000)) * 10) / 10,
     secondsPerVideoSecond: Math.round((elapsed / 1000 / seconds) * 100) / 100,
+    warmBrowsers: session.warm,
     audioLevels: audioResult?.summary ?? null,
     retries: retriedBatches,
     warnings: [...splitIssues(load.issues).warnings, ...(audioResult?.issues ?? [])],

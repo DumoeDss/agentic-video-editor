@@ -54,7 +54,9 @@ for (const n of ['animated', 'static']) console.log(`${n} HTML clip: +${(per[n] 
 // ------------------------------------------------------------------ the common combination
 // A 1080p video with a clip-level GPU effect and a 2D color filter, two HTML overlays (lower third +
 // chart card) on top — rendered like a user would (default workers, whole command timed) against the
-// same video alone. Prints seconds per second of film (total wall time) and the frame phase.
+// same video alone, with fresh browsers (--no-daemon, like a first render) and with the render
+// daemon's warm browsers (every later render). Prints seconds per second of film (total wall time),
+// the frame phase, and the machine's CPU load before the runs (other programs slow everything down).
 const video = rel(path.join(root, 'examples', 'assets', 'clip-1080p25.mp4'));
 const combo = (withFx: boolean) => ({
   schemaVersion: 1,
@@ -76,21 +78,31 @@ const combo = (withFx: boolean) => ({
   ],
 });
 const comboRuns: Record<string, Array<{ wall: number; frames: number }>> = {};
+if (process.platform === 'win32') {
+  const load = spawnSync('powershell', ['-NoProfile', '-Command', '(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average'], { encoding: 'utf8' }).stdout.trim();
+  console.log(`CPU load before the combination runs: ${load} %`);
+}
+const renderCombo = (withFx: boolean, warm: boolean) => {
+  const file = path.join(out, `combo-${withFx ? 'fx' : 'plain'}.json`);
+  fs.writeFileSync(file, JSON.stringify(combo(withFx)));
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [path.join(root, 'ave.mjs'), 'render', file, '-o', path.join(out, `combo-${withFx ? 'fx' : 'plain'}.mp4`), '--no-audio', ...(warm ? [] : ['--no-daemon'])], {
+    env: { ...process.env, AVE_PROFILE: '1' },
+    encoding: 'utf8',
+  });
+  const wall = Date.now() - t0;
+  const log = r.stderr + r.stdout;
+  const s = Number(/render start at (\d+)ms/.exec(log)?.[1]);
+  const e = Number(/all frames written at (\d+)ms/.exec(log)?.[1]);
+  const wm = /browsers ready \((\d+) of (\d+) warm\)/.exec(log);
+  if (warm && (!wm || wm[1] !== wm[2])) console.log(`  (a "warm" run did not get warm browsers: ${wm?.[0]})`);
+  return { wall, frames: e - s };
+};
+// start the daemon's browsers (both projects need the same kind)
+renderCombo(true, true);
 for (let round = 0; round < ROUNDS; round++)
-  for (const [name, withFx] of [['video only', false], ['video + softBlur + brightness + 2 HTML overlays', true]] as const) {
-    const file = path.join(out, `combo-${withFx ? 'fx' : 'plain'}.json`);
-    fs.writeFileSync(file, JSON.stringify(combo(withFx)));
-    const t0 = Date.now();
-    const r = spawnSync(process.execPath, [path.join(root, 'ave.mjs'), 'render', file, '-o', path.join(out, `combo-${withFx ? 'fx' : 'plain'}.mp4`), '--no-audio'], {
-      env: { ...process.env, AVE_PROFILE: '1' },
-      encoding: 'utf8',
-    });
-    const wall = Date.now() - t0;
-    const log = r.stderr + r.stdout;
-    const s = Number(/render start at (\d+)ms/.exec(log)?.[1]);
-    const e = Number(/all frames written at (\d+)ms/.exec(log)?.[1]);
-    (comboRuns[name] ??= []).push({ wall, frames: e - s });
-  }
+  for (const [name, withFx] of [['video only', false], ['video + softBlur + brightness + 2 HTML overlays', true]] as const)
+    for (const warm of [false, true]) (comboRuns[`${name}, ${warm ? 'warm browsers' : 'fresh browsers'}`] ??= []).push(renderCombo(withFx, warm));
 for (const [name, rs] of Object.entries(comboRuns)) {
   const w = median(rs.map((r) => r.wall));
   const f = median(rs.map((r) => r.frames));
