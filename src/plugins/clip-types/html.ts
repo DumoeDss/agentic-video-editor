@@ -72,7 +72,11 @@ const htmlClip: ClipTypeDef = {
   },
   draw(ctx, clip, local, box, env) {
     const src = env.media.moduleFrame?.(clip, local);
-    if (src) ctx.drawImage(src, 0, 0, box.w, box.h);
+    if (!src) return;
+    // the runtime draws only the region its content covers (fractions of the box), or the whole box
+    const r = (src as { __aveRegion?: { x: number; y: number; w: number; h: number } | null }).__aveRegion;
+    if (r) ctx.drawImage(src, r.x * box.w, r.y * box.h, r.w * box.w, r.h * box.h);
+    else ctx.drawImage(src, 0, 0, box.w, box.h);
   },
 };
 

@@ -361,7 +361,8 @@ export class ModuleHost {
             inst.lost = true;
             continue;
           }
-          if (res === UNCHANGED && inst.latest && inst.latest.width === inst.canvas.width && inst.latest.height === inst.canvas.height) {
+          // (an HTML clip's picture may be a region of its box: its own check covers the size)
+          if (res === UNCHANGED && inst.latest && (inst.asset.kind === 'html' || (inst.latest.width === inst.canvas.width && inst.latest.height === inst.canvas.height))) {
             // the same picture as the clip's previous frame: share its snapshot (no raster, no copy)
             src = UNCHANGED;
             break;

@@ -1,7 +1,8 @@
-// Cost of a full-screen 1080p HTML clip: renders the same 10 s background in ONE worker — without an
+// Part 1 — cost of a full-screen 1080p HTML clip: renders the same 10 s background in ONE worker — without an
 // HTML clip, with the animated title of examples/html/title.html, with a static HTML card — three
 // interleaved rounds each, and prints the medians: extra ms per frame, plus the clip's own timings.
-//   node scripts/bench-html.ts [outDir]
+// Part 2 (at the end) — the common combination: video + clip-level GPU effect + 2D filter + HTML overlays.
+//   node scripts/bench-html.ts [outDir]   (other load on the machine changes absolute times: compare within a run)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,3 +50,49 @@ for (const [name, rs] of Object.entries(runs)) {
   if (rs[0].html) console.log(`          HTML clip (last round): ${rs.at(-1)!.html}`);
 }
 for (const n of ['animated', 'static']) console.log(`${n} HTML clip: +${(per[n] - per.none).toFixed(1)} ms per 1080p frame (median; incl. its share of the worker's start-up)`);
+
+// ------------------------------------------------------------------ the common combination
+// A 1080p video with a clip-level GPU effect and a 2D color filter, two HTML overlays (lower third +
+// chart card) on top — rendered like a user would (default workers, whole command timed) against the
+// same video alone. Prints seconds per second of film (total wall time) and the frame phase.
+const video = rel(path.join(root, 'examples', 'assets', 'clip-1080p25.mp4'));
+const combo = (withFx: boolean) => ({
+  schemaVersion: 1,
+  canvas: { width: 1920, height: 1080, fps: 30 },
+  tracks: [
+    { id: 'plate', type: 'visual', clips: [{ id: 'bg', type: 'video', src: video, start: 0, duration: 6, muted: true, ...(withFx ? { filters: [{ type: 'softBlur' }, { type: 'brightness', value: 0.6 }] } : {}) }] },
+    ...(withFx
+      ? [
+          {
+            id: 'ui',
+            type: 'visual',
+            clips: [
+              { id: 'chart', type: 'html', src: rel(path.join(root, 'examples', 'html', 'chart.html')), start: 0.2, duration: 5.8 },
+              { id: 'lt', type: 'html', src: rel(path.join(root, 'examples', 'html', 'lower-third.html')), start: 1.2, duration: 4.2, vars: { x: 1080 } },
+            ],
+          },
+        ]
+      : []),
+  ],
+});
+const comboRuns: Record<string, Array<{ wall: number; frames: number }>> = {};
+for (let round = 0; round < ROUNDS; round++)
+  for (const [name, withFx] of [['video only', false], ['video + softBlur + brightness + 2 HTML overlays', true]] as const) {
+    const file = path.join(out, `combo-${withFx ? 'fx' : 'plain'}.json`);
+    fs.writeFileSync(file, JSON.stringify(combo(withFx)));
+    const t0 = Date.now();
+    const r = spawnSync(process.execPath, [path.join(root, 'ave.mjs'), 'render', file, '-o', path.join(out, `combo-${withFx ? 'fx' : 'plain'}.mp4`), '--no-audio'], {
+      env: { ...process.env, AVE_PROFILE: '1' },
+      encoding: 'utf8',
+    });
+    const wall = Date.now() - t0;
+    const log = r.stderr + r.stdout;
+    const s = Number(/render start at (\d+)ms/.exec(log)?.[1]);
+    const e = Number(/all frames written at (\d+)ms/.exec(log)?.[1]);
+    (comboRuns[name] ??= []).push({ wall, frames: e - s });
+  }
+for (const [name, rs] of Object.entries(comboRuns)) {
+  const w = median(rs.map((r) => r.wall));
+  const f = median(rs.map((r) => r.frames));
+  console.log(`${name}: 6 s of 1080p film, default workers: ${(w / 1000).toFixed(1)} s total = ${(w / 6000).toFixed(2)} s per second of film (median of ${rs.map((r) => (r.wall / 1000).toFixed(1)).join(' / ')}); frame phase ${(f / 1000).toFixed(1)} s`);
+}

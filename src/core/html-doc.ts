@@ -100,6 +100,21 @@ export const GSAP_PLUGINS = [
   'CSSRulePlugin',
 ] as const;
 
+/** Plugins used through a tween property or ease name rather than their class name (drawSVG: "0%"). */
+const PLUGIN_PROPS: Record<string, RegExp> = {
+  DrawSVGPlugin: /\bdrawSVG\b/,
+  MorphSVGPlugin: /\bmorphSVG\b/,
+  MotionPathPlugin: /\bmotionPath\b/,
+  TextPlugin: /\btext\s*:\s*["'`{]/,
+  ScrambleTextPlugin: /\bscrambleText\b/,
+  Physics2DPlugin: /\bphysics2D\b/,
+  PhysicsPropsPlugin: /\bphysicsProps\b/,
+  CSSRulePlugin: /\bcssRule\b/,
+  EasePack: /\b(SlowMo|RoughEase|ExpoScaleEase)\b|["'`](slow|rough|expoScale)\(/,
+  CustomBounce: /["'`]bounce\(|\bCustomBounce\b/,
+  CustomWiggle: /["'`]wiggle\(|\bCustomWiggle\b/,
+};
+
 /** GSAP plugins that make no sense (or cannot be deterministic) in a rendered video. */
 const GSAP_REFUSED: Record<string, string> = {
   ScrollTrigger: 'it animates from the page scroll position; a rendered clip has no scrolling',
@@ -217,7 +232,9 @@ export function scanScript(code: string, firstLine: number): Pick<HtmlDocInfo, '
   const fetchRe = /\bfetch\s*\(\s*["'`]((?:https?:)?\/\/[^"'`]+)["'`]/g;
   let fm: RegExpExecArray | null;
   while ((fm = fetchRe.exec(code))) warnings.push({ line: firstLine + at(fm.index) - 1, message: `fetches a remote URL (${fm[1]}): clips render offline, put the file next to the HTML file` });
-  const plugins = [...new Set([...GSAP_PLUGINS, ...Object.keys(GSAP_REFUSED)].filter((p) => new RegExp(`\\b${p}\\b`).test(code)))];
+  const plugins = [...new Set([...GSAP_PLUGINS, ...Object.keys(GSAP_REFUSED)].filter((p) => new RegExp(`\\b${p}\\b`).test(code) || PLUGIN_PROPS[p]?.test(code)))];
+  // eases built on CustomEase need it loaded first
+  if ((plugins.includes('CustomBounce') || plugins.includes('CustomWiggle')) && !plugins.includes('CustomEase')) plugins.push('CustomEase');
   return {
     warnings,
     gsapPlugins: plugins,

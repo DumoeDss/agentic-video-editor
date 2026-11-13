@@ -102,7 +102,7 @@ export class HtmlClipInstance {
   private warned = new Set<string>();
   private hic: { canvas: HTMLCanvasElement; root: HTMLElement } | null = null;
   readonly info: HtmlDocInfo;
-  stats = { initMs: 0, frames: 0, rasters: 0, unchanged: 0, seekMs: 0, cloneMs: 0, cssMs: 0, decodeMs: 0, drawMs: 0 };
+  stats = { initMs: 0, loadMs: 0, fontsMs: 0, scriptsMs: 0, frames: 0, rasters: 0, unchanged: 0, seekMs: 0, cloneMs: 0, cssMs: 0, decodeMs: 0, drawMs: 0 };
 
   private asset: AssetInfo;
   private clip: RClip;
@@ -188,12 +188,14 @@ export class HtmlClipInstance {
     this.iframe.tabIndex = -1;
     this.iframe.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;border:0;margin:0;padding:0;background:transparent;${canHic ? '' : 'visibility:hidden;'}`;
     const url = `${this.asset.url}${this.asset.url.includes('?') ? '&' : '?'}driver=${encodeURIComponent(driver)}${p.allowRemote ? '&remote=1' : ''}`;
+    const tl0 = performance.now();
     await new Promise<void>((resolve, reject) => {
       this.iframe.onload = () => resolve();
       this.iframe.onerror = () => reject(new Error(`could not load ${url}`));
       this.iframe.src = url;
       hostElement().appendChild(this.iframe);
     });
+    this.stats.loadMs = performance.now() - tl0;
     this.win = this.iframe.contentWindow;
     this.doc = this.win.document;
     if (typeof this.win.__aveSeed !== 'function') throw new Error(`the clip document did not load (${url}): ${String(this.doc.body?.textContent ?? '').slice(0, 300)}`);
@@ -210,7 +212,10 @@ export class HtmlClipInstance {
     if (canHic) this.wrapForHtmlInCanvas(W, H);
 
     // fonts first: the document's scripts may measure text (SplitText, fitting)
+    const tf0 = performance.now();
     await this.loadFonts();
+    this.stats.fontsMs = performance.now() - tf0;
+    const ts0 = performance.now();
 
     // the document's scripts, in order (inert until now)
     const errorsBefore = () => (this.win.__aveErrors ?? []).length;
@@ -262,6 +267,7 @@ export class HtmlClipInstance {
     this.doc.dispatchEvent(new this.win.Event('DOMContentLoaded', { bubbles: true }));
     this.win.dispatchEvent(new this.win.Event('load'));
     this.checkErrors(from, 'DOMContentLoaded / load handlers');
+    this.stats.scriptsMs = performance.now() - ts0;
     await this.loadFonts();
 
     // drivers: the chosen one (GSAP …), then CSS / Web Animations pinning and ave.onSeek hooks (always)
@@ -518,6 +524,66 @@ export class HtmlClipInstance {
     return text;
   }
 
+  /**
+   * The part of the box (CSS px) that the document paints: the union of its elements' boxes, widened by
+   * their shadows, filter blurs and outlines, plus a margin, snapped to a 32 px grid. The whole box when
+   * the page has a background, uses SVG/url() filters, or the content covers most of the box anyway.
+   */
+  private contentRegion(W: number, H: number): { x: number; y: number; w: number; h: number; full: boolean } {
+    const full = { x: 0, y: 0, w: W, h: H, full: true };
+    const win = this.win;
+    const doc = this.doc;
+    const opaque = (c: string) => !!c && c !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(c);
+    for (const el of [doc.documentElement, doc.body]) {
+      const cs = win.getComputedStyle(el);
+      if (opaque(cs.backgroundColor) || cs.backgroundImage !== 'none') return full;
+    }
+    const lengths = (s: string) => (s.match(/-?[\d.]+px/g) ?? []).map((x) => Math.abs(parseFloat(x)));
+    const shadow = (s: string) => {
+      if (!s || s === 'none') return 0;
+      let m = 0;
+      for (const one of s.split(/,(?![^(]*\))/)) {
+        const n = lengths(one);
+        m = Math.max(m, (n[0] ?? 0) + (n[1] ?? 0) + 2 * (n[2] ?? 0) + (n[3] ?? 0));
+      }
+      return m;
+    };
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const el of doc.body.querySelectorAll('*') as any as Iterable<Element>) {
+      const tag = el.localName;
+      if (tag === 'script' || tag === 'style' || tag === 'template') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 && r.height <= 0) continue;
+      const cs = win.getComputedStyle(el);
+      if (cs.display === 'none') continue;
+      let m = Math.max(shadow(cs.boxShadow), shadow(cs.textShadow));
+      if (cs.filter && cs.filter !== 'none') {
+        if (/url\(/.test(cs.filter)) return full;
+        for (const b of cs.filter.matchAll(/blur\(([\d.]+)px\)/g)) m += 3 * parseFloat(b[1]);
+        for (const d of cs.filter.matchAll(/drop-shadow\(([^)]*\))?[^)]*\)/g)) m += shadow(d[0]);
+      }
+      if (el.hasAttribute('filter') || el.localName === 'filter') return full;
+      if (cs.outlineStyle !== 'none') m = Math.max(m, parseFloat(cs.outlineWidth) + Math.abs(parseFloat(cs.outlineOffset) || 0));
+      x0 = Math.min(x0, r.left - m);
+      y0 = Math.min(y0, r.top - m);
+      x1 = Math.max(x1, r.right + m);
+      y1 = Math.max(y1, r.bottom + m);
+    }
+    if (!Number.isFinite(x0)) return { x: 0, y: 0, w: 32, h: 32, full: false }; // nothing painted
+    const PAD = 32;
+    const G = 32;
+    const rx0 = Math.max(0, Math.floor((x0 - PAD) / G) * G);
+    const ry0 = Math.max(0, Math.floor((y0 - PAD) / G) * G);
+    const rx1 = Math.min(W, Math.ceil((x1 + PAD) / G) * G);
+    const ry1 = Math.min(H, Math.ceil((y1 + PAD) / G) * G);
+    if (rx1 <= rx0 || ry1 <= ry0) return { x: 0, y: 0, w: 32, h: 32, full: false };
+    if ((rx1 - rx0) * (ry1 - ry0) > 0.6 * W * H) return full;
+    return { x: rx0, y: ry0, w: rx1 - rx0, h: ry1 - ry0, full: false };
+  }
+
   private async rasterForeignObject(ctx: HtmlRenderCtx): Promise<typeof UNCHANGED | undefined> {
     const doc = this.doc;
     const W = Math.max(1, Math.round(ctx.boxWidth));
@@ -597,8 +663,10 @@ export class HtmlClipInstance {
     let attrs = '';
     for (const at of html.getAttributeNames()) if (at !== 'xmlns') attrs += ` ${at}="${xmlAttr(html.getAttribute(at) ?? '')}"`;
     const bodyXml = new XMLSerializer().serializeToString(clone);
+    // only the part of the box the content covers is drawn (a card or a lower third: a fraction of the frame)
+    const reg = this.contentRegion(W, H);
     const svg =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${reg.w}" height="${reg.h}" viewBox="${reg.x} ${reg.y} ${reg.w} ${reg.h}">` +
       `<foreignObject x="0" y="0" width="${W}" height="${H}">` +
       `<html xmlns="http://www.w3.org/1999/xhtml"${attrs}><head><style>${cdata(css)}</style></head>${bodyXml}</html>` +
       `</foreignObject></svg>`;
@@ -620,10 +688,17 @@ export class HtmlClipInstance {
     }
     this.stats.decodeMs += performance.now() - t0;
     t0 = performance.now();
+    // the picture is the region (in canvas pixels); the clip draws it at its place in the box
+    const pw = Math.max(1, Math.round((reg.w * ctx.width) / W));
+    const ph = Math.max(1, Math.round((reg.h * ctx.height) / H));
+    const canvas = ctx.canvas;
+    if (canvas.width !== pw) canvas.width = pw;
+    if (canvas.height !== ph) canvas.height = ph;
     const g = ctx.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, ctx.width, ctx.height);
-    g.drawImage(img, 0, 0, ctx.width, ctx.height);
+    g.clearRect(0, 0, pw, ph);
+    g.drawImage(img, 0, 0, pw, ph);
+    (canvas as any).__aveRegion = reg.full ? null : { x: reg.x / W, y: reg.y / H, w: reg.w / W, h: reg.h / H };
     this.stats.drawMs += performance.now() - t0;
     this.stats.rasters++;
     this.lastSvg = svg;

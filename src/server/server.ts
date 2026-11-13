@@ -13,7 +13,7 @@ import { bundleModule, mapStack, type ModuleBundle } from './modules.ts';
 import { createEditor } from './editor.ts';
 import { PREVIEW_HTML, RENDER_HTML } from './pages.ts';
 import { buildClipDocument } from './html-page.ts';
-import { vendorFile } from './vendor.ts';
+import { vendorFile, vendorVersion } from './vendor.ts';
 import { cacheSubdir } from './paths.ts';
 import { sha1 } from './probe.ts';
 import type { AssetInfo, RProject } from '../core/types.ts';
@@ -419,11 +419,12 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
         if (!fs.existsSync(f) || !fs.statSync(f).isFile()) return send(res, 404, `file not found: ${f}`);
         return sendFile(req, res, f, MIME[path.extname(f).toLowerCase()] ?? 'application/octet-stream', false);
       }
-      mm = /^\/vendor\/([\w-]+)\/([\w.-]+)$/.exec(p);
+      mm = /^\/vendor\/([\w-]+)\/(?:([\w.-]+)\/)?([\w.-]+\.js)$/.exec(p);
       if (req.method === 'GET' && mm) {
-        const f = vendorFile(mm[1], mm[2]);
-        if (!f) return send(res, 404, `${mm[1]}/${mm[2]} is not available (switched off, not installed or unknown)`);
-        return sendFile(req, res, f, 'text/javascript; charset=utf-8', false);
+        const f = vendorFile(mm[1], mm[3]);
+        if (!f) return send(res, 404, `${mm[1]}/${mm[3]} is not available (switched off, not installed or unknown)`);
+        // versioned URL (/vendor/gsap/3.15.0/…): cached by the page for every further clip
+        return sendFile(req, res, f, 'text/javascript; charset=utf-8', !!mm[2] && mm[2] === vendorVersion(mm[1]));
       }
       // ---- an exact frame rendered by the headless renderer (warm daemon): for previews in a browser
       // that lacks a capability the project needs (HTML-in-Canvas), so paused frames still equal the export

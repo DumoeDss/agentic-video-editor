@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import { reg } from '../core/hub.ts';
 import { clipDocument } from '../core/html-doc.ts';
+import { vendorVersion } from './vendor.ts';
 import type { AssetInfo, RProject } from '../core/types.ts';
 
 /**
@@ -88,7 +89,8 @@ export function buildClipDocument(asset: AssetInfo, project: RProject | undefine
     .filter(Boolean);
   if (faces.length) parts.push(`<style id="ave-fonts">${faces.join('\n')}</style>`);
   if (driver?.vendor) {
-    for (const file of driver.vendor.files(info)) parts.push(`<script src="/vendor/${esc(driver.vendor.lib)}/${esc(file)}"></script>`);
+    const v = vendorVersion(driver.vendor.lib) ?? '0';
+    for (const file of driver.vendor.files(info)) parts.push(`<script src="/vendor/${esc(driver.vendor.lib)}/${esc(v)}/${esc(file)}"></script>`);
     if (driver.vendor.setup) parts.push(`<script id="ave-driver-setup">${driver.vendor.setup}</script>`);
   }
   return clipDocument(text, info, parts.join('\n'), {

@@ -39,9 +39,9 @@ const gsapDriver: HtmlDriverDef = {
     'GSAP (default when the document uses gsap): registered (window.__timelines / ave.timeline) or paused timelines follow the clip time; tweens outside them are frozen; Math.random is seeded; the GSAP ticker is stopped',
   vendor: {
     lib: 'gsap',
-    // every plugin the tool allows: documents name plugins by their properties (drawSVG, morphSVG,
-    // motionPath, text …) as often as by class name; loading all of them is cheap and never misses one
-    files: () => ['gsap.min.js', ...GSAP_PLUGINS.map((p) => `${p}.min.js`)],
+    // GSAP and the plugins the document uses (by class name or by property: drawSVG, morphSVG,
+    // motionPath, text …), in dependency order; a plugin missed here shows as GSAP's "Missing plugin?" warning
+    files: (info) => ['gsap.min.js', ...GSAP_PLUGINS.filter((p) => info.gsapPlugins.includes(p)).map((p) => `${p}.min.js`)],
     setup: GSAP_SETUP,
   },
   detect: (info) => info.usesGsap,

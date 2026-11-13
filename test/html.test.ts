@@ -202,12 +202,12 @@ test('GSAP seek protocol: rewind without callbacks, then forward with them (t = 
   const d = reg().htmlDrivers;
   assert.deepEqual(d.names().sort(), ['css', 'custom', 'gsap']);
   assert.equal(d.get('gsap')!.vendor!.lib, 'gsap');
-  // GSAP and every allowed plugin (documents name plugins by property: drawSVG, morphSVG …)
-  const files = d.get('gsap')!.vendor!.files(scanHtmlDoc('<script>gsap.to(".a", { drawSVG: "0%" })</script>'));
+  // GSAP and the plugins the document uses — by class name or by property (drawSVG, morphSVG …)
+  const files = d.get('gsap')!.vendor!.files(scanHtmlDoc('<script>gsap.to(".a", { drawSVG: "0%" }); SplitText.create(".t"); gsap.to(".b", { y: 9, ease: "bounce({strength: 0.6})" })</script>'));
   assert.equal(files[0], 'gsap.min.js');
-  for (const f of ['DrawSVGPlugin.min.js', 'SplitText.min.js', 'CustomEase.min.js']) assert.ok(files.includes(f), f);
+  for (const f of ['DrawSVGPlugin.min.js', 'SplitText.min.js', 'CustomEase.min.js', 'CustomBounce.min.js']) assert.ok(files.includes(f), f);
   assert.ok(files.indexOf('CustomEase.min.js') < files.indexOf('CustomBounce.min.js'), 'CustomEase loads before the eases that need it');
-  assert.ok(!files.some((f) => /ScrollTrigger|Draggable/.test(f)));
+  assert.ok(!files.some((f) => /ScrollTrigger|Draggable|MorphSVG|Physics/.test(f)), files.join(' '));
 });
 
 test('legacy library items name a non-legacy replacement', () => {
