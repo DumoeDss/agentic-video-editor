@@ -2,6 +2,7 @@
 import '../core/registries.ts';
 import { redirectTempDir } from '../server/paths.ts';
 import { EXIT, UsageError, err, out } from './util.ts';
+import { versionInfo, versionLine } from './version.ts';
 
 // `ave list | head` closes stdout early: that is not an error
 process.stdout.on('error', (e: NodeJS.ErrnoException) => {
@@ -44,6 +45,8 @@ const USAGE = {
   guide: 'ave guide [<topic> [<section>]] [--list] [--path] [--json]',
   beats: 'ave beats <audio or video file> [--accents <n>] [--json]',
   fonts: 'ave fonts [<text>] [--json] | ave fonts --project <project.json> [--json]',
+  doctor: 'ave doctor [--json] [--no-browser]',
+  version: 'ave --version [--json]',
   lut:
     'ave lut info <file.cube> [--json]\n' +
     '       ave lut export <project.json> --clip <id> -o <out.cube> [--layers a-b] [--time t] [--size 33] [--input <space>] [--skip-spatial] [--json]',
@@ -51,6 +54,7 @@ const USAGE = {
 
 const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage: string; about: string }> = {
   guide: { run: lazy('guide', 'guideCmd'), usage: USAGE.guide, about: 'the guide for AI agents: the work loop, building blocks, recipes, checklist (start here)' },
+  doctor: { run: lazy('doctor', 'doctorCmd'), usage: USAGE.doctor, about: 'is this machine ready? Node, ffmpeg, Chrome/Edge and its GPU, free disk space, optional parts — and which features work here' },
   validate: { run: lazy('validate', 'validateCmd'), usage: USAGE.validate, about: 'check a project file; errors name the JSON path, the value found and what is expected' },
   info: { run: lazy('info', 'infoCmd'), usage: USAGE.info, about: 'timeline summary: every clip with start/end, type and source' },
   probe: { run: lazy('probe', 'probeCmd'), usage: USAGE.probe, about: 'media facts: duration, size, fps, audio' },
@@ -74,7 +78,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
 };
 
 function help(): void {
-  out('ave — agent-first video editor (JSON project -> frames / mp4)\n');
+  out(`ave — agent-first video editor (JSON project -> frames / mp4) · ${versionLine()}\n`);
   for (const [name, c] of Object.entries(commands)) out(`  ${name.padEnd(9)} ${c.about}\n            ${c.usage.split('\n').join('\n            ')}\n`);
   out('exit codes: 0 ok · 1 invalid project or media · 2 bad command-line usage · 3 runtime failure (ffmpeg/browser)');
   out('docs: ave guide (for agents: start here), docs/schema.md (project format), docs/cli.md, docs/extending.md');
@@ -87,6 +91,11 @@ async function main(): Promise<number> {
     return cmd ? EXIT.OK : EXIT.USAGE;
   }
   if (cmd === '__daemon') return (await import('./daemon.ts')).daemonMain();
+  if (cmd === '--version' || cmd === '-V' || cmd === 'version') {
+    if (rest.includes('--json')) out(JSON.stringify(versionInfo(), null, 2));
+    else out(versionLine());
+    return EXIT.OK;
+  }
   const c = commands[cmd];
   if (!c) {
     err(`unknown command "${cmd}". Commands: ${Object.keys(commands).join(', ')} (ave help)`);
@@ -114,6 +123,8 @@ async function main(): Promise<number> {
       .filter((l) => !/^\s+at /.test(l) || (!seen.has(l) && !!seen.add(l)))
       .join('\n');
     err(`error: ${msg}`);
+    // a command's npm package is missing (npm install --omit=…, an interrupted install)
+    if ((e as NodeJS.ErrnoException).code === 'ERR_MODULE_NOT_FOUND' && /Cannot find package/.test(msg)) err('run "npm install" in the ave folder, then "ave doctor"');
     if (process.env.AVE_DEBUG) err((e as Error).stack ?? '');
     return EXIT.RUNTIME;
   }

@@ -1,8 +1,8 @@
 {
   "name": "agent-video-editor",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Agent-first, deterministic, JSON-driven video editor (CLI + read-only web preview).",
+  "description": "Agent-first, deterministic, JSON-driven video editor: a command line for agents and scripts, a browser editor for people.",
   "type": "module",
   "license": "MIT",
   "bin": {
@@ -16,7 +16,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "assets": "node scripts/make-test-assets.mjs",
     "acceptance": "node scripts/acceptance.ts",
-    "ave": "node ave.mjs"
+    "ave": "node ave.mjs",
+    "doctor": "node ave.mjs doctor"
   },
   "dependencies": {
     "esbuild": "^0.28.2",

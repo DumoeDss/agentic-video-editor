@@ -15,6 +15,7 @@ import { loadHtmlAsset } from './html-assets.ts';
 import { vendorStatus, vendorVersion } from './vendor.ts';
 import { prepareLyricClips } from './lyric-clips.ts';
 import { installedFamilies } from './system-fonts.ts';
+import { TOOL_ROOT } from './paths.ts';
 import { stackSource, textFontStacks, idList } from '../core/font-usage.ts';
 
 /** HTML clips' font stacks are checked against the fonts installed here (read once, cached on disk). */
@@ -42,6 +43,9 @@ function missingFileMessage(abs: string, src: string): string {
       /* ignore */
     }
   } else msg += `; folder does not exist: ${dir}`;
+  // the example media are made by a script, not stored in the repository
+  if (path.resolve(abs).toLowerCase().startsWith(path.join(TOOL_ROOT, 'examples', 'assets').toLowerCase() + path.sep))
+    msg += ' — the example media are generated, not part of the checkout: run "npm run assets" once in the ave folder (ffmpeg, ~20 s)';
   return msg;
 }
 
