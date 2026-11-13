@@ -418,7 +418,8 @@ await step('readability: ave layout flags a text that is hard to read on the pic
 });
 
 await step('audio: loudness/true peak match ffmpeg ebur128; wav + waveform export; quiet-mix warning', () => {
-  const src = promoAssets ? 'promo/promo.json' : demo;
+  // (the repository's demo: the same check on every checkout, with or without the untracked promo/)
+  const src = demo;
   const wav = path.join(outDir, 'mix.wav');
   const png = path.join(outDir, 'mix-wave.png');
   const j = json(ave('audio', src, '--wav', wav, '--waveform', png, '--json'));
