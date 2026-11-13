@@ -15,7 +15,7 @@ export const DEFAULT_REGISTRY = 'https://raw.githubusercontent.com/heygen-com/hy
 export const TYPE_DIRS: Record<string, string> = { 'hyperframes:component': 'components', 'hyperframes:block': 'blocks', 'hyperframes:example': 'examples' };
 const MAX_FILE = 32 * 1024 * 1024;
 const MAX_TOTAL = 128 * 1024 * 1024;
-const TIMEOUT_MS = 15_000;
+const TIMEOUT_MS = 60_000;
 
 export interface HfVariable {
   id: string;
@@ -130,39 +130,42 @@ async function get(url: string, base: string, allowHosts: boolean, budget: { lef
   let cur = url;
   for (let hop = 0; hop <= 3; hop++) {
     if (!allowedUrl(cur, base, allowHosts)) throw new HfError(`refusing to contact ${cur}: only the registry (${new URL(base).host}) is contacted`);
-    let res: Response;
-    let lastErr: unknown;
-    let attempt = 0;
-    for (;;) {
+    // the request and the download, tried 3 times (a slow proxy, a dropped connection)
+    let got: { redirect?: string; body?: Buffer } | null = null;
+    for (let attempt = 1; !got; attempt++) {
       try {
-        res = await fetch(cur, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
-        break;
+        const res = await fetch(cur, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+        if ([301, 302, 303, 307, 308].includes(res.status)) {
+          const loc = res.headers.get('location');
+          await res.body?.cancel();
+          if (!loc) throw new HfError(`${cur}: redirect without a location`);
+          got = { redirect: new URL(loc, cur).href };
+          break;
+        }
+        if (!res.ok) {
+          await res.body?.cancel();
+          throw new HfError(`${cur}: HTTP ${res.status}${res.status === 404 ? ' (not in the registry)' : ''}`);
+        }
+        const chunks: Buffer[] = [];
+        let n = 0;
+        for await (const c of res.body as any as AsyncIterable<Uint8Array>) {
+          n += c.byteLength;
+          if (n > MAX_FILE || n > budget.left) throw new HfError(`${cur}: larger than the download limit`);
+          chunks.push(Buffer.from(c));
+        }
+        budget.left -= n;
+        got = { body: Buffer.concat(chunks) };
       } catch (e) {
-        lastErr = e;
-        if (++attempt >= 3) throw new HfError(`could not reach ${new URL(cur).host}: ${proxyHint(lastErr)}`);
-        await new Promise((r) => setTimeout(r, 300 * attempt));
+        if (e instanceof HfError) throw e;
+        if (attempt >= 3) throw new HfError(`could not download ${cur} (3 attempts, ${TIMEOUT_MS / 1000} s each): ${proxyHint(e)}`);
+        await new Promise((r) => setTimeout(r, 500 * attempt));
       }
     }
-    if ([301, 302, 303, 307, 308].includes(res!.status)) {
-      const loc = res!.headers.get('location');
-      await res!.body?.cancel();
-      if (!loc) throw new HfError(`${cur}: redirect without a location`);
-      cur = new URL(loc, cur).href;
+    if (got.redirect) {
+      cur = got.redirect;
       continue;
     }
-    if (!res!.ok) {
-      await res!.body?.cancel();
-      throw new HfError(`${cur}: HTTP ${res!.status}${res!.status === 404 ? ' (not in the registry)' : ''}`);
-    }
-    const chunks: Buffer[] = [];
-    let n = 0;
-    for await (const c of res!.body as any as AsyncIterable<Uint8Array>) {
-      n += c.byteLength;
-      if (n > MAX_FILE || n > budget.left) throw new HfError(`${cur}: larger than the download limit`);
-      chunks.push(Buffer.from(c));
-    }
-    budget.left -= n;
-    return Buffer.concat(chunks);
+    return got.body!;
   }
   throw new HfError(`${url}: too many redirects`);
 }

@@ -152,6 +152,22 @@ test('conversion of a snippet: centered stage, its "Timeline integration" commen
   assert.deepEqual(declaredVariables(SNIPPET).map((v) => v.id), ['unit']);
 });
 
+test('mountable sub-compositions: the <template> is unwrapped (not the word in a comment), data-composition-duration, var() font fallbacks', () => {
+  const html = `<!doctype html>
+<!-- The runtime clones only <template> contents; #root fills the host box. -->
+<html data-composition-id="z" data-composition-duration="3" data-composition-variables='[{ "id": "label", "type": "string", "default": "Before" }]'>
+<head><title>Z</title></head>
+<body><template><div id="root" data-composition-id="z" data-duration="3"><style>.s { font-family: var(--font, "Helvetica Neue", sans-serif); }</style><div class="s">x</div>
+<script>window.__timelines = window.__timelines || {}; window.__timelines["z"] = gsap.timeline({ paused: true });</script></div></template></body></html>`;
+  const src = source('z', html, { type: 'hyperframes:component' });
+  const c = convertItem(src, analyzeItem(src), { origin: 'test', license: 'Apache-2.0' });
+  assert.ok(!/<template>\s*<div id="root"/.test(c.html) && /<body><div id="root"/.test(c.html), 'the real <template> is gone');
+  assert.match(c.html, /clones only <template> contents/, 'the comment is untouched');
+  assert.equal(c.duration, 3);
+  assert.deepEqual(Object.keys(c.vars), ['label']);
+  assert.deepEqual(c.families, ['Helvetica Neue'], 'var(--font, "Helvetica Neue", sans-serif): the fallback family, no "sans-serif)"');
+});
+
 test('variables: hyperframes types as ave vars', () => {
   assert.deepEqual(varDecl({ id: 'a', type: 'string', label: 'Title', default: 'Hi' }), { type: 'text', default: 'Hi', label: 'Title' });
   assert.deepEqual(varDecl({ id: 'b', type: 'enum', default: '2', options: [{ value: '1' }, { value: '2' }] }), { type: 'text', default: '2', options: ['1', '2'] });

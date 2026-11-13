@@ -185,6 +185,9 @@ function parseAttrs(s: string): Record<string, string> {
 /** "Poppins", 'Noto Sans JP', serif -> [Poppins, Noto Sans JP] */
 export function splitFamilies(v: string): string[] {
   return v
+    // var(--font, "Helvetica Neue", sans-serif): the fallback families count, the var() itself not
+    .replace(/var\(\s*--[\w-]+\s*,?/g, '')
+    .replace(/\)/g, '')
     .split(',')
     .map((x) => x.trim().replace(/^["']|["']$/g, '').trim())
     .filter((x) => x && !GENERIC_FAMILIES.has(x.toLowerCase()) && !/^var\(/.test(x));

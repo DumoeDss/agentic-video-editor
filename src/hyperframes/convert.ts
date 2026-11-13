@@ -144,7 +144,7 @@ const decodeAttr = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;|&apos
 /** data-composition-variables='[…]' declarations of a document. */
 export function declaredVariables(html: string): HfVariable[] {
   const out: HfVariable[] = [];
-  for (const m of html.matchAll(/\sdata-composition-variables\s*=\s*(?:'([^']*)'|"([^"]*)")/g)) {
+  for (const m of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/\sdata-composition-variables\s*=\s*(?:'([^']*)'|"([^"]*)")/g)) {
     try {
       const v = JSON.parse(decodeAttr(m[1] ?? m[2] ?? ''));
       if (Array.isArray(v)) out.push(...v.filter((x) => x && typeof x === 'object' && typeof x.id === 'string'));
@@ -348,12 +348,25 @@ export function convertItem(src: HfSource, a: HfAnalysis, opts: ConvertOptions):
   let duration = typeof item.duration === 'number' && item.duration > 0 ? item.duration : 0;
   let recipe: string | undefined;
   if (a.kind === 'composition') {
-    // a <template> wrapper (scene files): its content is the document
-    html = html.replace(/<template\b[^>]*>/i, '').replace(/<\/template\s*>/i, '');
-    const root = /<[a-z][^>]*\sdata-composition-id\s*=[^>]*>/i.exec(html)?.[0] ?? '';
-    const attr = (k: string) => Number(new RegExp(`\\s${k}\\s*=\\s*["']?([\\d.]+)`).exec(root)?.[1]);
+    // a <template> wrapper (mountable sub-compositions, scene files): its content is the document
+    // (tags inside comments do not count: the comments of these files talk about <template>)
+    const blank = html.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
+    const open = /<template\b[^>]*>/i.exec(blank);
+    const close = open ? /<\/template\s*>/i.exec(blank.slice(open.index)) : null;
+    if (open && close) {
+      const end = open.index + close.index;
+      html = html.slice(0, open.index) + html.slice(open.index + open[0].length, end) + html.slice(end + close[0].length);
+    }
+    const roots = [...html.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length)).matchAll(/<[a-z][^>]*\sdata-composition-id\s*=[^>]*>/gi)].map((m) => m[0]);
+    const attr = (k: string) => {
+      for (const r of roots) {
+        const v = Number(new RegExp(`\\s${k}\\s*=\\s*["']?([\\d.]+)`).exec(r)?.[1]);
+        if (v > 0) return v;
+      }
+      return NaN;
+    };
     if (!size && attr('data-width') > 0 && attr('data-height') > 0) size = [attr('data-width'), attr('data-height')];
-    if (!duration && attr('data-duration') > 0) duration = attr('data-duration');
+    if (!duration) duration = attr('data-duration') > 0 ? attr('data-duration') : attr('data-composition-duration') > 0 ? attr('data-composition-duration') : 0;
   } else {
     recipe = timelineRecipe(html);
     const cls = hostClass(html);
