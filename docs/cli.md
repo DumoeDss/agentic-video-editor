@@ -94,7 +94,7 @@ node ave.mjs frame <project.json> --time <t> [--time <t> …] -o <out.png> [--su
 node ave.mjs frame <project.json> --sheet <N> -o <sheet.png> [--from t] [--to t] [--cols c] [--width px] [--waveform] [--boxes] [--json]
 node ave.mjs frame <project.json> --every <sec> -o <sheet.png> [--from t] [--to t] …
 node ave.mjs frame <project.json> --at 1,4.0,10.967 -o <sheet.png> …          # chosen times on one sheet
-node ave.mjs frame <project.json> --sheet auto -o <sheet.png> [--waveform] …    # clip starts + transition midpoints
+node ave.mjs frame <project.json> --sheet auto -o <sheet.png> [--waveform] …    # first frame, clip starts, transition midpoints, last frame
 node ave.mjs frame media/a.mp4 --sheet auto -o a.png                          # a media file as it is (12 frames over it)
 ```
 - **A media file** instead of a project — footage, a song (a dark frame with `--waveform`), the mp4 a render
@@ -104,9 +104,11 @@ node ave.mjs frame media/a.mp4 --sheet auto -o a.png                          # 
   `ave audio out/film.mp4`.
 - `--width` is the width of **each thumbnail** (default 400; 320 with 5 columns), not of the sheet. A sheet
   stays under 8000 px wide and 40 megapixels: larger requests get smaller thumbnails and a note.
-- `--sheet auto`: one thumbnail shortly after every visual clip starts (`min(0.5 s, half its length)`;
-  starts closer than ~0.35 s are merged) and one in the middle of every transition — the frames to check
-  scene changes. Each thumbnail is numbered and labeled with why it was picked (`start s2-head, s2-code` /
+- `--sheet auto`: the first frame (`first frame (cover)` — what a player or a feed shows before
+  playing), one thumbnail shortly after every visual clip starts (`min(0.5 s, half its length)`; starts
+  closer than ~0.35 s are merged), one in the middle of every transition — the frames to check scene
+  changes — and the last frame (`last frame`). With `--from`/`--to` the first and last frame of that
+  range. Each thumbnail is numbered and labeled with why it was picked (`start s2-head, s2-code` /
   `mid wipe scene1→scene2`); the same list is printed on stdout and in `--json` (`labels`).
 - `--at t1,t2,…` (repeatable): exactly these times on one sheet.
 - `--waveform`: adds a strip under the sheet: the mixed audio (after the master stage) over the sheet's

@@ -1,5 +1,6 @@
-// Automatic contact-sheet frames: shortly after every visual clip starts, and the middle of every
-// transition (the best frames to check scene changes). Pure.
+// Automatic contact-sheet frames: the first frame (the cover a player shows), shortly after every
+// visual clip starts, the middle of every transition (the best frames to check scene changes) and the
+// last frame. Pure.
 import { reg } from './hub.ts';
 import { allClips } from './resolve.ts';
 import type { RProject } from './types.ts';
@@ -7,12 +8,13 @@ import type { RProject } from './types.ts';
 export interface SheetPick {
   frame: number;
   label: string;
-  kind: 'clip' | 'transition';
+  kind: 'clip' | 'transition' | 'first' | 'last';
 }
 
 /**
- * Picks in [from, to): a clip contributes the frame `min(0.5 s, half its length)` after its start;
- * clip picks closer than ~0.35 s are merged into one (the latest, so every merged clip has started).
+ * Picks in [from, to): the first frame `from` and the last frame `to - 1`; a clip contributes the
+ * frame `min(0.5 s, half its length)` after its start; clip picks closer than ~0.35 s are merged into
+ * one (the latest, so every merged clip has started).
  */
 export function autoPicks(p: RProject, from = 0, to = p.frameCount): SheetPick[] {
   const fps = p.fps;
@@ -52,5 +54,9 @@ export function autoPicks(p: RProject, from = 0, to = p.frameCount): SheetPick[]
     if (same) same.label += `; ${t.label}`;
     else out.push(t);
   }
-  return out.sort((a, b) => a.frame - b.frame || (a.kind === 'transition' ? 1 : -1));
+  // the ends, unless a pick already shows that very frame
+  if (to > from && !out.some((o) => o.frame === from)) out.push({ frame: from, kind: 'first', label: from === 0 ? 'first frame (cover)' : 'first frame' });
+  if (to - 1 > from && !out.some((o) => o.frame === to - 1)) out.push({ frame: to - 1, kind: 'last', label: 'last frame' });
+  const order = { first: 0, clip: 1, transition: 2, last: 3 };
+  return out.sort((a, b) => a.frame - b.frame || order[a.kind] - order[b.kind]);
 }

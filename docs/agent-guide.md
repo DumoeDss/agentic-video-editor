@@ -29,7 +29,7 @@ ave beats media/song.mp3                 #   tempo, first downbeat, sections, hi
 ave init film.json --template promo      # 2 a commented project with placeholder media (ave list templates)
 ave validate film.json                   # 3 errors name the JSON path, what was found, what is expected
 ave info film.json                       #   every clip with its resolved start/end
-ave frame film.json --sheet auto -o out/sheet.png        # 4 look: a frame after every cut and transition
+ave frame film.json --sheet auto -o out/sheet.png        # 4 look: first/last frame, every cut and transition
 ave frame film.json --time 2.5 --boxes -o out/f.png      #   one frame, with clip boxes drawn
 ave layout film.json --every 1           # 5 overlaps, text off the canvas, text hard to read on the picture
 ave audio film.json                      # 6 loudness, peaks, per-track levels

@@ -112,8 +112,8 @@ export async function frameCmd(argv: string[]): Promise<number> {
       const picks = autoPicks(p, from, to);
       if (!picks.length) throw new UsageError('no clip starts or transitions in the selected range');
       frames = picks.map((x) => x.frame);
-      labels = picks.map((x) => (x.kind === 'transition' ? `mid ${x.label}` : `start ${x.label}`));
-      how = ' (clip starts + transition midpoints)';
+      labels = picks.map((x) => (x.kind === 'transition' ? `mid ${x.label}` : x.kind === 'clip' ? `start ${x.label}` : x.label));
+      how = ' (first frame, clip starts, transition midpoints, last frame)';
     } else {
       const n = parseInt(values.sheet!, 10);
       if (!(n >= 1 && n <= 400)) throw new UsageError(`--sheet expects a frame count between 1 and 400, or "auto"`);

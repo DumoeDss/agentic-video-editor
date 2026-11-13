@@ -137,8 +137,11 @@ test('auto contact sheet: clip starts (merged when close) and transition midpoin
   );
   const picks = autoPicks(r.project!);
   const s = picks.map((p) => `${p.frame}:${p.kind}:${p.label}`);
-  // wipe of 1 s centered on 3 s = frames 75..104, middle 89
-  assert.deepEqual(s, ['15:clip:a', '89:transition:wipe a→b', '111:clip:b, t1, t2', '165:clip:t3']);
+  // wipe of 1 s centered on 3 s = frames 75..104, middle 89; plus the first frame (the cover) and the last
+  assert.deepEqual(s, ['0:first:first frame (cover)', '15:clip:a', '89:transition:wipe a→b', '111:clip:b, t1, t2', '165:clip:t3', '179:last:last frame']);
+  // a range: its own first and last frame
+  const r2 = autoPicks(r.project!, 60, 120).map((p) => `${p.frame}:${p.kind}`);
+  assert.deepEqual(r2, ['60:first', '89:transition', '111:clip', '119:last']);
 });
 
 test('cache sizes', () => {

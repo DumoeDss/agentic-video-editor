@@ -72,8 +72,9 @@ ave frame film.json --at 1.2,4,7.5 -o out/moments.png
 ave frame film.json --time 4.2 --boxes -o out/f.png
 ```
 
-`--sheet auto` takes one thumbnail just after every clip start and one in the middle of every transition,
-each labeled with why — the frames where things go wrong. `--waveform` adds the mixed audio under the
+`--sheet auto` takes the first frame (the cover a feed shows before playing), one thumbnail just after
+every clip start, one in the middle of every transition and the last frame, each labeled with why — the
+frames where things go wrong. `--waveform` adds the mixed audio under the
 sheet. `--boxes` draws every clip's box and the glyph area of texts; red boxes overlap or leave the canvas.
 `--time` gives full-size frames (repeat it or give a comma list); with several times the files are named
 `out/f_f00126.png` … (frame numbers), with one time exactly `-o`. `--width` is the width of **each

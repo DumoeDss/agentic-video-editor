@@ -457,10 +457,11 @@ await step('audio master: "loudness": -14 brings a quiet project to -14 LUFS in 
   return `rendered mp4 (AAC): ${I} LUFS, true peak ${TP} dBTP; render JSON audioLevels ${JSON.stringify(rj.audioLevels)}`;
 });
 
-await step('contact sheets: --at times, --sheet auto (clip starts + transition midpoints)', () => {
+await step('contact sheets: --at times, --sheet auto (first frame, clip starts, transition midpoints, last frame)', () => {
   const at = json(ave('frame', demo, '--at', '1,4.0,10.967', '-o', path.join(outDir, 'sheet-at.png'), '--json'));
   assert(at.files[0].frames.join() === '30,120,329', at.files[0].frames.join());
   const auto = ave('frame', demo, '--sheet', 'auto', '--waveform', '-o', path.join(outDir, 'sheet-auto.png'));
+  assert(/first frame \(cover\)/.test(auto.stdout) && /last frame/.test(auto.stdout), auto.stdout);
   return `--at 1,4.0,10.967 -> frames ${at.files[0].frames.join(', ')}\n--sheet auto:\n${auto.stdout.trim()}`;
 });
 
