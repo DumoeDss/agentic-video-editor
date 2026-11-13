@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './free-port.ts';
 import { en } from '../src/i18n/en.ts';
 import { zhCN } from '../src/i18n/zh-CN.ts';
 
@@ -167,7 +168,7 @@ await step('determinism: same frame exported twice is pixel-identical', () => {
 
 await step('preview page (paused) == `frame` export, pixel hash, same Chrome', async () => {
   const { launchBrowser } = await import('../src/server/browser.ts');
-  const port = 4900 + Math.floor(Math.random() * 90);
+  const port = await freePort();
   const srv = spawn(process.execPath, ['ave.mjs', 'preview', demo, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   try {
     await new Promise<void>((res, rej) => {
@@ -454,7 +455,7 @@ await step('preview: URL position, narrow controls, loading veil, reload only fo
   };
   const pf = path.join(dir, 'p.json');
   fs.writeFileSync(pf, JSON.stringify(proj));
-  const port = 4900 + Math.floor(Math.random() * 90);
+  const port = await freePort();
   // frame extraction can be faster than the veil's 80 ms delay: slow it down so the check is not about timing
   const srv = spawn(process.execPath, ['ave.mjs', 'preview', pf, '--port', String(port)], {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -586,7 +587,7 @@ await step('preview with a module clip: paused frame == `frame` export; saving t
   fs.copyFileSync('examples/module-cube/cube.mjs', path.join(dir, 'cube.mjs'));
   fs.copyFileSync('examples/module-cube/project.json', path.join(dir, 'project.json'));
   const pf = path.join(dir, 'project.json');
-  const port = 4900 + Math.floor(Math.random() * 90);
+  const port = await freePort();
   const srv = spawn(process.execPath, ['ave.mjs', 'preview', pf, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   try {
     await new Promise<void>((res, rej) => {
@@ -791,7 +792,7 @@ function mixDir(name: string): { dir: string; file: string } {
 }
 
 async function withPreview<T>(file: string, fn: (url: string, log: () => string) => Promise<T>): Promise<T> {
-  const port = 4900 + Math.floor(Math.random() * 90);
+  const port = await freePort();
   const srv = spawn(process.execPath, ['ave.mjs', 'preview', file, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let log = '';
   srv.stdout!.on('data', (d) => (log += d));
@@ -1915,7 +1916,7 @@ await step('round 8 editor: HTML clip vars in the inspector (typing writes the f
     }
   });
   // a page reloads itself when the server it talks to is restarted (another process: new build or new state)
-  const port = 4990 + Math.floor(Math.random() * 8);
+  const port = await freePort();
   const start = () => {
     const srv = spawn(process.execPath, ['ave.mjs', 'preview', file, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let log = '';
