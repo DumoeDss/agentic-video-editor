@@ -315,9 +315,21 @@ Handling (timeline):
 - **Add**: *+ Clip* (text, color, shape, media from disk) at the playhead on the selected picture
   track; *+ Track*; drop a media file on the picture. Media files are copied into `assets/` next to the
   project (never overwriting).
+- **HTML clips (8A)**: the inspector lists the variables the document declares: text fields write the
+  file while you type (the picture follows ~0.3 s later; the field keeps the focus), colors, images
+  and bools on change, numbers with a slider and ◆/◇ keyframes. Edits that do not touch an HTML
+  clip keep it running (no reload of its document). Projects whose HTML clips use HTML-in-Canvas,
+  which your Chrome normally lacks: paused frames come from the headless renderer (= the export).
+- **Layout**: drag the line above the editor (its height) and the left edge of the side panel (its
+  width); both are remembered. The page reloads itself when the preview server is restarted or
+  updated (it never keeps running an old script or an old undo history).
 - **Library (7C)**: the *Library* tab next to *Inspector* lists every transition and effect (GPU and
   2D alike; text animations and title components will join the same panel). Search box (name,
-  description, category), kind chips, category chips; each card shows a thumbnail that plays on hover.
+  description, category), kind chips, category chips (they stay at the top while the list scrolls);
+  each card shows a thumbnail that plays on hover. ⤢ makes the library a large panel (most of the
+  editor's width, a taller editor: 20–30 thumbnails at once; the timeline stays usable for dropping).
+  Older 2D items that have a better GPU version (wipe, iris, slide, blur, grain, vignette, pixelate,
+  zoomBlur, glow, and filmFlash) are not offered; they still work in files (`ave list` marks them legacy).
   Apply by **dragging**: a transition onto the cut between two picture clips (the seam lights up), an
   effect onto a clip or a group, an effect onto empty space of a picture track = a new **adjustment
   layer** there (3 s from the drop point, frame-aligned; it changes everything drawn below it).
@@ -356,7 +368,7 @@ How edits are written:
 ## list
 
 ```
-node ave.mjs list [transitions|effects|text-animations|easings|clip-types] [--json]
+node ave.mjs list [transitions|effects|text-animations|easings|clip-types|html-drivers] [--json]
 ```
 All registered plugins with descriptions and parameters (type, range, default) — generated from the
 code, so it always matches what `validate` accepts. Transitions and effects show their library
@@ -368,6 +380,20 @@ graphics, effects original vs. effect on dark / graphic / bright pictures, a loo
 `looks-check.txt`), `node scripts/bench-gpu.ts` measures the GPU path at 1080p, and
 `node scripts/bench-film.ts <project>` renders a project with and without its GPU effects at 1/2/4
 workers.
+
+## check — determinism self-check
+
+```
+node ave.mjs check <project.json> [--frames N] [--scale s] [--json]
+```
+Renders `N` (default 24) frames spread over the film plus the first, second, middle and last frame of
+every module and HTML clip, in **two separate Chrome processes** — one in time order, one shuffled —
+and compares every frame and every module/HTML clip's picture (sha256). Prints the clips drawn by
+code, then `ok: every frame and every module/HTML clip picture is identical in both`, or `NOT
+deterministic` with the clip(s) and frames that differ (exit 1). Warnings of the clips (`ctx.warn`,
+HTML determinism checks, network requests) are printed too. Use it after writing a module or an HTML
+clip — differences of this kind are usually invisible and appear only in another worker or order.
+See [html-clips.md](html-clips.md#determinism-rules) and [modules.md](modules.md#options-for-third-party-engines).
 
 ## daemon
 
@@ -426,3 +452,6 @@ Writes a small valid starter project (gradient background + animated title).
 | `AVE_NO_DAEMON` | – | `frame` renders in-process (same as `--no-daemon`) |
 | `AVE_CACHE_LIMIT` | `5GB` | size limit of extracted video frames (LRU eviction), overrides `ave cache limit` |
 | `AVE_GPU` | `hardware` | WebGL for module clips and GPU transitions/effects: `hardware` (the GPU via ANGLE/D3D11), `software` (SwiftShader, identical everywhere), `off`; see `ave gpu` |
+| `AVE_CHROME_ARGS` | – | extra flags for every headless Chrome of the tool (space-separated, `"…"` for spaces); `--enable-features` / `--disable-features` / `--enable-blink-features` are merged with the tool's own |
+| `AVE_GSAP` | on | `off`: GSAP (the default HTML clip driver) is never served or loaded; clips that use it fail validation (docs/html-clips.md) |
+| `AVE_GSAP_DIR` | `node_modules/gsap` | where the GSAP package is |

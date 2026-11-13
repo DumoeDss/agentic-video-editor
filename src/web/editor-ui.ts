@@ -10,7 +10,7 @@ import type { LayoutItem } from '../core/layout-check.ts';
 import type { AnimV, Key, RClip, RProject, RTrack } from '../core/types.ts';
 import { attachCanvasEditing, setAnimOp } from './editor-canvas.ts';
 import { reg } from '../core/hub.ts';
-import { addAdjustment, applyEffect, applyTransition, createLibrary, DRAG_TYPE, effectsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
+import { addAdjustment, applyEffect, applyTransition, createLibrary, DRAG_TYPE, effectsSection, htmlVarsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -615,7 +615,7 @@ export function createEditorUI(host: EditorHost) {
     }
   }
 
-  const COLORS: Record<string, string> = { video: '#3c6fb4', image: '#4f8a46', text: '#a7843a', color: '#6c5aa6', gradient: '#6c5aa6', shape: '#a2507a', group: '#56637a', module: '#2f7f86', comp: '#56637a', path: '#8a6a3a', adjustment: '#3a4a5c' };
+  const COLORS: Record<string, string> = { video: '#3c6fb4', image: '#4f8a46', text: '#a7843a', color: '#6c5aa6', gradient: '#6c5aa6', shape: '#a2507a', group: '#56637a', module: '#2f7f86', html: '#b5643c', comp: '#56637a', path: '#8a6a3a', adjustment: '#3a4a5c' };
   const volumeOf = (c: RClip): AnimV<number> => (draftView.get(c.id)?.volume ?? c.props.volume ?? 1) as AnimV<number>;
   const fadesOf = (c: RClip) => {
     const d = draftView.get(c.id) ?? {};
@@ -1831,6 +1831,7 @@ export function createEditorUI(host: EditorHost) {
     selectSeam: (b) => selectSeam(b),
     uniqueId: (b) => uniqueId(b),
     topVisualTrack: () => p?.tracks.filter((t) => t.type === 'visual').at(-1),
+    setLibraryWide: (on) => setLibraryWide(on),
   };
   let library: ReturnType<typeof createLibrary> | null = null;
   // the side panel: Inspector | Library
@@ -1851,10 +1852,118 @@ export function createEditorUI(host: EditorHost) {
       }
       if (panel === 'lib' && !library) library = createLibrary(fxHost, $('lib'));
       else library?.refresh();
+      if (panel !== 'lib') setLibraryWide(false);
     };
   }
 
+  // ------------------------------------------------------------------ layout: editor height, side panel width (remembered)
+  interface Layout {
+    editorH?: number;
+    sideW?: number;
+  }
+  const loadLayout = (): Layout => {
+    try {
+      return JSON.parse(localStorage.getItem('ave.layout') ?? '{}');
+    } catch {
+      return {};
+    }
+  };
+  const saveLayout = (l: Layout) => {
+    try {
+      localStorage.setItem('ave.layout', JSON.stringify(l));
+    } catch {
+      /* private window */
+    }
+  };
+  const layout = loadLayout();
+  const editorBox = document.getElementById('editor');
+  const sideBox = document.getElementById('side');
+  const applyLayout = () => {
+    if (editorBox && layout.editorH) editorBox.style.height = `${Math.max(220, Math.min(window.innerHeight - 160, layout.editorH))}px`;
+    if (sideBox && layout.sideW) sideBox.style.width = `${Math.max(240, Math.min(window.innerWidth - 320, layout.sideW))}px`;
+  };
+  applyLayout();
+  const dragSize = (grip: HTMLElement | null, onMove: (dx: number, dy: number, start: DOMRect) => void, target: HTMLElement | null) => {
+    if (!grip || !target) return;
+    grip.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const x0 = e.clientX;
+      const y0 = e.clientY;
+      const start = target.getBoundingClientRect();
+      grip.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent) => onMove(ev.clientX - x0, ev.clientY - y0, start);
+      const up = () => {
+        grip.removeEventListener('pointermove', move);
+        grip.removeEventListener('pointerup', up);
+        saveLayout(layout);
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up);
+    });
+  };
+  dragSize(
+    document.getElementById('edgrip'),
+    (_dx, dy, s) => {
+      layout.editorH = Math.round(s.height - dy);
+      applyLayout();
+    },
+    editorBox,
+  );
+  dragSize(
+    document.getElementById('sidegrip'),
+    (dx, _dy, s) => {
+      sideBox?.classList.remove('wide');
+      layout.sideW = Math.round(s.width - dx);
+      applyLayout();
+    },
+    sideBox,
+  );
+  /** The library as a large panel: most of the editor's width, and a taller editor. */
+  let wideRestoreH: string | null = null;
+  function setLibraryWide(on: boolean): boolean {
+    if (!sideBox || !editorBox) return false;
+    const was = sideBox.classList.contains('wide');
+    if (on === was) return on;
+    sideBox.classList.toggle('wide', on);
+    if (on) {
+      wideRestoreH = editorBox.style.height;
+      const h = Math.max(editorBox.getBoundingClientRect().height, Math.round(window.innerHeight * 0.62));
+      editorBox.style.height = `${Math.min(window.innerHeight - 160, h)}px`;
+    } else if (wideRestoreH !== null) {
+      editorBox.style.height = wideRestoreH;
+      wideRestoreH = null;
+    }
+    const b = document.querySelector('.libhead .btn');
+    if (b) {
+      b.classList.toggle('on', on);
+      b.textContent = on ? '⤡' : '⤢';
+    }
+    return on;
+  }
+
   function renderInspector() {
+    // a field being typed in (an HTML clip's text var writes the file while typing) keeps the focus
+    // and the caret across the rebuild
+    const focused = document.activeElement as HTMLInputElement | null;
+    const fkey = focused && insp.contains(focused) ? focused.dataset.fkey : undefined;
+    const caret = fkey ? [focused!.selectionStart, focused!.selectionEnd] : null;
+    // what was typed while a write was on its way (the file does not have it yet)
+    const typed = fkey ? focused!.value : undefined;
+    renderInspectorNow();
+    if (fkey) {
+      const again = insp.querySelector(`[data-fkey="${CSS.escape(fkey)}"]`) as HTMLInputElement | null;
+      if (again) {
+        if (typed !== undefined && again.value !== typed) {
+          again.value = typed;
+          again.dispatchEvent(new Event('input')); // written in turn by the field's own (debounced) write
+        }
+        again.focus();
+        if (caret && caret[0] !== null) again.setSelectionRange(caret[0], caret[1] ?? caret[0]);
+      }
+    }
+  }
+
+  function renderInspectorNow() {
     insp.innerHTML = '';
     if (!p) return;
     if (selSeam) {
@@ -2004,6 +2113,7 @@ export function createEditorUI(host: EditorHost) {
       }
     }
     if (ty.childNodes.length) insp.append(ty);
+    if (c.type === 'html') insp.append(htmlVarsSection(fxHost, c));
     if (reg().clipTypes.get(c.type)?.track === 'visual') insp.append(effectsSection(fxHost, c));
     if (audible(c)) audioSections(c);
     const del = el('button', 'btn danger', 'Delete clip');

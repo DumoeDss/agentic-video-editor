@@ -6,6 +6,7 @@ import '../core/registries.ts';
 import { createFrameRenderer, ctx2d, renderFrame, type FrameRenderer } from '../render/renderer.ts';
 import { outputSizeFor } from '../render/size.ts';
 import { PageMedia } from './page-media.ts';
+import { hasDrawElement } from './html-clip.ts';
 import { formatTime } from '../core/time.ts';
 import { formatIssue, type Issue } from '../core/errors.ts';
 import type { RClip, RProject } from '../core/types.ts';
@@ -128,6 +129,30 @@ async function drawExact() {
     setStatus(`loading f${f}…`, 'warn');
     showLoading(f);
   }
+  if (needsServerFrames()) {
+    // this browser lacks HTML-in-Canvas, which the project's HTML clips use: the paused frame comes
+    // from the headless renderer (= the export); playing shows a foreignObject approximation
+    try {
+      const r = await fetch(`/api/exactframe/${f}?scale=1`);
+      if (!r.ok) throw new Error(await r.text());
+      const bmp = await createImageBitmap(await r.blob());
+      if (seq !== exactSeq || playing) return;
+      sizeCanvas(1);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'copy';
+      ctx.drawImage(bmp, 0, 0);
+      ctx.restore();
+      bmp.close();
+      showLoading(null);
+      setStatus('exact frame (rendered by the server: this browser has no HTML-in-Canvas)', 'ok');
+      (window as any).__avePreview.lastExact = f;
+      return;
+    } catch (e) {
+      console.error(e);
+      setStatus('server frame failed: drawn here with foreignObject (may differ from the export)', 'warn');
+    }
+  }
   try {
     await media.prepare(f);
   } catch (e) {
@@ -145,6 +170,13 @@ async function drawExact() {
   setStatus('exact frame', 'ok');
   (window as any).__avePreview.lastExact = f;
   schedulePrefetch(f);
+}
+
+/** The project's HTML clips draw with HTML-in-Canvas, which this browser does not have. */
+function needsServerFrames(): boolean {
+  if (!project?.html || !project.browserFeatures?.includes('html-in-canvas') || hasDrawElement()) return false;
+  const any = (list: RClip[]): boolean => list.some((c) => (c.type === 'html' && c.props.raster !== 'foreignObject') || (!!c.children && any(c.children)));
+  return project.tracks.some((t) => any(t.clips));
 }
 
 // ------------------------------------------------------------------ prefetch around the playhead (paused)
@@ -451,6 +483,15 @@ let firstLoad = true;
 async function loadProject() {
   const r = await fetch('/api/project');
   const j = await r.json();
+  // another server process than the one this page started with (restarted while the page loaded or
+  // was disconnected): its state is new — load the page again
+  if (j.instance) {
+    if (serverInstance && j.instance !== serverInstance) {
+      location.reload();
+      return;
+    }
+    serverInstance ||= j.instance;
+  }
   rev = j.rev;
   showIssues(j.issues ?? []);
   $('pfile').textContent = j.file;
@@ -488,12 +529,31 @@ async function loadProject() {
  * instead of the browser's fixed 3 s retry, playback stops (no more media requests to a dead
  * server), and the project is reloaded when the server is back.
  */
+/** The build this page runs (its script URL is /bundle/preview.<hash>.js) and the server process it talks to. */
+const MY_BUILD = /preview\.([0-9a-f]{12})\.js/.exec(import.meta.url)?.[1] ?? '';
+let serverInstance = '';
+
 function connectEvents() {
   let delay = 1000;
   let down = false;
   const open = () => {
     const es = new EventSource('/api/events');
-    es.addEventListener('hello', () => {
+    es.addEventListener('hello', (e) => {
+      // a new build of the tool, or another server process (restarted: its undo history and state
+      // are new): this page's script and state are stale — load the page again
+      let hello: { build?: string; instance?: string } = {};
+      try {
+        hello = JSON.parse((e as MessageEvent).data);
+      } catch {
+        /* older server */
+      }
+      if ((hello.build && MY_BUILD && hello.build !== MY_BUILD) || (hello.instance && serverInstance && hello.instance !== serverInstance)) {
+        es.close();
+        setStatus('the preview server was updated or restarted — reloading the page', 'warn');
+        location.reload();
+        return;
+      }
+      serverInstance = hello.instance ?? serverInstance;
       delay = 1000;
       if (down) {
         down = false;
@@ -550,6 +610,9 @@ new ResizeObserver(() => {
 }).observe(viewer);
 window.addEventListener('keydown', (e) => {
   if (!project) return;
+  // keys typed into a field (inspector, inline text editing) are text, not playback commands
+  const t = e.target as HTMLElement | null;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   const sec = Math.round(project.fps);
   if (e.code === 'Space') {
     e.preventDefault();

@@ -1301,7 +1301,8 @@ await step('7C effect library: search, live thumbnails, drag a transition onto a
       await page.click('#tablib');
       await page.waitForSelector('.fxitem');
       const count = await page.evaluate(() => document.querySelectorAll('.fxitem').length);
-      assert(count >= 90, `library items: ${count}`);
+      // legacy duplicates (older 2D versions of GPU items) are not offered: 84 of 94
+      assert(count >= 80, `library items: ${count}`);
       await page.waitForTimeout(1500);
       const drawn = await page.evaluate(() => {
         const cvs = [...document.querySelectorAll('.fxitem canvas')].slice(0, 6) as HTMLCanvasElement[];
@@ -1601,6 +1602,339 @@ await step('round 7A GPU pipeline: every shader compiles and renders; warm daemo
   assert(sw.status === 0, `AVE_GPU=software: ${sw.stderr}`);
   const swd = maxDiff(path.join(dir, 'sw.png'), warm[1].file);
   lines.push(`AVE_GPU=software renders frame 60 too (vs the hardware GPU: max channel difference ${swd.max}, mean ${swd.mean.toFixed(3)})`);
+  return lines.join('\n');
+});
+
+// ------------------------------------------------------------------ round 8: HTML clips (8A), module infrastructure (8B)
+const r8Rel = (dir: string, p: string) => path.relative(dir, path.join(root, p)).replace(/\\/g, '/');
+const r8Project = (clips: unknown[], extra: Record<string, unknown> = {}, w = 1280, h = 720) =>
+  JSON.stringify({ schemaVersion: 1, canvas: { width: w, height: h, fps: 30, background: '#000000' }, ...extra, tracks: [{ id: 'v', type: 'visual', clips }] }, null, 1);
+const runEnv = (env: Record<string, string>, ...args: string[]) => {
+  const r = spawnSync(process.execPath, ['ave.mjs', ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 1 << 26, env: { ...process.env, ...env } });
+  return { code: r.status ?? -1, out: (r.stdout ?? '') + (r.stderr ?? '') };
+};
+/** md5 of a region of a PNG (ffmpeg crop) */
+const regionMd5 = (png: string, x: number, y: number, w: number, h: number) =>
+  /MD5=([0-9a-f]+)/.exec(spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', png, '-vf', `crop=${w}:${h}:${x}:${y}`, '-f', 'md5', '-'], { encoding: 'utf8', windowsHide: true }).stdout ?? '')?.[1] ?? '';
+
+await step('round 8A HTML clips: examples deterministic (ave check), warm == fresh Chrome, determinism guards, isolation, errors with file:line, HTML-in-Canvas + fallback, GSAP switch', async () => {
+  const dir = path.join(outDir, 'r8');
+  fs.mkdirSync(dir, { recursive: true });
+  const lines: string[] = [];
+  // the three examples, each on its own: two separate browsers, in order / shuffled
+  for (const [name, src] of [
+    ['title', 'examples/html/title.html'],
+    ['lower-third', 'examples/html/lower-third.html'],
+    ['chart', 'examples/html/chart.html'],
+  ]) {
+    const f = path.join(dir, `ex-${name}.json`);
+    fs.writeFileSync(f, r8Project([{ id: name, type: 'html', src: r8Rel(dir, src), start: 0, duration: 4 }], {}, 1920, 1080));
+    const r = aveMayFail('check', f, '--frames', '24');
+    assert(r.code === 0, `ave check ${name}: ${r.stdout}${r.stderr}`);
+    lines.push(`ave check (${name}): ${r.stdout.trim().split('\n').join(' | ')}`);
+  }
+  const all = ave('check', 'examples/e10-html.json', '--frames', '24');
+  lines.push(`ave check examples/e10-html.json: ${all.stdout.trim().split('\n').join(' | ')}`);
+  const A = json(ave('frame', 'examples/e10-html.json', '--time', '1.4', '--time', '5.5', '--time', '11.8', '-o', path.join(dir, 'w.png'), '--hash', '--json'));
+  const B = json(ave('frame', 'examples/e10-html.json', '--time', '1.4', '--time', '5.5', '--time', '11.8', '-o', path.join(dir, 'f.png'), '--hash', '--json', '--no-daemon'));
+  A.files.forEach((x: any, i: number) => assert(x.hash === B.files[i].hash, `e10 frame ${x.frame}: warm daemon != fresh Chrome`));
+  lines.push(`e10 frames ${A.files.map((x: any) => x.frame).join(', ')}: warm daemon == fresh Chrome (sha256 ${A.files.map((x: any) => x.hash.slice(0, 10)).join(', ')})`);
+
+  // determinism guards
+  fs.writeFileSync(
+    path.join(dir, 'guards.html'),
+    `<style>
+  .box { position: absolute; left: 0; top: 0; width: 100px; height: 100px; background: #f00; transition: transform 3s linear; }
+  .loose { position: absolute; left: 0; top: 200px; width: 100px; height: 100px; background: #0f0; }
+  .label { position: absolute; left: 0; top: 400px; font: 40px "Brand Mono"; color: #fff; }
+</style>
+<div class="box"></div><div class="loose"></div><div class="label">A</div>
+<script>
+  ave.warn('fontsReady=' + document.fonts.check('40px "Brand Mono"'));
+  const tl = gsap.timeline({ paused: true });
+  tl.set('.label', { textContent: 'B' }, 0).to('.box', { x: 800, duration: 1, ease: 'none' }, 0);
+  gsap.to('.loose', { x: 800, duration: 1 });
+  const started = Date.now();
+</script>`,
+  );
+  const font = { family: 'Brand Mono', src: r8Rel(dir, 'examples/assets/fonts/CascadiaCode.ttf') };
+  fs.writeFileSync(path.join(dir, 'guards.json'), r8Project([{ id: 'g', type: 'html', src: 'guards.html', start: 0, duration: 2 }], { fonts: [font] }));
+  const gv = aveMayFail('validate', path.join(dir, 'guards.json'));
+  assert(gv.code === 0 && /guards\.html:12: reads the clock/.test(gv.stdout + gv.stderr), `validate guards: ${gv.stdout}${gv.stderr}`);
+  lines.push(`static warning: ${(gv.stdout + gv.stderr).split('\n').find((l) => /reads the clock/.test(l))!.slice(0, 120)}…`);
+  const gf = aveMayFail('frame', path.join(dir, 'guards.json'), '--time', '0.5', '--time', '1.2', '-o', path.join(dir, 'g.png'), '--no-daemon');
+  const gout = gf.stdout + gf.stderr;
+  assert(gf.code === 0, gout);
+  assert(/ave\.warn: fontsReady=true/.test(gout), `fonts were not loaded before the document's script: ${gout}`);
+  assert(/1 GSAP animation\(s\) are outside the clip's paused timeline\(s\) and stay frozen/.test(gout), `no frozen-tween warning: ${gout}`);
+  const g05 = path.join(dir, 'g_f00015.png');
+  const g12 = path.join(dir, 'g_f00036.png');
+  const red = (px: number[]) => px[0] > 200 && px[1] < 40;
+  assert(red(pixel(g05, 450, 50)) && !red(pixel(g05, 50, 50)), `t=0.5: the box is not at the GSAP value x=400 (a CSS transition would lag): ${pixel(g05, 450, 50)} / ${pixel(g05, 50, 50)}`);
+  const green = (px: number[]) => px[1] > 200 && px[0] < 40;
+  assert(green(pixel(g12, 50, 250)) && !green(pixel(g12, 850, 250)), 'the tween outside the timeline moved');
+  lines.push('guards: Math.random seeded + warm-up (ave check above); CSS transition off (box exactly at the GSAP value at t=0.5); a tween outside the timeline stays frozen (with warning); fonts ready before the script ("fontsReady=true")');
+  // t = 0 protocol: frame 0 after frame 30 in the same page == frame 0 alone
+  const order = json(ave('frame', path.join(dir, 'guards.json'), '--time', '30f', '--time', '0f', '-o', path.join(dir, 'o.png'), '--hash', '--json', '--no-daemon'));
+  const alone = json(ave('frame', path.join(dir, 'guards.json'), '--time', '0f', '-o', path.join(dir, 'z.png'), '--hash', '--json', '--no-daemon'));
+  const z = order.files.find((x: any) => x.frame === 0);
+  assert(z.hash === alone.files[0].hash, 't=0 after t=1 differs from t=0 alone');
+  lines.push(`t = 0 protocol: frame 0 rendered after frame 30 == frame 0 alone (tl.set at 0 applied: sha256 ${z.hash.slice(0, 12)})`);
+
+  // isolation: same class names, same global names, same GSAP selectors in two clips
+  const iso = (color: string, left: number, mark: string) =>
+    `<style>.t { position: absolute; top: 210px; left: ${left}px; width: 300px; height: 300px; background: ${color}; }</style><div class="t"></div>
+<script>window.shared = '${mark}'; var counter = (window.counter || 0) + 1; const tl = gsap.timeline({ paused: true }); tl.to('.t', { rotation: ${mark === 'a' ? 30 : -30}, duration: 1 });</script>`;
+  fs.writeFileSync(path.join(dir, 'iso-a.html'), iso('#c03030', 100, 'a'));
+  fs.writeFileSync(path.join(dir, 'iso-b.html'), iso('#3050d0', 880, 'b'));
+  const ca = { id: 'a', type: 'html', src: 'iso-a.html', start: 0, duration: 2 };
+  const cb = { id: 'b', type: 'html', src: 'iso-b.html', start: 0, duration: 2 };
+  for (const [n, clips] of [['iso-a', [ca]], ['iso-b', [cb]], ['iso-ab', [ca, cb]]] as const) fs.writeFileSync(path.join(dir, `${n}.json`), r8Project(clips as unknown as unknown[]));
+  for (const n of ['iso-a', 'iso-b', 'iso-ab']) ave('frame', path.join(dir, `${n}.json`), '--time', '0.7', '-o', path.join(dir, `${n}.png`));
+  assert(regionMd5(path.join(dir, 'iso-ab.png'), 0, 0, 640, 720) === regionMd5(path.join(dir, 'iso-a.png'), 0, 0, 640, 720), 'clip a looks different next to clip b');
+  assert(regionMd5(path.join(dir, 'iso-ab.png'), 640, 0, 640, 720) === regionMd5(path.join(dir, 'iso-b.png'), 640, 0, 640, 720), 'clip b looks different next to clip a');
+  lines.push('isolation: two clips with the same class (.t), globals (shared, counter, tl) and GSAP selectors render exactly as each alone (left/right halves identical)');
+
+  // remote resources and runtime errors
+  fs.writeFileSync(path.join(dir, 'remote.html'), '<p>x</p>\n<img src="https://example.com/x.png">\n');
+  fs.writeFileSync(path.join(dir, 'remote.json'), r8Project([{ id: 'r', type: 'html', src: 'remote.html', start: 0, duration: 1 }]));
+  const rv = aveMayFail('validate', path.join(dir, 'remote.json'));
+  assert(rv.code === 1 && /remote\.html:2: <img src> https:\/\/example\.com\/x\.png is a remote resource/.test(rv.stdout + rv.stderr), rv.stdout + rv.stderr);
+  lines.push(`remote resource: ${(rv.stdout + rv.stderr).split('\n')[0].slice(0, 170)}…`);
+  fs.writeFileSync(path.join(dir, 'boom.html'), '<div class="a">a</div>\n<script>\n  ave.onSeek((t) => {\n    if (t > 0.5) document.querySelector(".nope").style.left = "1px";\n  });\n</script>\n');
+  fs.writeFileSync(path.join(dir, 'boom.json'), r8Project([{ id: 'boom', type: 'html', src: 'boom.html', start: 1, duration: 2 }]));
+  const bo = aveMayFail('frame', path.join(dir, 'boom.json'), '--time', '2', '-o', path.join(dir, 'boom.png'), '--no-daemon');
+  const bmsg = bo.stdout + bo.stderr;
+  assert(bo.code !== 0 && /HTML clip "boom"/.test(bmsg) && /project frame 60/.test(bmsg) && /boom\.html:4:\d+/.test(bmsg) && /TypeError/.test(bmsg), bmsg);
+  lines.push(`runtime error -> exit ${bo.code}: ${bmsg.trim().split('\n')[0].slice(0, 220)}`);
+
+  // HTML-in-Canvas (Chrome capability) and the fallback without it
+  const hicClip = { id: 'g', type: 'html', src: 'guards.html', start: 0, duration: 2, raster: 'htmlInCanvas' };
+  fs.writeFileSync(path.join(dir, 'hic.json'), r8Project([hicClip], { fonts: [font], browser: { features: ['html-in-canvas'] } }));
+  fs.writeFileSync(path.join(dir, 'hic-off.json'), r8Project([hicClip], { fonts: [font] }));
+  const h1 = aveMayFail('frame', path.join(dir, 'hic.json'), '--time', '0.5', '-o', path.join(dir, 'hic.png'), '--no-daemon');
+  assert(h1.code === 0 && !/HTML-in-Canvas is not available/.test(h1.stdout + h1.stderr) && red(pixel(path.join(dir, 'hic.png'), 450, 50)), h1.stdout + h1.stderr);
+  const h2 = aveMayFail('frame', path.join(dir, 'hic-off.json'), '--time', '0.5', '-o', path.join(dir, 'hic-off.png'), '--no-daemon');
+  assert(h2.code === 0 && /HTML-in-Canvas is not available in this browser .* drawing with foreignObject instead/.test(h2.stdout + h2.stderr), h2.stdout + h2.stderr);
+  const hc = aveMayFail('check', path.join(dir, 'hic.json'), '--frames', '12');
+  assert(hc.code === 0, hc.stdout + hc.stderr);
+  lines.push('HTML-in-Canvas: with "browser": {"features": ["html-in-canvas"]} drawn by Chrome (drawElementImage, CPU canvas), ave check ok; without the feature: foreignObject + warning');
+
+  // GSAP switched off: clear error for clips that need it, everything else works; GSAP never bundled
+  const off = runEnv({ AVE_GSAP: 'off' }, 'validate', path.join(dir, 'guards.json'));
+  assert(off.code === 1 && /guards\.html needs the "gsap" driver \(it uses gsap\), but GSAP is turned off \(AVE_GSAP=off\)/.test(off.out), off.out);
+  const offCss = runEnv({ AVE_GSAP: 'off' }, 'frame', 'examples/e10-html.json', '--time', '6', '-o', path.join(dir, 'off-badge.png'), '--no-daemon');
+  assert(/needs the "gsap" driver/.test(offCss.out), 'e10 uses GSAP: must be refused with GSAP off');
+  fs.writeFileSync(path.join(dir, 'css-only.json'), r8Project([{ id: 'live', type: 'html', html: '<div class="b">LIVE</div>', css: '.b{position:absolute;left:100px;top:100px;width:200px;height:80px;background:#ff4d5e;animation:p 1s infinite alternate}@keyframes p{to{opacity:.2}}', start: 0, duration: 2 }]));
+  const offOk = runEnv({ AVE_GSAP: 'off' }, 'frame', path.join(dir, 'css-only.json'), '--time', '0.5', '-o', path.join(dir, 'css-only.png'), '--no-daemon');
+  assert(offOk.code === 0, offOk.out);
+  const { getBundle } = await import('../src/server/bundle.ts');
+  for (const b of ['render', 'preview'] as const) {
+    const code = await getBundle(b);
+    assert(!/GreenSock|gsap\.com\/standard-license|_globalTimeline/.test(code), `the ${b} bundle contains GSAP code`);
+  }
+  const { vendorFile } = await import('../src/server/vendor.ts');
+  const vf = vendorFile('gsap', 'gsap.min.js')!;
+  assert(sha256File(vf) === sha256File(path.join(root, 'node_modules', 'gsap', 'dist', 'gsap.min.js')) && /@license Copyright \d{4}, GreenSock/.test(fs.readFileSync(vf, 'utf8').slice(0, 300)), 'GSAP is not served unmodified');
+  lines.push('AVE_GSAP=off: a GSAP clip fails validation ("needs the \\"gsap\\" driver … GSAP is turned off"), a CSS-only clip renders; the render/preview bundles contain no GSAP code; GSAP is served unmodified (license header kept)');
+  return lines.join('\n');
+});
+
+await step('round 8B module infrastructure: MIME types, AVE_CHROME_ARGS / browser features, canvas2d cpu, ctx.fonts + fontMap, requires, sequential clips, warning channel, network report / offline, ave check names an order-dependent clip', async () => {
+  const dir = path.join(outDir, 'r8b');
+  fs.mkdirSync(dir, { recursive: true });
+  const lines: string[] = [];
+  const mod = (name: string, body: string) => fs.writeFileSync(path.join(dir, name), body);
+  const proj = (file: string, src: string, extra: Record<string, unknown> = {}, clip: Record<string, unknown> = {}) =>
+    fs.writeFileSync(path.join(dir, file), r8Project([{ id: 'm', type: 'module', src, start: 0, duration: 2, ...clip }], extra, 320, 180));
+  const probe = `export function render(ctx) {
+  const c = document.createElement('canvas');
+  const g = c.getContext('2d');
+  ctx.warn('wrf=' + !!g.getContextAttributes().willReadFrequently);
+  ctx.warn('fonts=' + ctx.fonts.map((f) => f.family).join(','));
+  ctx.warn('drawElement=' + ('drawElementImage' in CanvasRenderingContext2D.prototype));
+  const o = ctx.getContext('2d');
+  o.fillStyle = '#08f';
+  o.fillRect(0, 0, ctx.width, ctx.height);
+}
+`;
+  mod('cpu.mjs', `export const canvas2d = 'cpu';\n${probe}`);
+  mod('plain.mjs', probe);
+  const font = r8Rel(dir, 'examples/assets/fonts/CascadiaCode.ttf');
+  proj('cpu.json', 'cpu.mjs', { fontMap: { Poppins: font } });
+  proj('plain.json', 'plain.mjs');
+  const c1 = aveMayFail('frame', path.join(dir, 'cpu.json'), '--time', '0.5', '-o', path.join(dir, 'cpu.png'), '--no-daemon');
+  const o1 = c1.stdout + c1.stderr;
+  assert(/wrf=true/.test(o1) && /fonts=Poppins/.test(o1) && /drawElement=false/.test(o1), o1);
+  const c2 = aveMayFail('frame', path.join(dir, 'plain.json'), '--time', '0.5', '-o', path.join(dir, 'plain.png'), '--no-daemon');
+  assert(/wrf=false/.test(c2.stdout + c2.stderr), c2.stdout + c2.stderr);
+  lines.push('canvas2d = "cpu": new 2D canvases get willReadFrequently (without it: not); ctx.fonts lists the fontMap family "Poppins"; ctx.warn messages printed as warnings');
+  const c3 = runEnv({ AVE_CHROME_ARGS: '--enable-blink-features=CanvasDrawElement' }, 'frame', path.join(dir, 'plain.json'), '--time', '0.5', '-o', path.join(dir, 'args.png'), '--no-daemon');
+  assert(/drawElement=true/.test(c3.out), c3.out);
+  lines.push('AVE_CHROME_ARGS=--enable-blink-features=CanvasDrawElement reaches the headless Chrome (drawElementImage present; absent by default)');
+  // requires
+  mod('req.mjs', `export const requires = ['html-in-canvas'];\n${probe}`);
+  proj('req.json', 'req.mjs');
+  proj('req-on.json', 'req.mjs', { browser: { features: ['html-in-canvas'] } });
+  const rq = aveMayFail('frame', path.join(dir, 'req.json'), '--time', '0.5', '-o', path.join(dir, 'req.png'), '--no-daemon');
+  assert(rq.code !== 0 && /requires html-in-canvas: add "browser": \{"features": \["html-in-canvas"\]\}/.test(rq.stdout + rq.stderr), rq.stdout + rq.stderr);
+  const rq2 = aveMayFail('frame', path.join(dir, 'req-on.json'), '--time', '0.5', '-o', path.join(dir, 'req-on.png'), '--no-daemon');
+  assert(rq2.code === 0 && /drawElement=true/.test(rq2.stdout + rq2.stderr), rq2.stdout + rq2.stderr);
+  lines.push('requires = ["html-in-canvas"]: refused without the project feature (message names the line to add), works with it (Chrome started with CanvasDrawElement)');
+  // MIME types of files next to a module
+  for (const [f, body] of [['x.css', 'p{}'], ['x.mjs', 'export const a = 1;'], ['x.json', '{}'], ['x.wasm', '\0asm'], ['x.html', '<p>']] as const) fs.writeFileSync(path.join(dir, f), body);
+  const mimes = await withPreview(path.join(dir, 'plain.json'), async (url) => {
+    const p = (await (await fetch(`${url}/api/project`)).json()) as any;
+    const id = Object.values(p.project.assets as Record<string, any>).find((a) => a.kind === 'module')!.id;
+    const out: Record<string, string> = {};
+    for (const f of ['x.css', 'x.mjs', 'x.json', 'x.wasm', 'x.html']) out[f] = String((await fetch(`${url}/mod/${id}/file?p=${f}`)).headers.get('content-type'));
+    return out;
+  });
+  assert(/text\/css/.test(mimes['x.css']) && /javascript/.test(mimes['x.mjs']) && /json/.test(mimes['x.json']) && /wasm/.test(mimes['x.wasm']) && /text\/html/.test(mimes['x.html']), JSON.stringify(mimes));
+  lines.push(`MIME types of module files: ${Object.entries(mimes).map(([k, v]) => `${k} ${v.split(';')[0]}`).join(', ')}`);
+  // sequential: a module with history (a call counter)
+  const counter = (seq: boolean) => `${seq ? 'export const sequential = true;\n' : ''}let calls = 0;
+export function render(ctx) {
+  calls++;
+  const g = ctx.getContext('2d');
+  const v = (calls * 10) % 256;
+  g.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')';
+  g.fillRect(0, 0, ctx.width, ctx.height);
+}
+`;
+  mod('hist.mjs', counter(false));
+  mod('seq.mjs', counter(true));
+  proj('hist.json', 'hist.mjs');
+  proj('seq.json', 'seq.mjs');
+  const h = aveMayFail('check', path.join(dir, 'hist.json'), '--frames', '12');
+  assert(h.code === 1 && /NOT deterministic/.test(h.stdout) && /clip "m" \(module, hist\.mjs\)/.test(h.stdout), h.stdout + h.stderr);
+  lines.push(`ave check on a module with history: ${h.stdout.trim().split('\n').slice(-3, -1).join(' | ')}`);
+  const s = aveMayFail('check', path.join(dir, 'seq.json'), '--frames', '12');
+  assert(s.code === 0, s.stdout + s.stderr);
+  const sf = json(ave('frame', path.join(dir, 'seq.json'), '--time', '20f', '-o', path.join(dir, 'seq20.png'), '--json', '--no-daemon'));
+  assert(pixel(sf.files[0].file, 10, 10)[0] === (21 * 10) % 256, `frame 20 of a sequential clip saw ${pixel(sf.files[0].file, 10, 10)[0] / 10} calls, expected 21`);
+  lines.push('sequential = true: the same module is deterministic (ave check ok) and frame 20 alone sees exactly 21 calls in order (frames 0..20 pre-rolled)');
+  // network: reported by default, blocked offline
+  mod('net.mjs', `export async function init(ctx) {\n  try {\n    await fetch('https://example.com/ave-acceptance-probe');\n  } catch (e) {\n    ctx.warn('fetch failed');\n  }\n}\n${probe}`);
+  proj('net.json', 'net.mjs');
+  proj('net-off.json', 'net.mjs', { network: 'offline' });
+  const n1 = aveMayFail('frame', path.join(dir, 'net.json'), '--time', '0.5', '-o', path.join(dir, 'net.png'), '--no-daemon');
+  assert(/network: a page requested https:\/\/example\.com\/ave-acceptance-probe/.test(n1.stdout + n1.stderr), n1.stdout + n1.stderr);
+  const n2 = aveMayFail('frame', path.join(dir, 'net-off.json'), '--time', '0.5', '-o', path.join(dir, 'net-off.png'), '--no-daemon');
+  const o2 = n2.stdout + n2.stderr;
+  assert(n2.code === 0 && /network: blocked\/failed: https:\/\/example\.com\/ave-acceptance-probe/.test(o2) && /fetch failed/.test(o2), o2);
+  lines.push(`network: default -> "${(n1.stdout + n1.stderr).split('\n').find((l) => /network:/.test(l))!.slice(9, 90)}…"; "offline" -> blocked ("${o2.split('\n').find((l) => /blocked\/failed/.test(l))!.slice(9, 100)}")`);
+  return lines.join('\n');
+});
+
+await step('round 8 editor: HTML clip vars in the inspector (typing writes the file, the picture follows, focus kept); a page reloads itself after a server restart; hashed bundles; expanded library panel', async () => {
+  const dir = path.join(outDir, 'r8c');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'p.json');
+  fs.writeFileSync(file, r8Project([{ id: 'title', type: 'html', src: r8Rel(dir, 'examples/html/title.html'), start: 0, duration: 4 }], {}, 1280, 720));
+  const doc = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  const lines: string[] = [];
+  await withPreview(file, async (url) => {
+    const page0 = await fetch(url);
+    assert(/no-store/.test(page0.headers.get('cache-control') ?? ''), 'the page may be cached');
+    const bundle = /\/bundle\/preview\.([0-9a-f]{12})\.js/.exec(await page0.text());
+    assert(bundle, 'the page does not load a content-hashed bundle');
+    const b = await fetch(`${url}${bundle[0]}`);
+    assert(/immutable/.test(b.headers.get('cache-control') ?? ''), 'the hashed bundle is not cacheable');
+    lines.push(`page: no-store; script ${bundle[0]} (content hash, immutable)`);
+    const browser = await launchBrowser({});
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
+      await page.goto(url);
+      await page.waitForFunction(() => (window as any).__aveEditor && (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 }).catch((e) => {
+        throw new Error(`editor did not show an exact frame: ${e.message}`);
+      });
+      await page.evaluate(() => (window as any).__avePreview.seekExact(60));
+      const before = await page.evaluate(() => (window as any).__avePreview.hash());
+      await page.evaluate(() => (window as any).__aveEditor.selectClips(['title']));
+      const input = page.locator('[data-fkey="var:title:title"]');
+      await input.waitFor({ timeout: 10000 });
+      await input.click();
+      await page.keyboard.press('Control+A');
+      await page.keyboard.type('你好 World', { delay: 40 });
+      await page.waitForFunction(() => !(window as any).__aveEditor.busy, null, { timeout: 20000 });
+      await page.waitForTimeout(800);
+      await page.waitForFunction(() => !(window as any).__aveEditor.busy, null, { timeout: 20000 });
+      assert(doc().tracks[0].clips[0].vars?.title === '你好 World', `vars.title: ${JSON.stringify(doc().tracks[0].clips[0].vars)}`);
+      const focused = await page.evaluate(() => (document.activeElement as HTMLElement)?.dataset?.fkey);
+      assert(focused === 'var:title:title', `focus lost (${focused})`);
+      await page.waitForFunction((h) => (window as any).__avePreview.hash().then((x: string) => x !== h), before, { timeout: 15000 }).catch(() => {});
+      const after = await page.evaluate(() => (window as any).__avePreview.seekExact(60).then(() => (window as any).__avePreview.hash()));
+      assert(after !== before, 'the picture did not follow the new title');
+      lines.push(`typed "你好 World" into the title var: written as "vars": ${JSON.stringify(doc().tracks[0].clips[0].vars)}; the paused picture changed; the field kept the focus`);
+      // the library as a large panel
+      await page.click('#tablib');
+      await page.waitForSelector('.fxitem');
+      const small = await page.evaluate(() => [...document.querySelectorAll('.fxitem')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        const l = document.getElementById('lib')!.getBoundingClientRect();
+        return r.top >= l.top && r.bottom <= l.bottom && r.left >= l.left && r.right <= l.right;
+      }).length);
+      await page.click('.libhead .btn');
+      await page.waitForTimeout(400);
+      const big = await page.evaluate(() => [...document.querySelectorAll('.fxitem')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        const l = document.getElementById('lib')!.getBoundingClientRect();
+        return r.top >= l.top && r.bottom <= l.bottom && r.left >= l.left && r.right <= l.right;
+      }).length);
+      assert(big >= 20, `expanded library shows ${big} items at once`);
+      await page.evaluate(() => (document.getElementById('lib')!.scrollTop = 99999));
+      const sticky = await page.evaluate(() => {
+        const h = document.querySelector('.libhead')!.getBoundingClientRect();
+        const l = document.getElementById('lib')!.getBoundingClientRect();
+        return h.top >= l.top - 1 && h.top < l.top + 20;
+      });
+      assert(sticky, 'search and filters scrolled away');
+      await page.screenshot({ path: path.join(outDir, 'editor-r8-library.png') });
+      lines.push(`library at 1600×1000: ${small} items fully visible in the side panel, ${big} expanded (⤢); search and category chips stay visible while the list scrolls (screenshot editor-r8-library.png)`);
+    } finally {
+      await browser.close();
+    }
+  });
+  // a page reloads itself when the server it talks to is restarted (another process: new build or new state)
+  const port = 4990 + Math.floor(Math.random() * 8);
+  const start = () => {
+    const srv = spawn(process.execPath, ['ave.mjs', 'preview', file, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let log = '';
+    srv.stdout!.on('data', (d) => (log += d));
+    srv.stderr!.on('data', (d) => (log += d));
+    return {
+      srv,
+      ready: new Promise<void>((res, rej) => {
+        const t = setInterval(() => log.includes('preview:') && (clearInterval(t), res()), 100);
+        setTimeout(() => rej(new Error('preview did not start')), 20000);
+      }),
+    };
+  };
+  const s1 = start();
+  await s1.ready;
+  const browser = await launchBrowser({});
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.waitForFunction(() => (window as any).__aveEditor && (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
+    await page.evaluate(() => ((window as any).__staleMarker = 1));
+    s1.srv.kill();
+    await new Promise((r) => setTimeout(r, 1500));
+    const s2 = start();
+    try {
+      await s2.ready;
+      await page.waitForFunction(() => (window as any).__staleMarker === undefined && (window as any).__aveEditor, null, { timeout: 30000 }).catch((e) => {
+        throw new Error(`the page did not reload itself after the server restart: ${e.message}`);
+      });
+      lines.push('server restarted on the same port: the open page reloaded itself (new server instance -> fresh page, fresh undo history)');
+    } finally {
+      s2.srv.kill();
+    }
+  } finally {
+    await browser.close();
+  }
   return lines.join('\n');
 });
 

@@ -34,6 +34,8 @@ export interface FxHost {
   uniqueId(base: string): string;
   /** a visual track to put a new adjustment layer on */
   topVisualTrack(): RTrack | undefined;
+  /** the library as a large panel (true) or in the side panel (false); returns the new state */
+  setLibraryWide?(on: boolean): boolean;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -161,12 +163,26 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
   const cats = el('div', 'libcats');
   const list = el('div', 'liblist');
   const hint = el('div', 'note', 'Drag a transition onto the cut between two clips, an effect onto a clip, a group, or empty track space (an adjustment layer). Or select a clip / a transition and click an item.');
-  root.append(search, kinds, cats, list, hint);
+  // search and filters stay at the top while the list scrolls; ⤢ makes the library a large panel
+  const head = el('div', 'libhead');
+  const row = el('div', 'librow');
+  const wide = el('button', 'btn', '⤢');
+  wide.title = 'expand the library (more columns and rows; the timeline stays usable for dropping)';
+  wide.onclick = () => {
+    const on = host.setLibraryWide?.(!wide.classList.contains('on')) ?? false;
+    wide.classList.toggle('on', on);
+    wide.textContent = on ? '⤡' : '⤢';
+    wide.title = on ? 'back to the side panel' : 'expand the library (more columns and rows; the timeline stays usable for dropping)';
+  };
+  row.append(search, wide);
+  head.append(row, kinds, cats);
+  root.append(head, list, hint);
   let kind: FxKind | 'all' = 'all';
   let cat = 'all';
   const items: Item[] = [
-    ...reg().transitions.list().filter((d) => !d.custom).map((def) => ({ kind: 'transition' as const, def })),
-    ...reg().effects.list().filter((d) => !d.custom).map((def) => ({ kind: 'effect' as const, def })),
+    // legacy items (an older version of something better) stay valid in files but are not offered
+    ...reg().transitions.list().filter((d) => !d.custom && !d.legacy).map((def) => ({ kind: 'transition' as const, def })),
+    ...reg().effects.list().filter((d) => !d.custom && !d.legacy).map((def) => ({ kind: 'effect' as const, def })),
   ];
   const kindBtns: Array<[FxKind | 'all', string]> = [
     ['all', 'All'],
@@ -460,6 +476,88 @@ function paramRows(host: FxHost, def: TransitionDef | EffectDef, entry: Record<s
   return rows;
 }
 
+// ------------------------------------------------------------------ inspector: an HTML clip's vars
+/**
+ * The variables an HTML clip's document declares, with the clip's values: text (written to the file
+ * while typing, the picture follows), colors, images, numbers (slider + keyframes ◆/◇).
+ */
+export function htmlVarsSection(host: FxHost, c: RClip): HTMLElement {
+  const p = host.project()!;
+  const sec = el('section');
+  const info = c.asset ? p.assets[c.asset]?.html : undefined;
+  sec.append(el('div', 'label', 'HTML'));
+  sec.append(el('div', 'note', `${c.props.src !== undefined ? String(c.props.src) : 'inline "html"'} · driver ${String(c.props.driver ?? 'auto')}${c.props.raster && c.props.raster !== 'auto' ? ` · ${c.props.raster}` : ''}`));
+  if (!info?.vars.length) {
+    sec.append(el('div', 'note', 'The document declares no variables (a <script type="application/json" data-ave-vars> block makes them editable here).'));
+    return sec;
+  }
+  const local = Math.max(0, Math.min(c.duration, host.playT() - c.start));
+  const vars = (c.props.vars ?? {}) as Record<string, unknown>;
+  const base: Path = [...c.jsonPath, 'vars'];
+  for (const d of info.vars) {
+    const cur = vars[d.name];
+    const keyed = isKeyframed(cur as any);
+    const shown = keyed ? evalAnim(cur as any, local) : (cur ?? d.default);
+    const set = (v: unknown): Op => (c.props.vars === undefined ? { op: 'set', path: base, value: { [d.name]: v } } : setAnimAt([...base, d.name], cur, v, local, p.fps));
+    const commit = (v: unknown) => void host.commit([set(v)], `${d.name} of ${c.id}`);
+    const row = el('div', 'field');
+    const lbl = el('span', '', d.name);
+    lbl.title = `${d.type}${d.description ? ` — ${d.description}` : ''} (default ${JSON.stringify(d.default)})`;
+    let ctl: HTMLElement;
+    if (d.type === 'text') {
+      const i = (d.multiline ? el('textarea') : el('input')) as HTMLInputElement;
+      i.value = String(shown ?? '');
+      i.dataset.fkey = `var:${c.id}:${d.name}`;
+      // the picture follows the typing: written ~0.3 s after the last key
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      i.oninput = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => commit(i.value), 300);
+      };
+      i.onchange = () => {
+        clearTimeout(timer);
+        if (i.value !== String(shown ?? '')) commit(i.value);
+      };
+      ctl = i;
+    } else if (d.type === 'image') {
+      const i = el('input') as HTMLInputElement;
+      i.value = String(shown ?? '');
+      i.placeholder = 'path relative to the project file';
+      i.dataset.fkey = `var:${c.id}:${d.name}`;
+      i.onchange = () => commit(i.value);
+      ctl = i;
+    } else {
+      const meta: ParamMeta | undefined =
+        d.type === 'number'
+          ? ({ kind: 'number', min: d.min, max: d.max, step: d.step, default: d.default, animatable: d.animatable } as any)
+          : d.type === 'color'
+            ? ({ kind: 'color', default: d.default } as any)
+            : ({ kind: 'bool', default: d.default } as any);
+      ctl = paramControl(meta, shown, commit);
+    }
+    const side = el('span', 'unitkey');
+    if (d.type === 'number' && d.animatable) {
+      const btn = el('button', `btn tbtn key${keyed ? ' on' : ''}`, keyed ? '◆' : '◇');
+      btn.title = keyed ? `${(cur as any).kf.length} keyframes · click: key at the playhead` : 'animate: make a keyframe at the playhead';
+      btn.onclick = () =>
+        void host.commit(
+          [keyed ? setAnimAt([...base, d.name], cur, shown, local, p.fps) : c.props.vars === undefined ? { op: 'set', path: base, value: { [d.name]: [{ t: r3(local), v: shown }] } } : { op: 'set', path: [...base, d.name], value: [{ t: r3(local), v: shown }] }],
+          `key ${d.name} of ${c.id}`,
+        );
+      side.append(btn);
+    }
+    if (cur !== undefined && !keyed) {
+      const reset = el('button', 'btn tbtn', '↺');
+      reset.title = `back to the document's default (${JSON.stringify(d.default)})`;
+      reset.onclick = () => void host.commit([{ op: 'delete', path: [...base, d.name] }], `reset ${d.name} of ${c.id}`);
+      side.append(reset);
+    }
+    row.append(lbl, ctl, side);
+    sec.append(row);
+  }
+  return sec;
+}
+
 // ------------------------------------------------------------------ inspector: a clip's effects
 export function effectsSection(host: FxHost, c: RClip): HTMLElement {
   const p = host.project()!;
@@ -471,7 +569,7 @@ export function effectsSection(host: FxHost, c: RClip): HTMLElement {
   add.onclick = (e) => {
     const names = reg()
       .effects.list()
-      .filter((d) => !d.custom)
+      .filter((d) => !d.custom && !d.legacy)
       .map((d) => d.name)
       .sort();
     const menu = el('div', 'menu fxmenu');
@@ -560,7 +658,7 @@ export function transitionSection(host: FxHost, b: RClip): HTMLElement {
   const type = el('select') as HTMLSelectElement;
   for (const d of reg()
     .transitions.list()
-    .filter((x) => !x.custom)
+    .filter((x) => !x.custom && (!x.legacy || x.name === tin.type))
     .sort((x, y) => x.name.localeCompare(y.name))) {
     const o = el('option', '', d.name) as HTMLOptionElement;
     o.selected = d.name === tin.type;

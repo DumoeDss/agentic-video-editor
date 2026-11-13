@@ -130,7 +130,16 @@ export const PREVIEW_HTML = `<!doctype html>
   .selbox .se { right: -6px; bottom: -6px; cursor: nwse-resize; } .selbox .sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
   .selbox .rot { position: absolute; left: calc(50% - 6px); top: -28px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); pointer-events: auto; cursor: grab; }
   .inline-text { position: absolute; z-index: 6; background: rgba(13,15,19,.85); color: #fff; border: 1px solid var(--accent); border-radius: 4px; padding: 4px 6px; font-family: "Segoe UI", system-ui, sans-serif; resize: both; }
-  #side { width: 300px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--s1); min-height: 0; }
+  #side { position: relative; width: 300px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--s1); min-height: 0; }
+  #side.wide { width: max(300px, min(78%, calc(100% - 260px))) !important; }
+  #sidegrip { position: absolute; left: -4px; top: 0; bottom: 0; width: 7px; cursor: ew-resize; z-index: 3; }
+  #sidegrip:hover, #edgrip:hover { background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 4px, transparent 4px); }
+  #edgrip { flex: none; height: 7px; margin: -4px 0 -3px; cursor: ns-resize; position: relative; z-index: 3; }
+  #edgrip:hover { background: linear-gradient(transparent 3px, var(--accent) 3px, var(--accent) 4px, transparent 4px); }
+  .libhead { position: sticky; top: -10px; margin: -10px -12px 0; padding: 10px 12px 4px; background: var(--s1); z-index: 2; }
+  .librow { display: flex; gap: 6px; align-items: center; }
+  .librow .libsearch { flex: 1; margin-bottom: 0; }
+  .libhead .libkinds { margin-top: 8px; }
   #sidetabs { display: flex; gap: 4px; padding: 6px 12px 0; border-bottom: 1px solid var(--line); }
   #sidetabs button { height: 26px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text3); cursor: pointer; padding: 0 8px; }
   #sidetabs button.on { color: var(--text); border-bottom-color: var(--accent); }
@@ -143,7 +152,7 @@ export const PREVIEW_HTML = `<!doctype html>
   .chip { height: 22px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line2); background: transparent; color: var(--text2); cursor: pointer; font-size: 11px; }
   .chip.small { height: 20px; font-size: 10.5px; padding: 0 7px; }
   .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
-  .liblist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .liblist { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; margin-top: 4px; }
   .libsec { grid-column: 1 / -1; color: var(--text3); font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; margin-top: 6px; }
   .fxitem { cursor: grab; border-radius: 6px; padding: 4px; border: 1px solid transparent; }
   .fxitem:hover { background: var(--s2); border-color: var(--line2); }
@@ -202,6 +211,7 @@ export const PREVIEW_HTML = `<!doctype html>
     <span id="frameinfo">f0</span>
     <span class="hint">Space play · ←/→ frame · C copy time · Ctrl+Z / Ctrl+Shift+Z undo / redo · Del delete · Ctrl+wheel zoom · edits are written to the project file</span>
   </div>
+  <div id="edgrip" title="drag: height of the editor (timeline, inspector, library)"></div>
   <div id="editor">
     <div id="edbar">
       <button class="btn" id="bundo" title="undo (Ctrl+Z)" disabled>↶ Undo</button>
@@ -232,7 +242,7 @@ export const PREVIEW_HTML = `<!doctype html>
         <div id="hscroll"><div></div></div>
         <div id="playhead"></div>
       </div>
-      <div id="side"><div id="sidetabs"><button id="tabinsp" class="on">Inspector</button><button id="tablib" title="transitions and effects: drag onto the timeline">Library</button></div>
+      <div id="side"><div id="sidegrip" title="drag: width of the panel"></div><div id="sidetabs"><button id="tabinsp" class="on">Inspector</button><button id="tablib" title="transitions and effects: drag onto the timeline">Library</button></div>
       <aside id="insp"><h3>Mixer</h3><div class="sub">Select an audio clip or a track header to edit its sound. Drag the line on an audio clip to shape its volume; click the line to add a point, right-click a point to delete it or change its curve. Drag the top corners for fades.</div></aside>
       <div id="lib" hidden></div></div>
     </div>
