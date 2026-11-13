@@ -21,7 +21,8 @@ import { colorWheel, el, hideTip, scrubField, showTip, typeNumber, type W4 } fro
 import { qualifierTool } from './qualifier-ui.ts';
 import { dragWindow, drawWindows, hitWindow, insertPoint, windowList, type Mapping } from './window-ui.ts';
 import { keyFields, objectOps } from './edit-ops.ts';
-import { suggestQualifier } from '../../core/grade/key.ts';
+import { clipStrip, stackButtons, type StackHost } from './stack-tools.ts';
+import { pickInfo, suggestQualifier, windowShape } from '../../core/grade/key.ts';
 import { curveEditor } from './curve-ui.ts';
 import { CURVE_INFO, HUE_KEYS, TONE_KEYS } from '../../plugins/grade-layers/curves.ts';
 import { COLOR_SPACE_IDS } from '../../core/grade/spaces.ts';
@@ -592,7 +593,28 @@ export function createColorPage(h: ColorHost) {
   });
   bar.append(tab, tabQ, tabW, el('span', 'grow'), el('span', 'label', t('grade.keyView')), kv, el('span', 'label', t('grade.compare')), seg, tgt, zoomLabel);
   const tool = el('div', 'cg-tool');
-  panel.append(bar, tool);
+  // whole grades: copy / paste, presets, the clip strip (stack-tools.ts)
+  const stackHost: StackHost = {
+    project,
+    clip,
+    clips: () => {
+      const p = project();
+      if (!p) return [];
+      return [...allClips(p)].map((x) => x.clip).filter((c) => gradesSource(c) || c.type === 'adjustment').sort((a, b) => a.startFrame - b.startFrame);
+    },
+    select: (id) => {
+      clipId = id;
+      layerSel = 0;
+      h.editor.selectClips([id]);
+      buildAll();
+    },
+    frame: () => h.frame(),
+    seek: (f) => h.seek(f),
+    commit: (ops, label) => commit(ops, label),
+    toast: (m, e) => h.toast(m, e),
+  };
+  const strip = clipStrip(stackHost);
+  panel.append(bar, strip.root, tool);
 
   function setToolTab(k: typeof toolTab) {
     toolTab = k;
@@ -653,7 +675,10 @@ export function createColorPage(h: ColorHost) {
     const c = clip();
     if (!c) return [];
     const l = gradeOf(c)[layerSel];
-    return Array.isArray(l?.windows) ? l.windows.map((w: any) => evalDeep(w, localOf(c))) : [];
+    // windows written without a shape: the default one, centred in the object's box
+    const it = h.layout(h.frame()).find((x) => x.id === c.id && !x.group);
+    const box: [number, number] = it ? [it.size.w, it.size.h] : [project()!.width, project()!.height];
+    return Array.isArray(l?.windows) ? l.windows.map((w: any) => windowShape(evalDeep(w, localOf(c)), box)) : [];
   }
   let pickRect: [number, number, number, number] | null = null;
   function drawHandles() {
@@ -758,6 +783,10 @@ export function createColorPage(h: ColorHost) {
     const ops = objectOps([...layerPath(c, layerSel), 'qualifier'], raw, next, (pp, cv2, v) => setAnim(pp, cv2, v, local), local);
     if (ops.length) void commit(ops, t('grade.undo.qualPick', { clip: c.id }));
     else buildTool(true);
+    // a luma-only qualifier (a nearly neutral pick) or the added finesse (a dark pick) is said, not guessed
+    const info = pickInfo(picks);
+    const said = [...(info.neutral ? [t('grade.qual.pickNeutral', { sat: info.medianSat.toFixed(2) })] : []), ...(info.dark ? [t('grade.qual.pickDark', { luma: info.medianLuma.toFixed(2) })] : [])];
+    if (said.length) h.toast(said.join(' · '));
   }
   // picture interactions of the qualifier / windows tools come before selecting and panning
   hit.addEventListener(
@@ -1064,7 +1093,7 @@ export function createColorPage(h: ColorHost) {
     bLut.title = t('grade.addLutTip');
     bLut.onclick = () => chooseCube((src) => addLayer({ type: 'lut', src }));
     add.append(bPrim, bCurves, bLut, bFx);
-    list.append(add);
+    list.append(add, stackButtons(stackHost));
     layersSide.append(list);
   }
 
@@ -1132,12 +1161,13 @@ export function createColorPage(h: ColorHost) {
     void commit([g.length ? { op: 'insert', path: [...c.jsonPath, 'grade'], index: g.length, value } : { op: 'set', path: [...c.jsonPath, 'grade'], value: [value] }], t('grade.undo.add', { kind: String(value.type === 'effect' ? value.effect : value.type), clip: c.id }));
   }
 
-  function opacityDrag(span: HTMLElement, c: RClip, i: number, l: any, local: number) {
+  function opacityDrag(span: HTMLElement, c: RClip, i: number, l: any, _local: number) {
+    // the playhead's time when the value is written (the stack is not rebuilt on every frame)
     span.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       if (e.button !== 0) return;
       span.setPointerCapture(e.pointerId);
-      const v0 = l.opacity === undefined ? 1 : (evalAnim(l.opacity, local) as number);
+      const v0 = l.opacity === undefined ? 1 : (evalAnim(l.opacity, localOf(c)) as number);
       const x0 = e.clientX;
       let v = v0;
       let moved = false;
@@ -1153,14 +1183,14 @@ export function createColorPage(h: ColorHost) {
         span.removeEventListener('pointermove', mv);
         span.removeEventListener('pointerup', up);
         dragging--;
-        if (moved) void commit([setAnim([...layerPath(c, i), 'opacity'], l.opacity, v, local)], t('grade.undo.opacity', { n: i + 1, clip: c.id }));
+        if (moved) void commit([setAnim([...layerPath(c, i), 'opacity'], l.opacity, v, localOf(c))], t('grade.undo.opacity', { n: i + 1, clip: c.id }));
       };
       span.addEventListener('pointermove', mv);
       span.addEventListener('pointerup', up);
     });
     span.addEventListener('dblclick', (e) => {
       e.stopPropagation();
-      typeNumber(span, (l.opacity === undefined ? 1 : (evalAnim(l.opacity, local) as number)) * 100, (n) => void commit([setAnim([...layerPath(c, i), 'opacity'], l.opacity, Math.max(0, Math.min(1, n / 100)), local)], t('grade.undo.opacity', { n: i + 1, clip: c.id })), 0);
+      typeNumber(span, (l.opacity === undefined ? 1 : (evalAnim(l.opacity, localOf(c)) as number)) * 100, (n) => void commit([setAnim([...layerPath(c, i), 'opacity'], l.opacity, Math.max(0, Math.min(1, n / 100)), localOf(c))], t('grade.undo.opacity', { n: i + 1, clip: c.id })), 0);
     });
   }
 
@@ -1198,32 +1228,33 @@ export function createColorPage(h: ColorHost) {
       tool.append(el('div', 'cg-note', t('grade.addLayerHint')));
       return;
     }
-    const local = localOf(c);
+    /** the clip-local time of the playhead, read when a value is shown or written (the panel is not rebuilt on every frame) */
+    const lt = () => localOf(c);
     const cur = (name: string) => gradeOf(c)[layerSel]?.[name];
     const val = (name: string, d: unknown) => {
       const v = cur(name);
-      return v === undefined ? d : evalDeep(v, local);
+      return v === undefined ? d : evalDeep(v, lt());
     };
     const keyed = (name: string) => isKeyframed(c.props.grade?.[layerSel]?.[name]);
     const keyOp = (name: string, d: unknown) => {
       const raw = c.props.grade?.[layerSel]?.[name];
       const v = val(name, d);
-      void commit([isKeyframed(raw) ? setAnim([...layerPath(c, layerSel), name], raw, v, local) : { op: 'set', path: [...layerPath(c, layerSel), name], value: [{ t: r4(local), v }] }], t('grade.undo.key', { param: name, clip: c.id }));
+      void commit([isKeyframed(raw) ? setAnim([...layerPath(c, layerSel), name], raw, v, lt()) : { op: 'set', path: [...layerPath(c, layerSel), name], value: [{ t: r4(lt()), v }] }], t('grade.undo.key', { param: name, clip: c.id }));
     };
-    const set = (name: string, v: unknown, what: string) => void commit([setAnim([...layerPath(c, layerSel), name], c.props.grade?.[layerSel]?.[name], v, local)], t('grade.undo.param', { what, clip: c.id }));
+    const set = (name: string, v: unknown, what: string) => void commit([setAnim([...layerPath(c, layerSel), name], c.props.grade?.[layerSel]?.[name], v, lt())], t('grade.undo.param', { what, clip: c.id }));
     if (toolTab === 'qualifier') {
       const path = [...layerPath(c, layerSel), 'qualifier'];
       const qt = qualifierTool({
         value: () => {
           const q = gradeOf(c)[layerSel]?.qualifier;
-          return q ? evalDeep(q, local) : undefined;
+          return q ? evalDeep(q, lt()) : undefined;
         },
         draft: (q) => {
           dragging = 1;
           draft(layerSel, 'qualifier', q);
         },
         commit: (q, what) => {
-          const ops = objectOps(path, c.props.grade?.[layerSel]?.qualifier, q, (pp, cur2, v) => setAnim(pp, cur2, v, local), local);
+          const ops = objectOps(path, c.props.grade?.[layerSel]?.qualifier, q, (pp, cur2, v) => setAnim(pp, cur2, v, lt()), lt());
           if (ops.length) void commit(ops, t('grade.undo.param', { what, clip: c.id }));
           else {
             dragging = 0;
@@ -1239,6 +1270,18 @@ export function createColorPage(h: ColorHost) {
         },
         picking: () => picking,
         hist: (k) => (lastScopeData ? qualHist(lastScopeData, k) : null),
+        keyed: (range, fields) => {
+          const q = c.props.grade?.[layerSel]?.qualifier;
+          const o = range ? q?.[range] : q;
+          return !!o && fields.some((f) => isKeyframed(o[f]));
+        },
+        key: (range, fields) => {
+          const q = c.props.grade?.[layerSel]?.qualifier;
+          const o = range ? q?.[range] : q;
+          if (!o) return;
+          const ops = keyFields(range ? [...path, range] : path, o, fields, lt(), (pp, cur2, v) => setAnim(pp, cur2, v, lt()));
+          if (ops.length) void commit(ops, t('grade.undo.qualKey', { what: range ? t(range === 'hue' ? 'grade.qual.hue' : range === 'sat' ? 'grade.qual.sat' : 'grade.qual.lum') : fields.join(', ') }));
+        },
       });
       tool.append(qt.root);
       updaters.push(qt.update);
@@ -1260,7 +1303,7 @@ export function createColorPage(h: ColorHost) {
           commit: (ws, what) => commitWindows(ws, what),
           key: (j) => {
             const w = rawWs()[j];
-            if (w) void commit(keyFields([...path, j], w, SHAPE, local, (pp, cur2, v) => setAnim(pp, cur2, v, local)), t('grade.undo.winKey', { n: j + 1 }));
+            if (w) void commit(keyFields([...path, j], w, SHAPE, lt(), (pp, cur2, v) => setAnim(pp, cur2, v, lt())), t('grade.undo.winKey', { n: j + 1 }));
           },
           box: () => {
             const it = h.layout(h.frame()).find((x) => x.id === c.id && !x.group);
@@ -1528,6 +1571,7 @@ export function createColorPage(h: ColorHost) {
   function buildAll() {
     buildLayers();
     buildTool(true);
+    strip.update();
     before = null;
     drawOverlay();
     scopesSoon();
@@ -1564,6 +1608,7 @@ export function createColorPage(h: ColorHost) {
         buildTool();
       } else buildTool();
       if (before && (before as any).p !== p) before = null;
+      strip.update();
       drawOverlay();
       scopesSoon();
     },

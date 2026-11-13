@@ -91,6 +91,26 @@ export async function colorKeySteps(step: Step, h: Helpers): Promise<void> {
     const cc = centroid(path.join(dir, 'keys-crop.png'), 1280, 720);
     assert(Math.hypot(cc.x - 960, cc.y - 200) < 1.5 && Math.abs(cc.n / (Math.PI * 80 * 80) - 1) < 0.05, `cropped clip: key at ${cc.x.toFixed(1)},${cc.y.toFixed(1)} (${cc.n} px), expected 960,200`);
     lines.push(`a clip cropped to a source rectangle: its window stays where the box says (${cc.x.toFixed(1)}, ${cc.y.toFixed(1)}, expected 960, 200)`);
+    // the shortest forms: a window without its shape is centred in the box, 60 % of it — on a clip that
+    // is scaled and moved (its box), and on an adjustment layer (the frame)
+    const short = write('keys-short.json', film({ clipGrade: [{ type: 'primary', offset: [0, 0, 0, 2], windows: [{ type: 'ellipse' }] }], adj: { grade: [{ type: 'primary', saturation: 0, windows: [{ type: 'gradient' }] }] } }));
+    const sj = JSON.parse(fs.readFileSync(short, 'utf8'));
+    Object.assign(sj.tracks[0].clips[0], { scale: 0.5, position: [400, 260] });
+    fs.writeFileSync(short, JSON.stringify(sj, null, 1));
+    ave('frame', short, '--time', '1', '--matte', 'shot:0', '-o', path.join(dir, 'keys-short.png'));
+    const sc = centroid(path.join(dir, 'keys-short.png'), 1280, 720);
+    const sArea = Math.PI * (0.3 * 1280 * 0.5) * (0.3 * 720 * 0.5);
+    assert(Math.hypot(sc.x - 400, sc.y - 260) < 1.5 && Math.abs(sc.n / sArea - 1) < 0.05, `{"type": "ellipse"} on a scaled clip: ${sc.x.toFixed(1)},${sc.y.toFixed(1)} (${sc.n} px), expected 400,260 (${Math.round(sArea)} px)`);
+    ave('frame', short, '--time', '1', '--matte', 'film:0', '-o', path.join(dir, 'keys-short-adj.png'));
+    const ga = rawRgb(path.join(dir, 'keys-short-adj.png'));
+    const rowMean = (y: number) => {
+      let s = 0;
+      for (let x = 0; x < 1280; x++) s += ga[(y * 1280 + x) * 3];
+      return s / 1280 / 255;
+    };
+    const [r0, r30, r60] = [rowMean(2), rowMean(Math.round(720 * 0.3)), rowMean(Math.round(720 * 0.6) + 2)];
+    assert(r0 > 0.97 && Math.abs(r30 - 0.5) < 0.03 && r60 < 0.02, `{"type": "gradient"} on an adjustment layer: rows 0 / 30 % / 60 %: ${r0.toFixed(3)} ${r30.toFixed(3)} ${r60.toFixed(3)}`);
+    lines.push(`shortest forms: {"type": "ellipse"} on a clip scaled 0.5 at 400,260 → key at ${sc.x.toFixed(1)}, ${sc.y.toFixed(1)}, ${sc.n} px (expected ${Math.round(sArea)}); {"type": "gradient"} on an adjustment layer → key ${r0.toFixed(2)} at the top, ${r30.toFixed(2)} at 30 %, ${r60.toFixed(2)} at 60 % of the frame`);
     // qualifier × window: reds, only in the top half (the test clip's red bar is at the left)
     const qw = write('keys-qw.json', film({ clipGrade: [{ type: 'primary', saturation: 0, qualifier: { hue: { center: 103, width: 30, soft: 10 } }, windows: [{ type: 'rect', rect: [0, 0, 1280, 360] }] }] }));
     ave('frame', qw, '--time', '1', '--matte', 'shot:0', '-o', path.join(dir, 'keys-qw.png'));

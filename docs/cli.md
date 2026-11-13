@@ -517,7 +517,27 @@ The average color of an area (canvas px) as the clip's grade sees it: input, aft
 windows), the finished frame there, the frame without grades, and the difference to the CPU reference of
 the same stack. Disabled / neutral layers are listed as skipped. `--suggest-qualifier` prints a
 `"qualifier"` that selects the area's colors, for a new layer at the end of the stack (`--layer n`: for
-layer n, which sees the colors the layers before it made); `"suggestedQualifier"` with `--json`.
+layer n, which sees the colors the layers before it made); `"suggestedQualifier"` with `--json`. A
+note says why when the area is nearly neutral (median saturation below 0.05: its hue is noise, so luma
+only) or dark (median luma below 0.25: matte finesse added); `"suggestedNotes"` and `"pick"` in `--json`.
+
+## color copy / preset / window — grades written into the project
+
+```
+node ave.mjs color copy <project.json> --from <clip> --to <clip>[,<clip>…] [--layers a-b] [--append] [--json]
+node ave.mjs color preset list [<project.json>] [--json]
+node ave.mjs color preset apply <project.json> --preset <id> --clip <clip>[,<clip>…] [--append] [--json]
+node ave.mjs color preset save <project.json> --clip <clip> --name <id> [--layers a-b] [--title "…"] [--description "…"] [--library] [--force]
+node ave.mjs color window <project.json> --clip <clip> --layer <n> --add ellipse|rect|gradient [--size 0.6] [--feather px]
+```
+`copy`: a clip's grade (all layers, or `--layers a-b`) becomes the grade of other clips, or is added after
+their layers (`--append`); keyframes are copied as written, a shared grade (`"grade": "$look"`) stays a
+reference. `preset list`: the built-in presets, the library (`AVE_GRADE_DIR`) and the project's
+`grades/`; `apply`: a preset's layers into clips; `save`: a clip's grade as `grades/<id>.json` (or into the
+library with `--library`; an existing file needs `--force`). `window`: a window centred in the clip's
+box, `--size` of it (default 0.6), added to layer n. Every change is a minimal edit of the file
+(comments and formatting stay), validated before it is written. See
+[color.md](color.md#presets-copy-and-the-clip-strip).
 
 ## lut — .cube files
 

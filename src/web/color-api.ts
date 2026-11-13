@@ -167,7 +167,7 @@ export function installColorApi(api: Record<string, any>, h: Host): void {
    * engine. Returns, row by row from the top: \`key\` (with \`matte\`: the float key of that layer),
    * else \`out\` (the dithered 8-bit output, RGB).
    */
-  api.gradeRaster = (o: { grade: unknown[]; space?: unknown; colors: number[][]; width: number; height: number; box: [number, number, number, number, number, number]; matte?: number; frame?: number }) => {
+  api.gradeRaster = (o: { grade: unknown[]; space?: unknown; colors: number[][]; width: number; height: number; box: [number, number, number, number, number, number]; boxSize?: [number, number]; matte?: number; frame?: number }) => {
     const layers = activeLayers(o.grade);
     const g = gpu();
     const n = o.width * o.height;
@@ -178,7 +178,7 @@ export function installColorApi(api: Record<string, any>, h: Host): void {
     }
     const input = g.uploadFloat(data, o.width, o.height);
     try {
-      const jb = { layers, space: resolveInputSpace(o.space), input, inputStraight: true, mix: 1, frame: o.frame ?? 0, local: 0, seed: 7, offset: [0, 0] as [number, number], project: h.project(), where: 'key probe', pxScale: 1, box: o.box };
+      const jb = { layers, space: resolveInputSpace(o.space), input, inputStraight: true, mix: 1, frame: o.frame ?? 0, local: 0, seed: 7, offset: [0, 0] as [number, number], project: h.project(), where: 'key probe', pxScale: 1, box: o.box, boxSize: o.boxSize };
       if (o.matte !== undefined) {
         const t = runGrade(g, { ...jb, matte: { index: o.matte, mode: 'bw', float: true } });
         const v = g.readFloat(t, 0, 0, o.width, o.height);

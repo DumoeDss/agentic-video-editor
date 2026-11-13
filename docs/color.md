@@ -32,6 +32,7 @@ Contents: [the grade stack](#the-grade-stack) · [primary](#primary) · [curves]
 [qualifiers and windows](#qualifiers-and-windows) ·
 [color spaces](#color-spaces-and-the-working-space) · [precision](#precision-float-chain-dither-8-bit-boundaries) ·
 [hue angles](#hue-angles) · [scopes and agents](#scopes-ave-scope-and-ave-color-sample) · [color page](#the-color-page) ·
+[presets, copy, clip strip](#presets-copy-and-the-clip-strip) ·
 [ave lut](#ave-lut-info-and-export) · [performance](#performance) · [limits](#limits-and-what-comes-later)
 
 ## The grade stack
@@ -234,6 +235,23 @@ does the same. The suggestion is a starting point: a hue band around the circula
 Common: `feather` px (the soft edge's width, centred on the outline), `invert` (select the outside),
 `subtract` (cut this shape out of the other windows), `enabled`. Several windows select their union,
 minus the subtracting ones; with only subtracting windows, everything but them.
+
+**The shortest forms.** Leave the shape out and a window is centred in the object's box and takes 60 % of
+it (an ellipse 60 % of the box wide and high, a rect the middle 60 %, a gradient from the top edge down to
+60 % of the height); a path always needs its points:
+
+```jsonc
+"windows": [{ "type": "ellipse" }]                                        // a centred oval
+"windows": [{ "type": "ellipse", "invert": true, "feather": 500 }]        // a vignette: everything but the middle
+"windows": [{ "type": "rect", "feather": 80 }]                            // the middle 60 %
+"windows": [{ "type": "gradient" }]                                       // the top of the frame (a sky)
+"windows": [{ "type": "ellipse", "center": [700, 420], "radius": 160, "feather": 120 }]   // a face
+"windows": [{ "type": "path", "points": [[200, 300], [900, 260], [980, 700], [260, 760]], "smooth": true, "feather": 60 }]
+```
+
+`ave color window film.json --clip shot --layer 1 --add ellipse [--size 0.6] [--feather 120]` writes such
+a window with its numbers (from the clip's box), ready to move; *+ Ellipse* / *+ Rectangle* on the color
+page do the same.
 
 **Windows live in the graded object's own box** (project px, 0..width × 0..height of the clip's box,
 like a text box or a video's fitted frame) — not in canvas coordinates like `mask`. So a window follows
@@ -456,7 +474,13 @@ page:
   curve is a **color bar**: press a color to put a point at that hue (with neutral points on both sides)
   and drag up or down — the hue is chosen by its color, the readout names it; Ctrl+click on the picture
   puts a point at the hue of the color there. For a **LUT** layer: the
-  file (*Choose .cube…*), input / output encoding and interpolation.
+  file (*Choose .cube…*), input / output encoding and interpolation. Two more tabs act on any layer:
+  **Qualifier** (hue / saturation / luma bars, the eyedropper, matte finesse; ◇ keyframes a range at the
+  playhead) and **Windows** (the list, handles on the picture); **Key** (*off / highlight / B/W*) shows the
+  selected layer's key ([qualifiers and windows](#qualifiers-and-windows));
+- **under the layer stack**: *Copy grade*, *Paste* (Shift: add after the clip's layers), *Presets*
+  ([presets](#presets-copy-and-the-clip-strip)); **the clip strip** above the tools lists the shots of the
+  film in order, the graded ones marked.
 
 Every change is one file edit (one undo step per drag) through the same write path as the Edit page:
 minimal diffs, undo/redo, external edits merged or refused. While a control is dragged, the picture and
@@ -468,6 +492,57 @@ Scripts and agents drive the page by markers that do not change with the languag
 The page speaks the editor's interface language ([i18n.md](i18n.md): keys `grade.*`; in Chinese the
 wheels are 暗部 / 中灰 / 亮部 / 偏移). The labels drawn inside the scope pictures stay English: they are
 the same pictures `ave scope` writes.
+
+## Presets, copy and the clip strip
+
+**Presets** are starting points: an ordinary grade layer stack, copied into the clip and edited from
+there (nothing links it back to the preset). Twelve are built in — restrained on purpose, looked at on
+dark live-action-like footage and on saturated graphics (`node scripts/grade-presets-sheet.ts [--plate
+footage.mp4]` renders them all side by side with the numbers):
+
+| id | name | layers | what it does |
+|---|---|---|---|
+| `clean-balance` | Clean balance | primary | slightly deeper blacks, a touch of contrast, highlights held back |
+| `vivid` | Vivid | primary, curves | saturation up, the strongest colors protected (`satSat`) |
+| `cool-contrast` | Cool contrast | primary, curves | cooler, firmer contrast, a little less saturation |
+| `warm-soft` | Warm and soft | primary | warm, low contrast, gentle saturation, milky blacks |
+| `golden-hour` | Golden hour | primary | golden highlights, warm skin |
+| `teal-orange` | Teal and orange | primary, curves | cool shadows, warm highlights, calmer greens |
+| `film-print` | Film print | curves, primary | lifted toe, rolled-off highlights, cool shadows / warm highlights |
+| `faded-matte` | Faded matte | curves, primary | matte blacks, softer color |
+| `bleach-bypass` | Bleach bypass | primary | silvery, low saturation, high contrast |
+| `day-for-night` | Day for night | primary, curves | darker (by `gain`: black stays), blue, desaturated, highlights down |
+| `black-white` | Black and white | primary, curves | neutral monochrome, gentle S |
+| `noir` | Noir | primary, curves | hard monochrome |
+
+On the dark 3D plate (mean luma 31 %) none of them clips white and only the hard ones crush more
+black: Noir 6.3 %, Bleach bypass 3.9 % of the pixels, the others at most 1.7 % (the shot itself: 0.4 %); Day
+for night darkens it to a mean of 19 % with no pixel crushed. On the saturated test graphic none clips
+more white than the picture itself (1.6 %; Noir 1.7 %).
+
+More presets are files `<id>.json` — `{ "name", "description", "category", "grade": [ … ] }` — in the
+project's **`grades/`** folder (next to the project file) or in a shared library, the folder named by
+**`AVE_GRADE_DIR`**. The same id in the project overrides the library, which overrides a built-in.
+
+```
+node ave.mjs color preset list film.json
+node ave.mjs color preset apply film.json --preset film-print --clip shot3,shot4 [--append]
+node ave.mjs color preset save film.json --clip shot3 --name our-look [--library] [--layers 1-2]
+node ave.mjs color copy film.json --from shot3 --to shot4,shot5 [--layers 0-1] [--append]
+```
+
+`apply` and `copy` replace the clip's grade (or `--append` after its layers); keyframes are copied as
+written; every change is a minimal edit of the file (comments and formatting stay) and is validated before
+it is written. A grade that must stay identical on several shots is better shared than copied: a
+constant (`"constants": { "look": [ … ] }`, `"grade": "$look"` on each clip; `ave guide recipes
+match-shots`).
+
+On the color page: *Copy grade* / *Paste* under the layer stack (Paste replaces; Shift+Paste adds after
+the clip's layers), *Presets ▾* (apply; Shift+click adds; *Save* writes the clip's grade into `grades/`,
+*To the library* into `$AVE_GRADE_DIR`). The presets are also in the editor's effect library (*Grade
+presets*, with thumbnails of the current picture): a click applies one to the selected clip. **The clip
+strip** above the tools lists the shots and adjustment layers of the film in order — a dot marks the
+graded ones; click one to grade it (the playhead moves into it), Alt+click pastes the copied grade onto it.
 
 ## `ave lut`: info and export
 

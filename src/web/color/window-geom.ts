@@ -1,6 +1,6 @@
 // Geometry of the windows of the color page (no DOM): new windows, outlines, handles, hit tests and
 // what a drag does — in the graded object's box px; the screen mapping comes from the page.
-import { polygonOf, windowValue } from '../../core/grade/key.ts';
+import { polygonOf, windowShape, windowValue } from '../../core/grade/key.ts';
 
 export type Win = Record<string, any>;
 export type P2 = [number, number];
@@ -27,8 +27,8 @@ export const radii = (w: Win): P2 => (Array.isArray(w.radius) ? [w.radius[0], w.
 export function newWindow(type: string, w: number, h: number): Win {
   const m = Math.min(w, h);
   const f = Math.round(m * 0.06);
-  if (type === 'ellipse') return { type, center: [r1(w / 2), r1(h / 2)], radius: [r1(w / 5), r1(h / 5)], feather: f };
-  if (type === 'rect') return { type, rect: [r1(w * 0.3), r1(h * 0.3), r1(w * 0.4), r1(h * 0.4)], feather: f };
+  // the same default shapes as a window written without one (src/core/grade/key.ts), with a soft edge
+  if (type === 'ellipse' || type === 'rect') return { ...windowShape({ type }, [w, h]), feather: f };
   if (type === 'path') {
     const pts: P2[] = [];
     for (let i = 0; i < 5; i++) {
@@ -37,7 +37,7 @@ export function newWindow(type: string, w: number, h: number): Win {
     }
     return { type, points: pts, feather: f };
   }
-  return { type: 'gradient', from: [r1(w / 2), r1(h * 0.2)], to: [r1(w / 2), r1(h * 0.6)] };
+  return windowShape({ type: 'gradient' }, [w, h]);
 }
 
 // ------------------------------------------------------------------ the outline of a window (box px)

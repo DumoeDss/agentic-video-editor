@@ -40,7 +40,7 @@ const USAGE = {
   gpu: 'ave gpu [--json]',
   check: 'ave check <project.json> [--frames N] [--scale s] [--json]',
   scope: 'ave scope <project.json | media> --time <t> [-o scopes.png] [--kind waveform,parade,vector,histogram] [--region x,y,w,h | --clip id] [--grade off] [--json]',
-  color: 'ave color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--json]',
+  color: 'ave color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--suggest-qualifier [--layer n]] [--json]\n       ave color copy <project.json> --from <clip> --to <clip>[,…] [--layers a-b] [--append]\n       ave color preset list [<project.json>] | apply <project.json> --preset <id> --clip <clip>[,…] [--append] | save <project.json> --clip <clip> --name <id> [--library]\n       ave color window <project.json> --clip <clip> --layer <n> --add ellipse|rect|gradient [--size 0.6] [--feather px]',
   guide: 'ave guide [<topic> [<section>]] [--list] [--path] [--json]',
   beats: 'ave beats <audio or video file> [--accents <n>] [--json]',
   fonts: 'ave fonts [<text>] [--json] | ave fonts --project <project.json> [--json]',
@@ -69,7 +69,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   beats: { run: lazy('beats', 'beatsCmd'), usage: USAGE.beats, about: 'tempo, first downbeat, bars, sections, hits and the ending (last hit, tail) of a piece of music, with the bpm / beatOffset / markers for a project' },
   fonts: { run: lazy('fonts', 'fontsCmd'), usage: USAGE.fonts, about: 'font families installed on this machine with their files; the fonts of a project and where each comes from' },
   scope: { run: lazy('scope', 'scopeCmd'), usage: USAGE.scope, about: 'video scopes of frames (waveform, RGB parade, vectorscope, histogram) as an image and as numbers (levels, clipping, casts, skin tones)' },
-  color: { run: lazy('color', 'colorCmd'), usage: USAGE.color, about: 'color grading helpers: trace the color at a point through a clip\'s grade, layer by layer' },
+  color: { run: lazy('color', 'colorCmd'), usage: USAGE.color, about: 'color grading helpers: trace a color through a clip\'s grade, copy grades, presets, default windows' },
   lut: { run: lazy('lut', 'lutCmd'), usage: USAGE.lut, about: '.cube LUTs: what a file holds; bake a clip\'s grade into a .cube' },
 };
 

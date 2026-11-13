@@ -155,6 +155,40 @@ A layer meant for part of the picture (a sky, faces, a corner) gets a `qualifier
 clip's own box); check its key with `--matte <clip>:<layer>` (white = the layer acts) before judging the
 look. Details: `ave guide ref color`.
 
+**Grading by numbers, step by step** — each step is one change, then `ave scope` again:
+
+1. Read the shot: `ave scope film.json --time 4.2`. Note `luma` (black / median / peak), `clip`, `cast`.
+2. Balance on its own layer (`"name": "balance"`): a `cast` in shadows *and* highlights → `temperature`
+   (warm cast → negative) and `tint`; one left in the midtones only → `gamma` of the opposite channel.
+   Check with `ave color sample` on something that should be neutral (a white wall, a gray card): R, G, B
+   within a point of each other, `sat` ≤ 0.02.
+3. Exposure and range: median too low / high → `offset` master (stops); `peak` under ~90 % → `gain`
+   master; `black` above ~3 % with nothing pure black in the scene → `lift` master down a little. Offset
+   moves the black point too (it is a shift in the log space): to darken without lifting or crushing
+   black, use `gain` master below 1.
+4. The look on a second layer (or an adjustment layer for the whole film), then watch `clip`: a channel
+   at full (`clip … B 0.57`) → `highlights` down; `crushed black` growing past a few % → less `contrast`
+   or `blacks` up. Keep `skin` near the skin line (within ±10°).
+5. `--grade split` for a look at before | after; `ave guide recipes film-grade` for the layout of a film.
+
+A worked example on a dark 3D shot (warm practical light, numbers from `ave scope`):
+
+```text
+read             luma black 0.4% · median 21.6% · peak 94.5% · cast shadows yellow 1.8 % · midtones orange 4.7 % · highlights yellow 4.2 %
+balance          temperature -12           → cast shadows neutral · highlights neutral · midtones yellow 2.7 %
+                 + gamma [0, 0, 0.03, 0]   → midtones orange 1.9 % (the practical light's own warmth: kept)
+cool contrast    temperature -10, contrast 1.25, blacks -0.04, saturation 0.9
+                                           → median 19.2% · peak 96.9% · clip B 0.57% · crushed black 3.96% · highlights sky blue 2.7 %
+                 + highlights -0.15        → peak 94.9% · clip B 0.27%
+warm, low sat    temperature 14, contrast 0.92, lift [0, 0, 0, 0.015], saturation 0.75, highlights -0.2
+                                           → black 2% · median 23.1% · peak 90.2% · no clipping · midtones orange 2.9 %
+```
+
+Starting points instead of a blank layer: `ave color preset list`, then `ave color preset apply
+film.json --preset warm-soft --clip shot3` (an ordinary grade stack, edited from there); one shot's grade
+onto others: `ave color copy film.json --from shot3 --to shot4,shot5`. Recipes for secondary grading:
+`grade-one-color`, `vignette-window`, `protect-skin`, `match-shots`.
+
 ## check — same frames everywhere
 
 ```sh

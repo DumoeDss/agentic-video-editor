@@ -15,6 +15,8 @@ import { createFrameRenderer, ctx2d, renderFrame, type FrameRenderer } from '../
 import { dropInEffect } from '../plugins/effects/drop-in.ts';
 import { categoryText, itemText, paramText, t as tx, valueText, varLabelText, varValueText } from '../i18n/index.ts';
 import { TEXT_ANIMATIONS, type TextAnimationPreset } from '../presets/text-animations.ts';
+import { GRADE_PRESETS } from '../presets/grade-presets.ts';
+import { gradeInto } from './color/stack-tools.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -49,7 +51,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
 /** The kinds of things in the library: built-in transitions and effects, imported components (HTML-clip presets). */
-export type FxKind = 'transition' | 'effect' | 'textAnim' | 'title' | 'component';
+export type FxKind = 'transition' | 'effect' | 'textAnim' | 'title' | 'component' | 'grade';
 export const DRAG_TYPE: Record<FxKind, string> = {
   transition: 'application/x-ave-transition',
   effect: 'application/x-ave-effect',
@@ -57,7 +59,12 @@ export const DRAG_TYPE: Record<FxKind, string> = {
   // title components are components (the built-in ones)
   title: 'application/x-ave-component',
   component: 'application/x-ave-component',
+  // grade presets are applied with a click (docs/color.md, "Presets")
+  grade: 'application/x-ave-grade',
 };
+
+/** grade presets of the library: the layers by id (built-in ones; the project's and the library's are added when listed) */
+const gradeLayers = new Map<string, { layers: unknown[]; name: string; builtin: boolean }>(GRADE_PRESETS.map((p) => [p.id, { layers: p.grade, name: p.name, builtin: true }]));
 
 /** An imported component as the server lists it (src/server/components.ts). */
 export interface ComponentItem {
@@ -168,6 +175,7 @@ class Thumbs {
   }
   private build(kind: FxKind, type: string): { r: FrameRenderer } | null {
     if (kind === 'textAnim') return this.buildText(type);
+    if (kind === 'grade') return this.buildGrade(type);
     const def = kind === 'transition' ? reg().transitions.get(type) : reg().effects.get(type);
     if (!def || (def as any).custom) return null;
     const img = (id: string, src: string, start: number, extra: Record<string, unknown> = {}) => ({ id, type: 'image', src, start, duration: kind === 'transition' ? 1 : 2, fit: 'cover', ...extra });
@@ -189,6 +197,18 @@ class Thumbs {
     if (!res.project) return null;
     const access = { image: (a: string) => (a === 'snapa' ? this.a : a === 'snapb' ? this.b : null), videoFrame: () => null };
     return { r: createFrameRenderer(res.project, access, 0.5) };
+  }
+  /** a grade preset on the current picture */
+  private buildGrade(id: string): { r: FrameRenderer } | null {
+    const g = gradeLayers.get(id);
+    if (!g) return null;
+    const raw = { schemaVersion: 1, canvas: { width: TW * 2, height: TH * 2, fps: FPS, background: '#000000' }, tracks: [{ id: 'v', type: 'visual', clips: [{ id: 'a', type: 'image', src: 'snap-a', start: 0, duration: 2, fit: 'cover', grade: g.layers }] }] };
+    const v = validateProject(raw);
+    if (!v.input) return null;
+    const media = new Map<string, MediaLookup>([['snap-a', { abs: 'snap-a', asset: { id: 'snapa', path: '', url: '', kind: 'image', version: '1', width: TW * 2, height: TH * 2 } }]]);
+    const res = resolveProject(v.input, v.rep, '/library.json', media, v);
+    if (!res.project) return null;
+    return { r: createFrameRenderer(res.project, { image: (x: string) => (x === 'snapa' ? this.a : null), videoFrame: () => null }, 0.5) };
   }
   private buildText(id: string): { r: FrameRenderer } | null {
     const a = TEXT_ANIMATIONS.find((x) => x.id === id);
@@ -273,6 +293,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     ...reg().transitions.list().filter((d) => !d.custom && !d.legacy).map((def) => ({ kind: 'transition' as const, def })),
     ...reg().effects.list().filter((d) => !d.custom && !d.legacy).map((def) => ({ kind: 'effect' as const, def })),
     ...TEXT_ANIMATIONS.map((a: TextAnimationPreset) => ({ kind: 'textAnim' as const, def: { name: a.id, description: a.description, category: a.category } })),
+    ...GRADE_PRESETS.map((p) => ({ kind: 'grade' as const, def: { name: p.id, description: p.description, category: p.category } })),
   ];
   const kindBtns: Array<[FxKind | 'all', string]> = [
     ['all', tx('lib.all')],
@@ -281,6 +302,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     ['textAnim', tx('lib.textAnims')],
     ['title', tx('lib.titles')],
     ['component', tx('lib.components')],
+    ['grade', tx('lib.grades')],
   ];
   // imported components (the project's and this machine's library), listed by the server
   let lastComps = '';
@@ -302,6 +324,26 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     }
   };
   void loadComponents();
+  // grade presets of the project (grades/) and of the library ($AVE_GRADE_DIR)
+  void (async () => {
+    try {
+      const r = await fetch('/api/grade-presets');
+      if (!r.ok) return;
+      const j = (await r.json()) as { items: Array<{ id: string; name: string; description: string; category: string; where: string; grade: unknown[]; error?: string }> };
+      let added = false;
+      for (const p of j.items) {
+        if (p.where === 'builtin' || p.error) continue;
+        gradeLayers.set(p.id, { layers: p.grade, name: p.name, builtin: false });
+        const it = items.find((x) => x.kind === 'grade' && x.def.name === p.id);
+        if (it) it.def = { name: p.id, description: p.description, category: p.category };
+        else items.push({ kind: 'grade', def: { name: p.id, description: p.description, category: p.category } });
+        added = true;
+      }
+      if (added) fill();
+    } catch {
+      /* no server */
+    }
+  })();
   for (const [k, lbl] of kindBtns) {
     const b = el('button', `chip${k === kind ? ' on' : ''}`, lbl);
     b.dataset.kind = k;
@@ -350,7 +392,11 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
         ? itemText('textAnimation', it.def.name, it.def.description)
         : it.kind === 'title'
           ? itemText('title', it.def.name, it.comp?.description ?? it.def.description)
-          : { name: it.comp?.title ?? it.def.name, desc: it.def.description };
+          : it.kind === 'grade'
+            ? gradeLayers.get(it.def.name)?.builtin
+              ? itemText('gradePreset', it.def.name, it.def.description)
+              : { name: gradeLayers.get(it.def.name)?.name ?? it.def.name, desc: it.def.description }
+            : { name: it.comp?.title ?? it.def.name, desc: it.def.description };
   const shownName = (it: Item) => (it.kind === 'title' && shownText(it).name === it.def.name ? (it.comp?.title ?? it.def.name) : shownText(it).name);
   const shownDesc = (it: Item) => shownText(it).desc;
   function fill() {
@@ -374,7 +420,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     for (const it of shown) {
       if (it.kind !== lastKind) {
         const n = shown.filter((x) => x.kind === it.kind).length;
-        list.append(el('div', 'libsec', tx(it.kind === 'transition' ? 'lib.secTransitions' : it.kind === 'effect' ? 'lib.secEffects' : it.kind === 'textAnim' ? 'lib.secTextAnims' : it.kind === 'title' ? 'lib.secTitles' : 'lib.secComponents', { n })));
+        list.append(el('div', 'libsec', tx(it.kind === 'transition' ? 'lib.secTransitions' : it.kind === 'effect' ? 'lib.secEffects' : it.kind === 'textAnim' ? 'lib.secTextAnims' : it.kind === 'title' ? 'lib.secTitles' : it.kind === 'grade' ? 'lib.secGrades' : 'lib.secComponents', { n })));
         lastKind = it.kind;
       }
       if (it.comp) {
@@ -383,7 +429,8 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       }
       const card = el('div', 'fxitem');
       card.draggable = true;
-      card.title = `${shownName(it)}${shownName(it) !== it.def.name ? ` (${it.def.name})` : ''}: ${shownDesc(it)}\n${tx(it.kind === 'transition' ? 'lib.dragTransition' : it.kind === 'textAnim' ? 'lib.dragTextAnim' : 'lib.dragEffect')}`;
+      card.title = `${shownName(it)}${shownName(it) !== it.def.name ? ` (${it.def.name})` : ''}: ${shownDesc(it)}\n${tx(it.kind === 'transition' ? 'lib.dragTransition' : it.kind === 'textAnim' ? 'lib.dragTextAnim' : it.kind === 'grade' ? 'lib.applyGrade' : 'lib.dragEffect')}`;
+      if (it.kind === 'grade') card.draggable = false;
       card.dataset.kind = it.kind;
       card.dataset.type = it.def.name;
       const cv = el('canvas', 'thumb') as HTMLCanvasElement;
@@ -393,7 +440,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       cv.dataset.type = it.def.name;
       io.observe(cv);
       const name = el('div', 'fxname', shownName(it));
-      const tag = el('span', `fxtag ${(it.def as any).gpu ? 'gpu' : ''}`, it.kind === 'textAnim' ? categoryText(it.def.category ?? 'in') : (it.def as any).gpu ? 'gpu' : '2d');
+      const tag = el('span', `fxtag ${(it.def as any).gpu || it.kind === 'grade' ? 'gpu' : ''}`, it.kind === 'textAnim' || it.kind === 'grade' ? categoryText(it.def.category ?? 'in') : (it.def as any).gpu ? 'gpu' : '2d');
       name.append(tag);
       card.append(cv, name);
       card.onmouseenter = () => play(cv);
@@ -404,7 +451,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
         e.dataTransfer!.setData('text/plain', it.def.name);
         e.dataTransfer!.effectAllowed = 'copy';
       };
-      card.onclick = () => (it.kind === 'textAnim' ? void applyTextAnimToSelection(it.def.name) : void applyToSelection(host, it.kind, it.def.name));
+      card.onclick = (e) => (it.kind === 'textAnim' ? void applyTextAnimToSelection(it.def.name) : it.kind === 'grade' ? void applyGradeToSelection(it.def.name, shownName(it), e.shiftKey) : void applyToSelection(host, it.kind, it.def.name));
       list.append(card);
     }
     if (!shown.length) list.append(el('div', 'note', kind === 'component' ? tx('lib.noComponents') : tx('lib.nothing')));
@@ -455,6 +502,13 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       void addComponent(host, t, host.playT(), { id: c.id, where: c.where });
     };
     return card;
+  }
+  /** click on a grade preset: it becomes the grade of the selected clip (Shift: added after its layers) */
+  async function applyGradeToSelection(id: string, shown: string, append: boolean) {
+    const c = host.selectedClip();
+    const g = gradeLayers.get(id);
+    if (!c || !g) return host.toast(tx('lib.selectClipForGrade'));
+    await host.commit(gradeInto(c, g.layers, append), tx(append ? 'grade.undo.presetAppend' : 'grade.undo.preset', { name: shown, clip: c.id }));
   }
   /** click on a text animation: apply it to the selected text clip */
   async function applyTextAnimToSelection(id: string) {

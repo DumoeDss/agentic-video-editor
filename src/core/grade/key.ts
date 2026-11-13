@@ -64,10 +64,10 @@ const rect4 = z.tuple([z.number(), z.number(), z.number(), z.number()], { error:
 export const windowSchema = z.discriminatedUnion(
   'type',
   [
-    obj({ type: z.literal('ellipse'), center: anim(vec2, '[x, y]'), radius: anim(z.union([z.number().min(0), vec2]), 'a radius or [rx, ry]'), rotation: animNum('degrees').optional(), ...winCommon }),
-    obj({ type: z.literal('rect'), rect: anim(rect4, '[x, y, width, height]'), radius: animNum('corner radius', 0).optional(), rotation: animNum('degrees (about the center)').optional(), ...winCommon }),
+    obj({ type: z.literal('ellipse'), center: anim(vec2, '[x, y]').optional(), radius: anim(z.union([z.number().min(0), vec2]), 'a radius or [rx, ry]').optional(), rotation: animNum('degrees').optional(), ...winCommon }),
+    obj({ type: z.literal('rect'), rect: anim(rect4, '[x, y, width, height]').optional(), radius: animNum('corner radius', 0).optional(), rotation: animNum('degrees (about the center)').optional(), ...winCommon }),
     obj({ type: z.literal('path'), points: anim(z.array(vec2).min(3).max(64), 'a list of 3..64 points [[x, y], …]'), smooth: z.boolean().optional(), ...winCommon }),
-    obj({ type: z.literal('gradient'), from: anim(vec2, '[x, y] (fully selected side)'), to: anim(vec2, '[x, y] (not selected from here on)'), ...winCommon }),
+    obj({ type: z.literal('gradient'), from: anim(vec2, '[x, y] (fully selected side)').optional(), to: anim(vec2, '[x, y] (not selected from here on)').optional(), ...winCommon }),
   ],
   {
     error: (iss: any) => (iss.code === 'invalid_union' ? `window "type" must be "ellipse", "rect", "path" or "gradient", got ${preview(iss.input?.type)}` : undefined),
@@ -216,8 +216,28 @@ function sdPoly(poly: P2[], p: P2): number {
   return (inside ? -1 : 1) * Math.sqrt(d);
 }
 
-/** one window at a box position (before invert / combination); aa: one raster pixel in box px */
-export function windowValue(w: Record<string, any>, pos: P2, aa: number): number {
+/** default size of a window: a share of the box (its width and height) */
+export const WINDOW_SIZE = 0.6;
+
+/**
+ * A window with its shape filled in. Left out, a shape is centred in the graded object's box
+ * (`box` = its width and height in project px) and takes `size` of it: an ellipse 60 % of the box
+ * wide and high, a rect the middle 60 %, a gradient from the top edge (selected) to 60 % of the
+ * height. A path needs its points.
+ */
+export function windowShape(w: Record<string, any>, box: readonly [number, number], size = WINDOW_SIZE): Record<string, any> {
+  const [bw, bh] = box;
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  if (w.type === 'ellipse' && (w.center === undefined || w.radius === undefined))
+    return { ...w, center: w.center ?? [r1(bw / 2), r1(bh / 2)], radius: w.radius ?? [r1((bw * size) / 2), r1((bh * size) / 2)] };
+  if (w.type === 'rect' && w.rect === undefined) return { ...w, rect: [r1((bw * (1 - size)) / 2), r1((bh * (1 - size)) / 2), r1(bw * size), r1(bh * size)] };
+  if (w.type === 'gradient' && (w.from === undefined || w.to === undefined)) return { ...w, from: w.from ?? [r1(bw / 2), 0], to: w.to ?? [r1(bw / 2), r1(bh * size)] };
+  return w;
+}
+
+/** one window at a box position (before invert / combination); aa: one raster pixel in box px; box: the object's size (shapes left out) */
+export function windowValue(w0: Record<string, any>, pos: P2, aa: number, box: readonly [number, number] = [0, 0]): number {
+  const w = windowShape(w0, box);
   const f = Math.max(num(w.feather, 0), aa);
   const soft = (d: number) => 1 - smoother(-0.5 * f, 0.5 * f, d);
   switch (w.type) {
@@ -243,15 +263,15 @@ export function windowValue(w: Record<string, any>, pos: P2, aa: number): number
 }
 
 /** the windows of a layer at a box position: union of the windows, minus the subtracting ones */
-export function windowsKey(windows: Array<Record<string, any>>, pos: P2, aa: number): number {
+export function windowsKey(windows: Array<Record<string, any>>, pos: P2, aa: number, box: readonly [number, number] = [0, 0]): number {
   const adds = windows.filter((w) => !w.subtract);
   let k = adds.length ? 0 : 1;
   for (const w of adds) {
-    const v = windowValue(w, pos, aa);
+    const v = windowValue(w, pos, aa, box);
     k = Math.max(k, w.invert ? 1 - v : v);
   }
   for (const w of windows.filter((x) => x.subtract)) {
-    const v = windowValue(w, pos, aa);
+    const v = windowValue(w, pos, aa, box);
     k *= 1 - (w.invert ? 1 - v : v);
   }
   return k;
@@ -261,13 +281,13 @@ export function windowsKey(windows: Array<Record<string, any>>, pos: P2, aa: num
  * The key of a layer for one pixel (CPU reference of the point parts: no denoise / blur): `disp` =
  * the layer's input as a display color, `pos` = box position (needed when the layer has windows).
  */
-export function keyCpu(p: Record<string, any>, disp: V3, pos?: P2, aa = 1): number | null {
+export function keyCpu(p: Record<string, any>, disp: V3, pos?: P2, aa = 1, box: readonly [number, number] = [0, 0]): number | null {
   const q = qualifierOf(p);
   let k = q ? clean(q, qualifierRaw(q, disp)) : 1;
   const w = windowsOf(p);
   if (w.length) {
     if (!pos) return null;
-    k *= windowsKey(w, pos, aa);
+    k *= windowsKey(w, pos, aa, box);
   }
   return k;
 }
@@ -385,14 +405,15 @@ export function keyGlsl(p: Record<string, any>, pre: string): { decls: string; e
 }
 
 /** uniforms of a layer's key */
-export function keyUniforms(p: Record<string, any>, pre: string): Record<string, UniformValue> {
+export function keyUniforms(p: Record<string, any>, pre: string, box: readonly [number, number] = [0, 0]): Record<string, UniformValue> {
   const u: Record<string, UniformValue> = {};
   const q = qualifierOf(p);
   if (q) {
     u[`${pre}qc`] = [num(q.cleanBlack, 0), num(q.cleanWhite, 0)];
     if (!qualifierSpatial(q)) Object.assign(u, qualifierUniforms(q, pre));
   }
-  windowsOf(p).forEach((w, j) => {
+  windowsOf(p).forEach((w0, j) => {
+    const w = windowShape(w0, box);
     const n = `${pre}w${j}`;
     const deg = (d: number) => [Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)];
     u[`${n}f`] = [num(w.feather, 0), w.invert ? 1 : 0];
@@ -457,7 +478,7 @@ export function suggestQualifier(colors: V3[]): Qualifier {
   const sats = cs.map((c) => c.sat);
   const out: Qualifier = {};
   const satMed = q(sats, 0.5);
-  if (satMed >= 0.05) {
+  if (satMed >= NEUTRAL_PICK) {
     // circular mean of the hues, weighted by saturation
     let x = 0;
     let y = 0;
@@ -482,6 +503,21 @@ export function suggestQualifier(colors: V3[]): Qualifier {
   // (measured on dark footage, docs/color.md)
   if (q(ys, 0.5) < DARK_PICK) Object.assign(out, DARK_FINESSE);
   return out;
+}
+
+/** below this median saturation a pick is "nearly neutral": its hue is noise, it is selected by luma only */
+export const NEUTRAL_PICK = 0.05;
+
+/** what a suggestion was based on (said with it, so a luma-only qualifier is not taken for a mistake) */
+export function pickInfo(colors: V3[]): { colors: number; medianSat: number; medianLuma: number; neutral: boolean; dark: boolean } {
+  const cs = colors.map((c) => chroma(Math.max(0, Math.min(1, c[0])), Math.max(0, Math.min(1, c[1])), Math.max(0, Math.min(1, c[2]))));
+  const med = (a: number[]) => {
+    const s2 = [...a].sort((x, y) => x - y);
+    return s2.length ? s2[Math.floor((s2.length - 1) / 2 + 0.5)] : 0;
+  };
+  const medianSat = med(cs.map((c) => c.sat));
+  const medianLuma = med(cs.map((c) => c.y));
+  return { colors: cs.length, medianSat: Math.round(medianSat * 1000) / 1000, medianLuma: Math.round(medianLuma * 1000) / 1000, neutral: medianSat < NEUTRAL_PICK, dark: medianLuma < DARK_PICK };
 }
 
 /** below this median luma a pick is "dark" and gets DARK_FINESSE */
