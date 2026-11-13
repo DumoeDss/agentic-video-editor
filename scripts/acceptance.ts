@@ -2401,6 +2401,56 @@ await step('round 10 presets: 20 title components and 16 text animations — lis
   return lines.join('\n');
 });
 
+await step('agent guide: ave guide prints the guide, every topic and recipe; every project of the guide validates with real media and renders (contact sheets)', async () => {
+  const { RECIPE_MEDIA, extractBlocks, guideFiles, projectOf } = await import('./guide-blocks.ts');
+  const { locateEngine } = await import('../src/server/lyric-engine.ts');
+  const dir = path.join(outDir, 'guide');
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  for (const [to, from] of Object.entries(RECIPE_MEDIA)) fs.copyFileSync(from, path.join(dir, to));
+  const lines: string[] = [];
+  // the command
+  const main = ave('guide').stdout;
+  assert(/^# ave for agents/.test(main) && main.split('\n').length <= 121, 'ave guide: the main page');
+  const topics = JSON.parse(ave('guide', '--list', '--json').stdout).topics as Array<{ id: string; sections: string[] }>;
+  for (const t of topics) assert(ave('guide', t.id).stdout.length > 500, `ave guide ${t.id}`);
+  const recipes = topics.find((t) => t.id === 'recipes')!.sections;
+  for (const r of recipes) assert(new RegExp(`^## ${r} — `).test(ave('guide', 'recipes', r).stdout), `ave guide recipes ${r}`);
+  lines.push(`ave guide: main page (${main.split('\n').length} lines), ${topics.length} topics (${topics.map((t) => t.id).join(', ')}), ${recipes.length} recipes each on its own`);
+  // the projects, with real media
+  const engine = !!locateEngine().engine;
+  const seen = new Map<string, number>();
+  const done: string[] = [];
+  const skipped: string[] = [];
+  const warned: string[] = [];
+  for (const f of guideFiles(root))
+    for (const b of extractBlocks(f)) {
+      if (b.kind !== 'project' && b.kind !== 'clip') continue;
+      const base = `${path.basename(f, '.md')}-${b.section || 'top'}`;
+      const k = (seen.get(base) ?? 0) + 1;
+      seen.set(base, k);
+      const name = `${base}${k > 1 ? `-${k}` : ''}`;
+      const p = projectOf(b);
+      const text = JSON.stringify(p);
+      if (text.includes('"lyricMotion"') && !engine) {
+        skipped.push(`${name} (no local lyric-motion engine)`);
+        continue;
+      }
+      for (const m of text.matchAll(/components\/([\w-]+)\/clip\.html/g)) fs.cpSync(path.join('presets', 'titles', m[1]), path.join(dir, 'components', m[1]), { recursive: true });
+      const file = path.join(dir, `${name}.json`);
+      fs.writeFileSync(file, JSON.stringify(p, null, 1));
+      const v = aveMayFail('validate', file);
+      assert(v.code === 0, `${name}: ${v.stderr}${v.stdout}`);
+      for (const w of (v.stderr + v.stdout).split('\n').filter((l) => /^warning/.test(l))) warned.push(`${name}: ${w.slice(0, 160)}`);
+      ave('frame', file, '--sheet', 'auto', '--width', '480', '-o', path.join(dir, `${name}.png`));
+      assert(fs.existsSync(path.join(dir, `${name}.png`)), `${name}: no sheet`);
+      done.push(name);
+    }
+  assert(done.length >= 15, `${done.length} projects`);
+  lines.push(`${done.length} projects validated with real media and rendered (out/acceptance/guide/*.png)${skipped.length ? `; skipped: ${skipped.join(', ')}` : ''}`);
+  if (warned.length) lines.push(`warnings (real media): ${warned.join(' | ')}`);
+  return lines.join('\n');
+});
+
 await step('render with warm browsers (render daemon): same frames as fresh browsers, the browsers come back, a render without a daemon starts one for the next render', async () => {
   const dir = path.join(outDir, 'r8w');
   fs.mkdirSync(dir, { recursive: true });
