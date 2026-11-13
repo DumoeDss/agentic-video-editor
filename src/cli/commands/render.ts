@@ -292,7 +292,9 @@ export async function renderCmd(argv: string[]): Promise<number> {
   const retriedBatches = retriedLog;
   const audioResult = await audioCheck;
   for (const i of audioResult?.issues ?? []) err(`warning: audio: ${i.message}`);
+  const tm = Date.now();
   await import('../../server/cache.ts').then((m) => m.maintainCache()).catch(() => {});
+  mark(`cache maintenance (${Date.now() - tm}ms)`);
   const elapsed = Date.now() - t0;
   const size = fs.statSync(outFile).size;
   const seconds = total / p.fps;

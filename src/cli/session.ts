@@ -1,7 +1,7 @@
 // A render session: local server + headless browser + N initialized render pages.
 import type { Browser, Page } from 'playwright-core';
 import { startServer, type AveServer } from '../server/server.ts';
-import { browserNeeds, launchBrowser, openRenderPage } from '../server/browser.ts';
+import { browserNeeds, killBrowsers, launchBrowser, openRenderPage } from '../server/browser.ts';
 import { ensureFrames, getPtsIndex } from '../server/vframes.ts';
 import { frameIndexAt, frameNeeds } from '../core/timeline.ts';
 import type { LoadResult } from '../server/project-loader.ts';
@@ -17,8 +17,9 @@ export interface Session {
   /** graceful shutdown (Chrome can take ~2 s to exit on Windows) */
   close(): Promise<void>;
   /**
-   * Stop the server and leave the browsers running: for CLI commands that exit right after.
-   * Playwright kills its browsers and deletes their temp profiles in a process 'exit' handler.
+   * For CLI commands that exit right after: end every browser at the same time (process trees killed
+   * in parallel, see killBrowsers), then stop the server. Playwright's exit handler only removes the
+   * temp profiles then.
    */
   closeFast(): Promise<void>;
 }
@@ -60,7 +61,11 @@ export async function openSession(load: LoadResult, pageCount = 1): Promise<Sess
     pages[i] = await openRenderPage(browsers[i], server.url, (m) => pageErrors.push(m));
     return pages[i];
   };
-  return { server, browsers, pages, pageErrors, reopenPage, close: closeAll, closeFast: () => server.close().catch(() => {}) };
+  const closeFast = async () => {
+    await killBrowsers(browsers);
+    await server.close().catch(() => {});
+  };
+  return { server, browsers, pages, pageErrors, reopenPage, close: closeAll, closeFast };
 }
 
 /** Pre-extract (in the background, batched) every exact video frame the given timeline frames need. */

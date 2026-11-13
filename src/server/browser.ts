@@ -130,6 +130,41 @@ export function needsGpu(p: { assets: Record<string, { kind: string }>; gpu?: bo
   return !!p && (!!p.gpu || Object.values(p.assets).some((a) => a.kind === 'module'));
 }
 
+/**
+ * End headless browsers right away, all at the same time: for commands that EXIT afterwards. On
+ * Windows Playwright's exit handler kills them one after another with `taskkill /T` (~2.4 s each:
+ * 4 workers = ~10 s after the last frame). Here every browser process is terminated at once; when all
+ * of them are confirmed gone, Playwright's exit handler is not needed any more and is removed
+ * (the browsers' throw-away profiles are left in the tool's temp folder, which the next command
+ * cleans up: see redirectTempDir). Other platforms: Playwright's own handler is fast.
+ */
+export async function killBrowsers(browsers: Browser[]): Promise<void> {
+  if (process.platform !== 'win32') return;
+  const killed = await Promise.race([
+    Promise.all(
+      browsers.map(async (b): Promise<boolean> => {
+        if (!b.isConnected()) return true;
+        try {
+          const gone = new Promise<void>((r) => b.once('disconnected', () => r()));
+          const s = await b.newBrowserCDPSession();
+          const info = (await s.send('SystemInfo.getProcessInfo')) as { processInfo: Array<{ type: string; id: number }> };
+          const pid = info.processInfo.find((p) => p.type === 'browser')?.id;
+          if (!pid) return false;
+          // the browser process only (instant): its GPU / renderer / utility processes notice and exit
+          // by themselves within ~1-2 s (a tree kill with taskkill /T takes seconds per browser)
+          process.kill(pid);
+          await gone;
+          return true;
+        } catch {
+          return !b.isConnected();
+        }
+      }),
+    ),
+    new Promise<boolean[]>((r) => setTimeout(() => r([false]), 6000)),
+  ]);
+  if (killed.every(Boolean)) for (const l of process.listeners('exit')) if (l.name === 'exitHandler' && /killSet/.test(String(l))) process.removeListener('exit', l);
+}
+
 /** The WebGL renderer string of a page ("ANGLE (NVIDIA, … Direct3D11 …)" or "… SwiftShader …"). */
 export async function webglRenderer(page: Page): Promise<string> {
   return page.evaluate(() => {

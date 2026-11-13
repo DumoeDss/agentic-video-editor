@@ -72,7 +72,7 @@ export async function checkCmd(argv: string[]): Promise<number> {
     ]);
     warnings = [...new Set(s.pageErrors)];
   } finally {
-    await s.close();
+    await s.closeFast();
   }
   const clips = codeClips(p);
   const byKey = new Map(clips.map((c) => [c.key, c]));

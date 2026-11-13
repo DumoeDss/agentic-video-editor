@@ -104,5 +104,10 @@ main().then(async (code) => {
   // profiles removed) by Playwright's exit handler, which is much faster than a graceful close.
   await new Promise<void>((r) => process.stdout.write('', () => r()));
   await new Promise<void>((r) => process.stderr.write('', () => r()));
+  if (process.env.AVE_PROFILE) {
+    const t = Date.now();
+    process.on('exit', () => process.stderr.write(`[profile] exit handlers took ${Date.now() - t}ms
+`));
+  }
   process.exit(code);
 });
