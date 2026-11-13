@@ -118,6 +118,8 @@ export function createColorPage(h: ColorHost) {
   const sw = el('div', 'cg-switch');
   const bEdit = el('button', 'on', t('grade.modeEdit'));
   const bColor = el('button', '', t('grade.modeColor'));
+  bEdit.dataset.cmd = 'mode-edit';
+  bColor.dataset.cmd = 'mode-color';
   bEdit.title = t('grade.modeEditTip');
   bColor.title = t('grade.modeColorTip');
   sw.append(bEdit, bColor);
@@ -468,6 +470,7 @@ export function createColorPage(h: ColorHost) {
     const names: Record<ScopeKind, string> = { waveform: t('grade.scope.waveform'), parade: t('grade.scope.parade'), vector: t('grade.scope.vector'), histogram: t('grade.scope.histogram') };
     for (const k of SCOPE_KINDS) {
       const b = el('button', `cg-chip${scopeKinds[n] === k ? ' on' : ''}`, names[k]);
+      b.dataset.kind = k;
       b.onclick = () => {
         scopeKinds[n] = k;
         save('scopes', scopeKinds);
@@ -519,6 +522,7 @@ export function createColorPage(h: ColorHost) {
   const cmpBtns = (['off', 'ab', 'split'] as const).map((m) => {
     const b = el('button', m === compare ? 'on' : '', m === 'off' ? t('grade.cmpGraded') : m === 'ab' ? t('grade.cmpOriginal') : t('grade.cmpSplit'));
     b.title = m === 'off' ? t('grade.cmpGradedTip') : m === 'ab' ? t('grade.cmpOriginalTip') : t('grade.cmpSplitTip');
+    b.dataset.cmd = `compare-${m}`;
     b.onclick = () => setCompare(m);
     seg.append(b);
     return b;
@@ -527,6 +531,8 @@ export function createColorPage(h: ColorHost) {
   const tClip = el('button', compareAll ? '' : 'on', t('grade.cmpClip'));
   const tAll = el('button', compareAll ? 'on' : '', t('grade.cmpAll'));
   tClip.title = t('grade.cmpClipTip');
+  tClip.dataset.cmd = 'compare-clip';
+  tAll.dataset.cmd = 'compare-all';
   tAll.title = t('grade.cmpAllTip');
   tgt.append(tClip, tAll);
   tClip.onclick = () => setTarget(false);
@@ -581,6 +587,7 @@ export function createColorPage(h: ColorHost) {
     if (gradesSource(c) && c.type !== 'module') {
       const f = el('div', 'cg-field');
       const sel = el('select') as HTMLSelectElement;
+      sel.dataset.param = 'colorSpace';
       const cur = typeof c.props.colorSpace === 'string' ? c.props.colorSpace : (c.props.colorSpace?.space ?? 'rec709');
       for (const [id, d] of Object.entries(COLOR_SPACES)) {
         const o = el('option', '', id) as HTMLOptionElement;
@@ -591,7 +598,7 @@ export function createColorPage(h: ColorHost) {
       }
       sel.title = t('grade.inputTip');
       sel.onchange = () =>
-        void commit([sel.value === 'rec709' && typeof c.props.colorSpace !== 'object' ? { op: 'delete', path: [...c.jsonPath, 'colorSpace'] } : { op: 'set', path: [...c.jsonPath, 'colorSpace'], value: sel.value }], `color space of ${c.id}`);
+        void commit([sel.value === 'rec709' && typeof c.props.colorSpace !== 'object' ? { op: 'delete', path: [...c.jsonPath, 'colorSpace'] } : { op: 'set', path: [...c.jsonPath, 'colorSpace'], value: sel.value }], t('grade.undo.colorSpace', { clip: c.id }));
       f.append(el('span', '', t('grade.input')), sel);
       info.append(f);
     }
@@ -609,12 +616,14 @@ export function createColorPage(h: ColorHost) {
     g.forEach((l, i) => {
       const def = reg().gradeLayers.get(l.type);
       const rowEl = el('div', `cg-layer${i === layerSel ? ' sel' : ''}${l.enabled === false ? ' off' : ''}`);
+      rowEl.dataset.layer = String(i);
       const on = el('input') as HTMLInputElement;
+      on.dataset.cmd = 'layer-on';
       on.type = 'checkbox';
       on.checked = l.enabled !== false;
       on.title = t('grade.layerOnTip');
       on.onclick = (e) => e.stopPropagation();
-      on.onchange = () => void commit([on.checked ? { op: 'delete', path: [...layerPath(c, i), 'enabled'] } : { op: 'set', path: [...layerPath(c, i), 'enabled'], value: false }], `${on.checked ? 'enable' : 'disable'} grade layer ${i + 1} of ${c.id}`);
+      on.onchange = () => void commit([on.checked ? { op: 'delete', path: [...layerPath(c, i), 'enabled'] } : { op: 'set', path: [...layerPath(c, i), 'enabled'], value: false }], t(on.checked ? 'grade.undo.enable' : 'grade.undo.disable', { n: i + 1, clip: c.id }));
       const nm = el('div', 'cg-lname');
       nm.append(el('span', '', l.name ?? (l.type === 'effect' ? String(l.effect) : `${i + 1} ${l.type}`)), el('span', 'cg-ltype', l.type));
       nm.title = t('grade.renameTip');
@@ -630,7 +639,7 @@ export function createColorPage(h: ColorHost) {
           if (!inp.isConnected) return;
           const v = inp.value.trim();
           inp.remove();
-          if (ok && v !== (l.name ?? '')) void commit([v ? { op: 'set', path: [...layerPath(c, i), 'name'], value: v } : { op: 'delete', path: [...layerPath(c, i), 'name'] }], `rename grade layer ${i + 1} of ${c.id}`);
+          if (ok && v !== (l.name ?? '')) void commit([v ? { op: 'set', path: [...layerPath(c, i), 'name'], value: v } : { op: 'delete', path: [...layerPath(c, i), 'name'] }], t('grade.undo.rename', { n: i + 1, clip: c.id }));
         };
         inp.onkeydown = (ev) => {
           ev.stopPropagation();
@@ -645,24 +654,27 @@ export function createColorPage(h: ColorHost) {
       opacityDrag(op, c, i, l, local);
       const btns = el('div', 'cg-lbtns');
       const up = el('button', '', '↑');
+      up.dataset.cmd = 'layer-up';
       up.title = t('grade.upTip');
       up.disabled = i === 0;
       const dn = el('button', '', '↓');
+      dn.dataset.cmd = 'layer-down';
       dn.title = t('grade.downTip');
       dn.disabled = i === g.length - 1;
       const del = el('button', '', '✕');
+      del.dataset.cmd = 'layer-remove';
       del.title = t('grade.removeTip');
       const move = (to: number) => async (e: MouseEvent) => {
         e.stopPropagation();
         const src = await fetch('/api/source', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: layerPath(c, i) }) }).then((r) => r.json());
         layerSel = to;
-        await commit([{ op: 'remove', path: [...c.jsonPath, 'grade'], index: i }, { op: 'insert', path: [...c.jsonPath, 'grade'], index: to, value: src.value }], `move grade layer ${i + 1} of ${c.id}`);
+        await commit([{ op: 'remove', path: [...c.jsonPath, 'grade'], index: i }, { op: 'insert', path: [...c.jsonPath, 'grade'], index: to, value: src.value }], t('grade.undo.move', { n: i + 1, clip: c.id }));
       };
       up.onclick = move(i - 1);
       dn.onclick = move(i + 1);
       del.onclick = (e) => {
         e.stopPropagation();
-        void commit([g.length === 1 ? { op: 'delete', path: [...c.jsonPath, 'grade'] } : { op: 'remove', path: [...c.jsonPath, 'grade'], index: i }], `remove grade layer ${i + 1} of ${c.id}`);
+        void commit([g.length === 1 ? { op: 'delete', path: [...c.jsonPath, 'grade'] } : { op: 'remove', path: [...c.jsonPath, 'grade'], index: i }], t('grade.undo.remove', { n: i + 1, clip: c.id }));
       };
       btns.append(up, dn, del);
       rowEl.append(on, nm, op, btns);
@@ -677,15 +689,18 @@ export function createColorPage(h: ColorHost) {
     if (!g.length) list.append(el('div', 'cg-note', t('grade.empty')));
     const add = el('div', 'cg-add');
     const bPrim = el('button', 'btn', t('grade.addPrimary'));
+    bPrim.dataset.cmd = 'add-primary';
     bPrim.title = t('grade.addPrimaryTip');
     bPrim.onclick = () => addLayer({ type: 'primary' });
     const bFx = el('button', 'btn', t('grade.addEffect'));
+    bFx.dataset.cmd = 'add-effect';
     bFx.title = t('grade.addEffectTip');
     bFx.onclick = (e) => {
       const menu = el('div', 'menu');
       for (const fx of gradeEffects()) {
         const it = itemText('effect', fx.name, fx.description);
         const b = el('button', '', it.name);
+        b.dataset.type = fx.name;
         b.title = it.desc;
         b.onclick = () => {
           menu.remove();
@@ -705,9 +720,11 @@ export function createColorPage(h: ColorHost) {
       setTimeout(() => addEventListener('mousedown', close, true));
     };
     const bCurves = el('button', 'btn', t('grade.addCurves'));
+    bCurves.dataset.cmd = 'add-curves';
     bCurves.title = t('grade.addCurvesTip');
     bCurves.onclick = () => addLayer({ type: 'curves' });
     const bLut = el('button', 'btn', t('grade.addLut'));
+    bLut.dataset.cmd = 'add-lut';
     bLut.title = t('grade.addLutTip');
     bLut.onclick = () => chooseCube((src) => addLayer({ type: 'lut', src }));
     add.append(bPrim, bCurves, bLut, bFx);
@@ -760,7 +777,7 @@ export function createColorPage(h: ColorHost) {
     if (!c) return;
     const g = (c.props.grade ?? []) as any[];
     layerSel = g.length;
-    void commit([g.length ? { op: 'insert', path: [...c.jsonPath, 'grade'], index: g.length, value } : { op: 'set', path: [...c.jsonPath, 'grade'], value: [value] }], `add ${value.type === 'effect' ? value.effect : value.type} layer to ${c.id}`);
+    void commit([g.length ? { op: 'insert', path: [...c.jsonPath, 'grade'], index: g.length, value } : { op: 'set', path: [...c.jsonPath, 'grade'], value: [value] }], t('grade.undo.add', { kind: String(value.type === 'effect' ? value.effect : value.type), clip: c.id }));
   }
 
   function opacityDrag(span: HTMLElement, c: RClip, i: number, l: any, local: number) {
@@ -784,14 +801,14 @@ export function createColorPage(h: ColorHost) {
         span.removeEventListener('pointermove', mv);
         span.removeEventListener('pointerup', up);
         dragging--;
-        if (moved) void commit([setAnim([...layerPath(c, i), 'opacity'], l.opacity, v, local)], `opacity of grade layer ${i + 1} of ${c.id}`);
+        if (moved) void commit([setAnim([...layerPath(c, i), 'opacity'], l.opacity, v, local)], t('grade.undo.opacity', { n: i + 1, clip: c.id }));
       };
       span.addEventListener('pointermove', mv);
       span.addEventListener('pointerup', up);
     });
     span.addEventListener('dblclick', (e) => {
       e.stopPropagation();
-      typeNumber(span, (l.opacity === undefined ? 1 : (evalAnim(l.opacity, local) as number)) * 100, (n) => void commit([setAnim([...layerPath(c, i), 'opacity'], l.opacity, Math.max(0, Math.min(1, n / 100)), local)], `opacity of grade layer ${i + 1} of ${c.id}`), 0);
+      typeNumber(span, (l.opacity === undefined ? 1 : (evalAnim(l.opacity, local) as number)) * 100, (n) => void commit([setAnim([...layerPath(c, i), 'opacity'], l.opacity, Math.max(0, Math.min(1, n / 100)), local)], t('grade.undo.opacity', { n: i + 1, clip: c.id })), 0);
     });
   }
 
@@ -808,6 +825,7 @@ export function createColorPage(h: ColorHost) {
     if (dragging) return;
     builtFor = key;
     tool.innerHTML = '';
+    tool.dataset.layer = '';
     updaters = [];
     curveEditors = [];
     hueEditor = null;
@@ -817,6 +835,7 @@ export function createColorPage(h: ColorHost) {
     }
     const g = (c.props.grade ?? []) as any[];
     const l = g[layerSel];
+    tool.dataset.layer = String(l?.type ?? '');
     // the tab names the kind of the selected layer
     tab.textContent = l?.type === 'curves' ? t('grade.toneCurves') : l?.type === 'lut' ? t('grade.lutTab') : l?.type === 'effect' ? t('grade.effectTab') : t('grade.primaries');
     if (!l) {
@@ -833,9 +852,9 @@ export function createColorPage(h: ColorHost) {
     const keyOp = (name: string, d: unknown) => {
       const raw = c.props.grade?.[layerSel]?.[name];
       const v = val(name, d);
-      void commit([isKeyframed(raw) ? setAnim([...layerPath(c, layerSel), name], raw, v, local) : { op: 'set', path: [...layerPath(c, layerSel), name], value: [{ t: r4(local), v }] }], `key ${name} of ${c.id}`);
+      void commit([isKeyframed(raw) ? setAnim([...layerPath(c, layerSel), name], raw, v, local) : { op: 'set', path: [...layerPath(c, layerSel), name], value: [{ t: r4(local), v }] }], t('grade.undo.key', { param: name, clip: c.id }));
     };
-    const set = (name: string, v: unknown, what: string) => void commit([setAnim([...layerPath(c, layerSel), name], c.props.grade?.[layerSel]?.[name], v, local)], `${what} (${c.id})`);
+    const set = (name: string, v: unknown, what: string) => void commit([setAnim([...layerPath(c, layerSel), name], c.props.grade?.[layerSel]?.[name], v, local)], t('grade.undo.param', { what, clip: c.id }));
     if (l.type === 'primary') {
       const wheels = el('div', 'cg-wheels');
       for (const w of WHEELS) {
@@ -858,6 +877,7 @@ export function createColorPage(h: ColorHost) {
           },
           key: () => keyOp(w.key, neutral),
         });
+        wh.root.dataset.param = w.key;
         wheels.append(wh.root);
         updaters.push(wh.update);
       }
@@ -886,6 +906,7 @@ export function createColorPage(h: ColorHost) {
           },
           key: () => keyOp(s.key, m.default),
         });
+        sf.root.dataset.param = s.key;
         scr.append(sf.root);
         updaters.push(sf.update);
       }
@@ -896,7 +917,7 @@ export function createColorPage(h: ColorHost) {
     const setPoints = (name: string, pts: CurvePoint[], what: string) => {
       const has = c.props.grade?.[layerSel]?.[name] !== undefined;
       if (pts.length) set(name, pts, what);
-      else if (has) void commit([{ op: 'delete', path: [...layerPath(c, layerSel), name] }], `${what} (${c.id})`);
+      else if (has) void commit([{ op: 'delete', path: [...layerPath(c, layerSel), name] }], t('grade.undo.param', { what, clip: c.id }));
       else buildTool(true);
     };
     if (l.type === 'curves') {
@@ -927,6 +948,7 @@ export function createColorPage(h: ColorHost) {
           },
           histogram: () => (lastScopeData ? lastScopeData.hist[toneKey === 'luma' ? 'y' : toneKey === 'red' ? 'r' : toneKey === 'green' ? 'g' : 'b'] : null),
         });
+        ed.root.dataset.curve = toneKey;
         toneSlot.replaceChildren(ed.root);
         return ed;
       };
@@ -940,6 +962,7 @@ export function createColorPage(h: ColorHost) {
           save('toneKey', k);
           buildTool(true);
         };
+        b.dataset.param = k;
         toneChips.append(b);
       }
       const toneEd = buildTone();
@@ -955,6 +978,7 @@ export function createColorPage(h: ColorHost) {
           save('hueKey', k);
           buildTool(true);
         };
+        b.dataset.param = k;
         hueChips.append(b);
       }
       const info = CURVE_INFO[hueKey];
@@ -979,6 +1003,7 @@ export function createColorPage(h: ColorHost) {
         },
         histogram: () => (lastScopeData ? (isHue ? chromaHist(lastScopeData, 'hue') : hueKey === 'lumSat' ? lastScopeData.hist.y : chromaHist(lastScopeData, 'sat')) : null),
       });
+      hueEd.root.dataset.curve = hueKey;
       hueBox.append(el('div', 'cg-ctitle', t('grade.hueCurves')), hueChips, hueEd.root);
       wrap.append(toneBox, hueBox);
       tool.append(wrap);
@@ -992,12 +1017,14 @@ export function createColorPage(h: ColorHost) {
       const a = l.asset ? p.assets[l.asset] : undefined;
       const fileRow = el('div', 'cg-field');
       const choose = el('button', 'btn', t('grade.lutChoose'));
+      choose.dataset.cmd = 'lut-choose';
       choose.title = t('grade.lutChooseTip');
-      choose.onclick = () => chooseCube((src) => set('src', src, 'LUT file'));
+      choose.onclick = () => chooseCube((src) => set('src', src, t('grade.undo.lutFile')));
       fileRow.append(el('span', '', t('grade.lutFile')), el('span', 'cg-lutsrc', String(l.src ?? '')), el('span', 'cg-sub', a?.lut ?? ''), choose);
       const select = (label: MessageKey, tip: MessageKey, name: string, options: Array<[string, string]>, current: string, dflt: string) => {
         const row = el('div', 'cg-field');
         const sel = el('select') as HTMLSelectElement;
+        sel.dataset.param = name;
         for (const [v, text] of options) {
           const op = el('option', '', text) as HTMLOptionElement;
           op.value = v;
@@ -1007,8 +1034,8 @@ export function createColorPage(h: ColorHost) {
         sel.title = t(tip);
         sel.onchange = () => {
           if (sel.value === dflt) {
-            if (c.props.grade?.[layerSel]?.[name] !== undefined) void commit([{ op: 'delete', path: [...layerPath(c, layerSel), name] }], `${name} of a LUT layer (${c.id})`);
-          } else set(name, sel.value, `${name} of a LUT layer`);
+            if (c.props.grade?.[layerSel]?.[name] !== undefined) void commit([{ op: 'delete', path: [...layerPath(c, layerSel), name] }], t('grade.undo.param', { what: t('grade.undo.lutParam', { param: name }), clip: c.id }));
+          } else set(name, sel.value, t('grade.undo.lutParam', { param: name }));
         };
         row.append(el('span', '', t(label)), sel);
         return row;
@@ -1032,13 +1059,14 @@ export function createColorPage(h: ColorHost) {
         if (!m) continue;
         if (m.kind === 'enum') {
           const sel = el('select') as HTMLSelectElement;
+          sel.dataset.param = name;
           for (const o of m.options ?? []) {
             const op = el('option', '', o) as HTMLOptionElement;
             op.selected = o === val(name, m.default);
             sel.append(op);
           }
           sel.title = m.description;
-          sel.onchange = () => set(name, sel.value, `${name} of ${l.effect}`);
+          sel.onchange = () => set(name, sel.value, t('grade.undo.effectParam', { param: paramText(name), effect: itemText('effect', String(l.effect), '').name }));
           box.append(sel);
           continue;
         }
@@ -1065,6 +1093,7 @@ export function createColorPage(h: ColorHost) {
           },
           key: () => keyOp(name, m.default),
         });
+        sf.root.dataset.param = name;
         box.append(sf.root);
         updaters.push(sf.update);
       }

@@ -232,14 +232,14 @@ export async function colorSteps(step: Step): Promise<void> {
     await withPreview(f, async (url) => {
       const browser = await launchBrowser({ gpu: true });
       try {
-        // the page speaks the browser's language (docs/i18n.md); this step reads English labels
-        const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' })).newPage();
+        // markers, not words (docs/i18n.md): the page is in the browser's language (zh-CN on a Chinese Windows)
+        const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
         await page.goto(`${url}/#f=45`);
         await page.waitForFunction(() => (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
-        await page.click('.cg-switch button:nth-child(2)');
+        await page.click('[data-cmd="mode-color"]');
         await page.waitForFunction(() => document.body.classList.contains('cg-color'));
         await page.evaluate(() => (window as any).__aveColor.selectClip('shot'));
-        await page.waitForSelector('.cg-wcv');
+        await page.waitForSelector('[data-param="gain"] .cg-wcv');
         const wheels = await page.$$('.cg-wcv');
         const b = (await wheels[2].boundingBox())!;
         const cx = b.x + b.width / 2;
@@ -266,11 +266,11 @@ export async function colorSteps(step: Step): Promise<void> {
         assert(fs.readFileSync(f, 'utf8') === after, 'Delete changed the file on the color page');
         lines.push('Delete / Backspace on the color page: file unchanged');
         // compare: monitor only
-        await page.click('.cg-seg button:nth-child(3)');
+        await page.click('[data-cmd="compare-split"]');
         await new Promise((r) => setTimeout(r, 400));
         const shown = await page.evaluate(() => getComputedStyle(document.querySelector('.cg-over')!).display);
         assert(shown === 'block' && fs.readFileSync(f, 'utf8') === after, 'split compare');
-        await page.click('.cg-seg button:nth-child(1)');
+        await page.click('[data-cmd="compare-off"]');
         lines.push('Split compare shows the original over the left part; nothing written');
         // undo restores the file byte for byte
         await page.keyboard.press('Control+z');
@@ -280,7 +280,7 @@ export async function colorSteps(step: Step): Promise<void> {
         lines.push('Ctrl+Z: the file is byte-identical to before');
         // an external edit (an agent) shows up in the controls
         fs.writeFileSync(f, orig.replace('"name": "base"', '"name": "base", "saturation": 1.25'));
-        await page.waitForFunction(() => [...document.querySelectorAll('.cg-scrub')].some((e) => /Saturation/.test(e.textContent!) && /1\.250/.test(e.textContent!)), null, { timeout: 10000 });
+        await page.waitForFunction(() => /1\.250/.test(document.querySelector('[data-param="saturation"]')?.textContent ?? ''), null, { timeout: 10000 });
         lines.push('external edit (saturation 1.25 written by "an agent"): the Saturation field shows 1.250');
         const scopesInk = await page.evaluate(() => {
           const c = document.querySelector('.cg-scope canvas') as HTMLCanvasElement;
@@ -296,12 +296,19 @@ export async function colorSteps(step: Step): Promise<void> {
         const zh = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'zh-CN' })).newPage();
         await zh.goto(`${url}/#f=45`);
         await zh.waitForFunction(() => (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
-        await zh.click('.cg-switch button:nth-child(2)');
+        await zh.click('[data-cmd="mode-color"]');
         await zh.evaluate(() => (window as any).__aveColor.selectClip('shot'));
         await zh.waitForSelector('.cg-wcv');
-        const zhText = await zh.evaluate(() => [document.querySelector('.cg-switch')!.textContent, [...document.querySelectorAll('.cg-wname')].map((e) => e.textContent).join(' '), document.querySelector('.cg-scrubs')!.textContent].join(' | '));
-        assert(/剪辑.*调色/.test(zhText) && /暗部 中灰 亮部 偏移/.test(zhText) && /饱和度/.test(zhText), `Chinese labels: ${zhText.slice(0, 200)}`);
-        lines.push(`zh-CN browser: ${zhText.split(' | ').slice(0, 2).join(' · ')} …`);
+        const { zhCN } = await import('../src/i18n/zh-CN.ts');
+        const zhShown = await zh.evaluate(() => ({
+          lang: document.documentElement.lang,
+          mode: document.querySelector('[data-cmd="mode-color"]')!.textContent,
+          wheels: ['lift', 'gamma', 'gain', 'offset'].map((k) => document.querySelector(`[data-param="${k}"] .cg-wname`)!.textContent),
+          sat: document.querySelector('[data-param="saturation"] .cg-slabel')!.textContent,
+        }));
+        const zhWant = { mode: zhCN['grade.modeColor'], wheels: [zhCN['grade.lift'], zhCN['grade.gamma'], zhCN['grade.gain'], zhCN['grade.offset']], sat: zhCN['grade.saturation'] };
+        assert(zhShown.lang === 'zh-CN' && zhShown.mode === zhWant.mode && zhShown.wheels.join() === zhWant.wheels.join() && zhShown.sat === zhWant.sat, `zh-CN labels ${JSON.stringify(zhShown)} vs the catalog ${JSON.stringify(zhWant)}`);
+        lines.push(`zh-CN browser: every label from the zh-CN catalog (${zhShown.mode} · ${zhShown.wheels.join(' ')} · ${zhShown.sat})`);
         await zh.screenshot({ path: path.join(dir, 'color-page-zh.png') });
       } finally {
         await browser.close();
@@ -390,19 +397,19 @@ export async function colorSteps(step: Step): Promise<void> {
     await withPreview(f, async (url) => {
       const browser = await launchBrowser({ gpu: true });
       try {
-        const page = await (await browser.newContext({ viewport: { width: 1600, height: 1100 }, locale: 'en-US' })).newPage();
+        const page = await (await browser.newContext({ viewport: { width: 1600, height: 1100 } })).newPage();
         await page.goto(`${url}/#f=45`);
         await page.waitForFunction(() => (window as any).__avePreview?.lastExact >= 0, null, { timeout: 30000 });
-        await page.click('.cg-switch button:nth-child(2)');
+        await page.click('[data-cmd="mode-color"]');
         await page.evaluate(() => (window as any).__aveColor.selectClip('shot', 0));
-        await page.waitForSelector('.cg-ccv');
+        await page.waitForSelector('[data-curve="luma"] .cg-ccv');
         const read = () => JSON.parse(fs.readFileSync(f, 'utf8')).tracks[0].clips[0].grade[0];
         const settle = async () => {
           await page.waitForFunction(() => !(window as any).__aveEditor.busy);
           await new Promise((r) => setTimeout(r, 400));
         };
         // the luma curve: press ON the (identity) curve at x 0.75 and drag up 21 px → one new point
-        const tone = (await (await page.$$('.cg-ccv'))[0].boundingBox())!;
+        const tone = (await (await page.$('[data-curve="luma"] .cg-ccv'))!.boundingBox())!;
         const x = tone.x + tone.width * 0.75;
         const y = tone.y + tone.height * 0.25;
         await page.mouse.move(x, y);
@@ -418,12 +425,9 @@ export async function colorSteps(step: Step): Promise<void> {
         await settle();
         assert(read().luma.length === 3, 'a click away from the curve added a point');
         // the hue bar: press red (103°) and drag up → a bump with neutral points on both sides
-        await page.evaluate(() => {
-          const b = [...document.querySelectorAll('.cg-cbox .cg-chip')].find((e) => /Hue vs Sat/.test(e.textContent!)) as HTMLElement;
-          b.click();
-        });
-        await page.waitForSelector('.cg-hbar');
-        const bar = (await (await page.$('.cg-hbar'))!.boundingBox())!;
+        await page.click('.cg-chip[data-param="hueSat"]');
+        await page.waitForSelector('[data-curve="hueSat"] .cg-hbar');
+        const bar = (await (await page.$('[data-curve="hueSat"] .cg-hbar'))!.boundingBox())!;
         const bx = bar.x + (bar.width * 103) / 360;
         const by = bar.y + bar.height / 2;
         await page.mouse.move(bx, by);
@@ -435,7 +439,7 @@ export async function colorSteps(step: Step): Promise<void> {
         assert(Array.isArray(hs) && hs.length === 3 && Math.abs(hs[1][0] - 103) < 1.5 && hs[1][1] > 1.1 && hs[0][1] === 1 && hs[2][1] === 1, `hueSat after the color bar: ${JSON.stringify(hs)}`);
         lines.push(`press red on the color bar, drag up → "hueSat": ${JSON.stringify(hs)}`);
         // select the bump's point (press without moving) and Delete it; the clip stays
-        const hue = (await (await page.$$('.cg-ccv'))[1].boundingBox())!;
+        const hue = (await (await page.$('[data-curve="hueSat"] .cg-ccv'))!.boundingBox())!;
         await page.mouse.click(hue.x + (hue.width * hs[1][0]) / 360, hue.y + hue.height * (1 - hs[1][1] / 2));
         await page.keyboard.press('Delete');
         await settle();
@@ -458,15 +462,15 @@ export async function colorSteps(step: Step): Promise<void> {
         assert(picked.length === 6 && greenHue, `Ctrl+click on green: ${JSON.stringify(picked)}`);
         lines.push(`Ctrl+click on the green bar of the picture → a point at ${greenHue![0]}° (+ neutral points at ±30°)`);
         // + LUT: a .cube picked in the browser → copied into luts/, a LUT layer added
-        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('text=+ LUT')]);
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-cmd="add-lut"]')]);
         await chooser.setFiles(cube);
-        await page.waitForFunction(() => (window as any).__aveColor && document.querySelector('.cg-lut'), null, { timeout: 15000 });
+        await page.waitForFunction(() => document.querySelector('[data-layer="lut"] [data-param="interpolation"]'), null, { timeout: 15000 });
         await settle();
         const layers = JSON.parse(fs.readFileSync(f, 'utf8')).tracks[0].clips[0].grade;
         const lut = layers[1];
         assert(lut?.type === 'lut' && lut.src === 'luts/pick-src.cube' && fs.existsSync(path.join(dir, 'luts', 'pick-src.cube')), `LUT layer: ${JSON.stringify(layers)}`);
         lines.push(`+ LUT, choose pick-src.cube → copied to luts/, layer ${JSON.stringify(lut)}`);
-        await page.selectOption('.cg-lut select >> nth=2', 'trilinear');
+        await page.selectOption('[data-layer="lut"] select[data-param="interpolation"]', 'trilinear');
         await settle();
         assert(JSON.parse(fs.readFileSync(f, 'utf8')).tracks[0].clips[0].grade[1].interpolation === 'trilinear', 'interpolation not written');
         lines.push('interpolation → trilinear written to the file');
@@ -476,6 +480,59 @@ export async function colorSteps(step: Step): Promise<void> {
       }
     });
     fs.rmSync(path.join(dir, 'luts', 'pick-src.cube'), { force: true });
+    return lines.join('\n');
+  });
+
+  await step('grades on the newer clip kinds: an HTML clip, a built-in title component and a lyric motion clip with "grade" — valid, graded on their layer (saturation 0 → gray), a neutral grade changes no pixel, warm daemon vs fresh Chrome', () => {
+    const lines: string[] = [];
+    fs.mkdirSync(path.join(dir, 'kinds', 'html'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'kinds', 'lyrics'), { recursive: true });
+    fs.copyFileSync(path.join(root, 'examples', 'html', 'title.html'), path.join(dir, 'kinds', 'html', 'title.html'));
+    fs.cpSync(path.join(root, 'presets', 'titles', 'lt-bar'), path.join(dir, 'kinds', 'components', 'lt-bar'), { recursive: true });
+    fs.copyFileSync(path.join(root, 'examples', 'lyric-motion', 'lyrics', 'ja-plain.lrc'), path.join(dir, 'kinds', 'lyrics', 'ja-plain.lrc'));
+    const cases: Array<{ id: string; what: string; clip: Record<string, unknown>; t: string }> = [
+      { id: 'html', what: 'HTML clip (examples/html/title.html)', clip: { type: 'html', src: 'html/title.html', start: 0, duration: 4 }, t: '2' },
+      { id: 'title', what: 'title component lt-bar', clip: { type: 'html', src: 'components/lt-bar/clip.html', start: 0, duration: 5, vars: { name: 'Guest', role: 'Role', accent: '#22c55e', place: 'left' } }, t: '2.5' },
+      { id: 'lyric', what: 'lyric motion clip (look mint)', clip: { type: 'lyricMotion', lyricsFile: 'lyrics/ja-plain.lrc', look: 'mint', seed: 2, start: 0, duration: 5 }, t: '2.5' },
+    ];
+    // colored pixels of a frame (max − min of R, G, B ≥ 6 codes)
+    const colored = (png: string) => {
+      const b = rawRgb(png);
+      let n = 0;
+      for (let i = 0; i < b.length; i += 3) if (Math.max(b[i], b[i + 1], b[i + 2]) - Math.min(b[i], b[i + 1], b[i + 2]) >= 6) n++;
+      return n;
+    };
+    for (const c of cases) {
+      const proj = (name: string, grade?: unknown[]) => {
+        const f = path.join(dir, 'kinds', `${c.id}-${name}.json`);
+        fs.writeFileSync(f, JSON.stringify({ schemaVersion: 1, canvas: { width: 1280, height: 720, fps: 30, background: '#000000' }, tracks: [{ id: 'v', type: 'visual', clips: [{ id: c.id, ...c.clip, ...(grade ? { grade } : {}) }] }] }, null, 1));
+        return f;
+      };
+      const plain = proj('plain');
+      const v = sh(process.execPath, ['ave.mjs', 'validate', plain], { allowFail: true });
+      if (c.id === 'lyric' && v.code !== 0 && /engine/i.test(v.stdout + v.stderr)) {
+        lines.push(`${c.what}: skipped — no lyric engine on this machine (${(v.stdout + v.stderr).trim().split('\n')[0].slice(0, 100)})`);
+        continue;
+      }
+      assert(v.code === 0, `${c.what}: ${v.stdout}${v.stderr}`);
+      const gray = proj('gray', [{ type: 'primary', saturation: 0 }]);
+      const neutral = proj('neutral', [{ type: 'primary' }, { type: 'curves', luma: [[0, 0], [1, 1]] }]);
+      const warm = proj('warm', [{ type: 'primary', temperature: 25, contrast: 1.2 }, { type: 'curves', hueSat: [[200, 1], [230, 1.6], [260, 1]] }]);
+      assert(sh(process.execPath, ['ave.mjs', 'validate', warm], { allowFail: true }).code === 0, `${c.what} with a grade does not validate`);
+      const hp = hashes(plain, `${c.t}`, [], `kinds-${c.id}-plain`)[0];
+      const hn = hashes(neutral, `${c.t}`, [], `kinds-${c.id}-neutral`)[0];
+      const hg = hashes(gray, `${c.t}`, [], `kinds-${c.id}-gray`)[0];
+      assert(hn === hp, `${c.what}: a neutral grade changed pixels`);
+      assert(hg !== hp, `${c.what}: saturation 0 changed nothing`);
+      const s0 = colored(path.join(dir, `kinds-${c.id}-plain.png`));
+      const s1 = colored(path.join(dir, `kinds-${c.id}-gray.png`));
+      assert(s0 > 200 && s1 <= s0 * 0.01, `${c.what}: colored pixels ${s0} → ${s1}`);
+      // a real grade: the warm daemon and a fresh Chrome agree (one code on a few pixels at most, docs/color.md)
+      const w1 = hashes(warm, `${c.t}`, [], `kinds-${c.id}-warm-w`)[0];
+      const w2 = hashes(warm, `${c.t}`, ['--no-daemon'], `kinds-${c.id}-warm-f`)[0];
+      const same = w1 === w2 ? 'identical' : sameGraded(`${c.what}, warm vs fresh`, rawRgb(path.join(dir, `kinds-${c.id}-warm-w.png`)), rawRgb(path.join(dir, `kinds-${c.id}-warm-f.png`)), 1280 * 720);
+      lines.push(`${c.what}: validates with a grade; neutral grade = no change; saturation 0 → colored pixels ${s0} → ${s1}; warm grade, warm daemon vs fresh Chrome: ${same}`);
+    }
     return lines.join('\n');
   });
 

@@ -310,7 +310,7 @@ export function curveEditor(o: CurveOpts): { root: HTMLElement; update(): void; 
       hideTip();
       if (drag && (moved || drag.added)) {
         pts = sorted(pts);
-        o.commit(pts.map(rp), drag.added ? 'add a curve point' : 'move a curve point');
+        o.commit(pts.map(rp), t(drag.added ? 'grade.undo.curveAdd' : 'grade.undo.curveMove'));
       }
       drag = null;
     },
@@ -319,12 +319,12 @@ export function curveEditor(o: CurveOpts): { root: HTMLElement; update(): void; 
     const h = hit(e);
     if (h && h.kind !== 'point') {
       pts[h.i] = pts[h.i].slice(0, 2);
-      o.commit(pts.map(rp), 'smooth a curve point');
+      o.commit(pts.map(rp), t('grade.undo.curveSmooth'));
     } else if (h) {
       pts.splice(h.i, 1);
       sel = -1;
-      o.commit(pts.map(rp), 'remove a curve point');
-    } else o.commit([], 'reset a curve');
+      o.commit(pts.map(rp), t('grade.undo.curveRemove'));
+    } else o.commit([], t('grade.undo.curveReset'));
   });
   cv.addEventListener('pointermove', (e) => {
     if (drag) return;
@@ -363,7 +363,7 @@ export function curveEditor(o: CurveOpts): { root: HTMLElement; update(): void; 
       },
       end() {
         hideTip();
-        if (bump) o.commit(pts.map(rp), 'hue curve point from the color bar');
+        if (bump) o.commit(pts.map(rp), t('grade.undo.curveBar'));
         bump = null;
       },
     });
@@ -392,13 +392,13 @@ export function curveEditor(o: CurveOpts): { root: HTMLElement; update(): void; 
       sel = addPoint(x, Math.max(y0, Math.min(y1, f(x))));
       f = evaluator(pts);
       draw();
-      o.commit(pts.map(rp), 'hue picked on the picture');
+      o.commit(pts.map(rp), t('grade.undo.curvePick'));
     },
     deleteSelected() {
       if (lastPressed !== self || sel < 0 || sel >= pts.length) return false;
       pts.splice(sel, 1);
       sel = -1;
-      o.commit(pts.map(rp), 'remove a curve point');
+      o.commit(pts.map(rp), t('grade.undo.curveRemove'));
       return true;
     },
   };

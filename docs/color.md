@@ -346,6 +346,8 @@ minimal diffs, undo/redo, external edits merged or refused. While a control is d
 the scopes follow a local draft that is never written. Delete / Backspace do nothing on the color page
 (they delete clips on the Edit page).
 
+Scripts and agents drive the page by markers that do not change with the language (`data-cmd`,
+`data-param`, `data-curve`, `data-layer`; the list is in [i18n.md](i18n.md#scripts-and-tests-the-same-in-every-language)).
 The page speaks the editor's interface language ([i18n.md](i18n.md): keys `grade.*`; in Chinese the
 wheels are 暗部 / 中灰 / 亮部 / 偏移). The labels drawn inside the scope pictures stay English: they are
 the same pictures `ave scope` writes.
