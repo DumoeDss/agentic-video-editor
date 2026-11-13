@@ -26,7 +26,7 @@
       "clips": [
         { "id": "title", "type": "html", "src": "html/title.html", "start": 0, "duration": 4 },
         { "id": "lower", "type": "html", "src": "html/lower-third.html", "start": 4.2, "duration": 4.1,
-          "vars": { "name": "林小雨 Lin Xiaoyu", "role": "动态设计师 · Motion Designer", "accent": "#5ad1c8" } },
+          "vars": { "name": "嘉宾姓名 Guest Name", "role": "职位 · Title", "accent": "#5ad1c8" } },
         { "id": "chart", "type": "html", "src": "html/chart.html", "start": 8.5, "duration": 4,
           "vars": { "title": "月度播放量 Monthly views (k)", "c": [{ "t": 1.6, "v": 34 }, { "t": 2.8, "v": 64, "ease": "easeInOutCubic" }] } }
       ]
