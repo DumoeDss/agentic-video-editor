@@ -4,6 +4,7 @@
 // pointer, double-click resets, double-click the number to type it. While dragging, `draft` gets
 // every value (the picture follows); `commit` gets the final one once (one undo step).
 import { KB, KG, KR } from '../../core/grade/hue.ts';
+import { t } from '../../i18n/index.ts';
 
 export type W4 = [number, number, number, number];
 
@@ -125,7 +126,7 @@ export function colorWheel(o: WheelOpts): { root: HTMLElement; update(): void } 
   const head = el('div', 'cg-whead');
   const name = el('span', 'cg-wname', o.label);
   const key = el('button', 'cg-key', '◇');
-  key.title = 'keyframe at the playhead';
+  key.title = t('grade.keyTip');
   key.onclick = () => o.key();
   head.append(name, key);
   const S = 132;
@@ -133,7 +134,7 @@ export function colorWheel(o: WheelOpts): { root: HTMLElement; update(): void } 
   const nums = el('div', 'cg-wnums');
   const spans = ['R', 'G', 'B', 'Y'].map((c) => {
     const s = el('span', 'cg-wnum');
-    s.title = `${c === 'Y' ? 'master' : c}: double-click to type`;
+    s.title = t('grade.wheelNumTip', { c: c === 'Y' ? t('grade.master') : c });
     nums.append(s);
     return s;
   });
@@ -239,10 +240,10 @@ export function colorWheel(o: WheelOpts): { root: HTMLElement; update(): void } 
         const n = join(s.y, cb, cr);
         v = [n[0] + neutral, n[1] + neutral, n[2] + neutral, start[3]];
         const h = split(n);
-        showTip(e, `${o.label}  R${fmt(v[0], o.digits)} G${fmt(v[1], o.digits)} B${fmt(v[2], o.digits)}  · hue ${Math.round(((Math.atan2(h.cr, h.cb) * 180) / Math.PI + 360) % 360)}°`);
+        showTip(e, `${o.label}  R${fmt(v[0], o.digits)} G${fmt(v[1], o.digits)} B${fmt(v[2], o.digits)}  · ${t('grade.hue')} ${Math.round(((Math.atan2(h.cr, h.cb) * 180) / Math.PI + 360) % 360)}°`);
       } else {
         v = [start[0], start[1], start[2], start[3] + (dx / 300) * o.masterRange];
-        showTip(e, `${o.label} master ${fmt(v[3], o.digits)}`);
+        showTip(e, `${o.label} ${t('grade.master')} ${fmt(v[3], o.digits)}`);
       }
       v = v.map((x) => Math.round(x * 10 ** (o.digits + 1)) / 10 ** (o.digits + 1)) as W4;
       shown = v;
@@ -260,7 +261,7 @@ export function colorWheel(o: WheelOpts): { root: HTMLElement; update(): void } 
     if (z === 'pad') o.commit([neutral, neutral, neutral, v[3]] as W4, `reset ${o.label} color`);
     else if (z === 'ring') o.commit([v[0], v[1], v[2], neutral] as W4, `reset ${o.label} master`);
   });
-  name.title = 'double-click: reset the whole wheel';
+  name.title = t('grade.wheelResetTip');
   name.addEventListener('dblclick', () => o.commit([neutral, neutral, neutral, neutral], `reset ${o.label}`));
   spans.forEach((s, i) =>
     s.addEventListener('dblclick', () =>
@@ -307,11 +308,11 @@ export interface ScrubOpts {
 export function scrubField(o: ScrubOpts): { root: HTMLElement; update(): void } {
   const root = el('div', 'cg-scrub');
   const lab = el('span', 'cg-slabel', o.label);
-  lab.title = `${o.title} — drag left/right (Shift: fine) · double-click: reset`;
+  lab.title = t('grade.scrubTip', { what: o.title });
   const val = el('span', 'cg-sval');
-  val.title = 'double-click to type';
+  val.title = t('grade.typeTip');
   const key = el('button', 'cg-key', '◇');
-  key.title = 'keyframe at the playhead';
+  key.title = t('grade.keyTip');
   key.onclick = (e) => {
     e.stopPropagation();
     o.key();
@@ -320,7 +321,7 @@ export function scrubField(o: ScrubOpts): { root: HTMLElement; update(): void } 
   root.append(lab, val, key, bar);
   let shown = o.value();
   const draw = () => {
-    val.textContent = `${shown.toFixed(o.digits)}${o.unit ? ` ${o.unit}` : ''}`;
+    val.textContent = `${shown.toFixed(o.digits)}${o.unit ? ` ${o.unit}` : ''}`; // i18n-ok: a number and its unit
     // where the value sits in the typical range, from the neutral point
     const f = Math.max(-1, Math.min(1, (shown - o.neutral) / (o.span / 2)));
     bar.style.left = f >= 0 ? '50%' : `${50 + f * 50}%`;

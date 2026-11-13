@@ -18,6 +18,7 @@ import { gradeView, gradesSource } from '../../render/grade/apply.ts';
 import { gradeEffects } from '../../plugins/grade-layers/effect.ts';
 import { colorWheel, el, scrubField, typeNumber, type W4 } from './controls.ts';
 import { COLOR_CSS } from './style.ts';
+import { itemText, paramText, t } from '../../i18n/index.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -54,24 +55,29 @@ const save = (k: string, v: unknown) => {
   }
 };
 
-/** Primary controls: wheels and scrub fields (ranges = the typical range of a 300 px drag). */
+/**
+ * Primary controls: wheels and scrub fields (ranges = the typical range of a 300 px drag). Labels and
+ * tips are catalog keys, read with t() when the page is built (after the language is chosen).
+ */
+// i18n-keys: grade.lift, grade.gamma, grade.gain, grade.offset, grade.temperature, grade.tint, grade.contrast, grade.pivot, grade.saturation, grade.midtoneDetail, grade.shadows, grade.highlights, grade.blacks, grade.whites
+// i18n-keys: grade.tip.temperature, grade.tip.tint, grade.tip.contrast, grade.tip.pivot, grade.tip.saturation, grade.tip.midtoneDetail, grade.tip.shadows, grade.tip.highlights, grade.tip.blacks, grade.tip.whites
 const WHEELS = [
-  { key: 'lift', label: 'Lift', mul: false, chroma: 0.08, master: 0.15, digits: 3 },
-  { key: 'gamma', label: 'Gamma', mul: false, chroma: 0.08, master: 0.25, digits: 3 },
-  { key: 'gain', label: 'Gain', mul: true, chroma: 0.1, master: 0.3, digits: 3 },
-  { key: 'offset', label: 'Offset', mul: false, chroma: 0.3, master: 1.5, digits: 2 },
+  { key: 'lift', label: 'grade.lift', mul: false, chroma: 0.08, master: 0.15, digits: 3 },
+  { key: 'gamma', label: 'grade.gamma', mul: false, chroma: 0.08, master: 0.25, digits: 3 },
+  { key: 'gain', label: 'grade.gain', mul: true, chroma: 0.1, master: 0.3, digits: 3 },
+  { key: 'offset', label: 'grade.offset', mul: false, chroma: 0.3, master: 1.5, digits: 2 },
 ] as const;
 const SCRUBS = [
-  { key: 'temperature', label: 'Temp', unit: 'mired', span: 60, digits: 1 },
-  { key: 'tint', label: 'Tint', unit: '', span: 60, digits: 1 },
-  { key: 'contrast', label: 'Contrast', unit: '×', span: 0.6, digits: 3 },
-  { key: 'pivot', label: 'Pivot', unit: '', span: 0.2, digits: 4 },
-  { key: 'saturation', label: 'Saturation', unit: '×', span: 1, digits: 3 },
-  { key: 'midtoneDetail', label: 'Mid detail', unit: '', span: 1, digits: 3 },
-  { key: 'shadows', label: 'Shadows', unit: 'st', span: 1.5, digits: 2 },
-  { key: 'highlights', label: 'Highlights', unit: 'st', span: 1.5, digits: 2 },
-  { key: 'blacks', label: 'Blacks', unit: 'st', span: 1.5, digits: 2 },
-  { key: 'whites', label: 'Whites', unit: 'st', span: 1.5, digits: 2 },
+  { key: 'temperature', label: 'grade.temperature', tip: 'grade.tip.temperature', unit: 'mired', span: 60, digits: 1 },
+  { key: 'tint', label: 'grade.tint', tip: 'grade.tip.tint', unit: '', span: 60, digits: 1 },
+  { key: 'contrast', label: 'grade.contrast', tip: 'grade.tip.contrast', unit: '×', span: 0.6, digits: 3 },
+  { key: 'pivot', label: 'grade.pivot', tip: 'grade.tip.pivot', unit: '', span: 0.2, digits: 4 },
+  { key: 'saturation', label: 'grade.saturation', tip: 'grade.tip.saturation', unit: '×', span: 1, digits: 3 },
+  { key: 'midtoneDetail', label: 'grade.midtoneDetail', tip: 'grade.tip.midtoneDetail', unit: '', span: 1, digits: 3 },
+  { key: 'shadows', label: 'grade.shadows', tip: 'grade.tip.shadows', unit: 'st', span: 1.5, digits: 2 },
+  { key: 'highlights', label: 'grade.highlights', tip: 'grade.tip.highlights', unit: 'st', span: 1.5, digits: 2 },
+  { key: 'blacks', label: 'grade.blacks', tip: 'grade.tip.blacks', unit: 'st', span: 1.5, digits: 2 },
+  { key: 'whites', label: 'grade.whites', tip: 'grade.tip.whites', unit: 'st', span: 1.5, digits: 2 },
 ] as const;
 
 export function createColorPage(h: ColorHost) {
@@ -95,10 +101,10 @@ export function createColorPage(h: ColorHost) {
 
   // ------------------------------------------------------------------ page structure
   const sw = el('div', 'cg-switch');
-  const bEdit = el('button', 'on', 'Edit');
-  const bColor = el('button', '', 'Color');
-  bEdit.title = 'timeline, mixer, effects';
-  bColor.title = 'color grading: scopes, wheels, layer stack, compare';
+  const bEdit = el('button', 'on', t('grade.modeEdit'));
+  const bColor = el('button', '', t('grade.modeColor'));
+  bEdit.title = t('grade.modeEditTip');
+  bColor.title = t('grade.modeColorTip');
   sw.append(bEdit, bColor);
   document.getElementById('status')?.before(sw);
 
@@ -115,8 +121,8 @@ export function createColorPage(h: ColorHost) {
 
   const hit = el('div', 'cg-hit');
   const over = el('canvas', 'cg-over') as HTMLCanvasElement;
-  const labA = el('div', 'cg-splitlabel', 'ORIGINAL');
-  const labB = el('div', 'cg-splitlabel', 'GRADED');
+  const labA = el('div', 'cg-splitlabel', t('grade.splitOriginal'));
+  const labB = el('div', 'cg-splitlabel', t('grade.splitGraded'));
   h.viewer.append(over, hit, labA, labB);
 
   // ------------------------------------------------------------------ helpers
@@ -423,7 +429,7 @@ export function createColorPage(h: ColorHost) {
     const box = el('div', 'cg-scope');
     const chips = el('div', 'cg-chips');
     const cv = el('canvas') as HTMLCanvasElement;
-    const names: Record<ScopeKind, string> = { waveform: 'Wave', parade: 'Parade', vector: 'Vector', histogram: 'Hist' };
+    const names: Record<ScopeKind, string> = { waveform: t('grade.scope.waveform'), parade: t('grade.scope.parade'), vector: t('grade.scope.vector'), histogram: t('grade.scope.histogram') };
     for (const k of SCOPE_KINDS) {
       const b = el('button', `cg-chip${scopeKinds[n] === k ? ' on' : ''}`, names[k]);
       b.onclick = () => {
@@ -439,7 +445,7 @@ export function createColorPage(h: ColorHost) {
     return cv;
   });
   const scopeHead = el('div', 'cg-sidehead');
-  scopeHead.append(el('span', 'label', 'Scopes'), el('span', 'num', 'output, Rec.709'));
+  scopeHead.append(el('span', 'label', t('grade.scopes')), el('span', 'num', t('grade.scopesOf')));
   scopesSide.prepend(scopeHead);
   let scopeTimer: ReturnType<typeof setTimeout> | undefined;
   let lastScope = 0;
@@ -470,26 +476,26 @@ export function createColorPage(h: ColorHost) {
 
   // ------------------------------------------------------------------ bottom panel: bar + tools
   const bar = el('div', 'cg-bar');
-  const tab = el('button', 'cg-tab on', 'Primaries');
+  const tab = el('button', 'cg-tab on', t('grade.primaries'));
   const seg = el('div', 'cg-seg');
   const cmpBtns = (['off', 'ab', 'split'] as const).map((m) => {
-    const b = el('button', m === compare ? 'on' : '', m === 'off' ? 'Graded' : m === 'ab' ? 'Original' : 'Split');
-    b.title = m === 'off' ? 'the graded picture' : m === 'ab' ? 'the picture without the grade (\\ toggles)' : 'original | graded, drag the line';
+    const b = el('button', m === compare ? 'on' : '', m === 'off' ? t('grade.cmpGraded') : m === 'ab' ? t('grade.cmpOriginal') : t('grade.cmpSplit'));
+    b.title = m === 'off' ? t('grade.cmpGradedTip') : m === 'ab' ? t('grade.cmpOriginalTip') : t('grade.cmpSplitTip');
     b.onclick = () => setCompare(m);
     seg.append(b);
     return b;
   });
   const tgt = el('div', 'cg-seg');
-  const tClip = el('button', compareAll ? '' : 'on', 'This clip');
-  const tAll = el('button', compareAll ? 'on' : '', 'All grades');
-  tClip.title = 'compare with the selected clip\'s grade switched off';
-  tAll.title = 'compare with every grade switched off';
+  const tClip = el('button', compareAll ? '' : 'on', t('grade.cmpClip'));
+  const tAll = el('button', compareAll ? 'on' : '', t('grade.cmpAll'));
+  tClip.title = t('grade.cmpClipTip');
+  tAll.title = t('grade.cmpAllTip');
   tgt.append(tClip, tAll);
   tClip.onclick = () => setTarget(false);
   tAll.onclick = () => setTarget(true);
   const zoomLabel = el('span', 'cg-zoom', '100%');
-  zoomLabel.title = 'picture zoom: mouse wheel · drag to pan · double-click the picture: fit';
-  bar.append(tab, el('span', 'grow'), el('span', 'label', 'Compare'), seg, tgt, zoomLabel);
+  zoomLabel.title = t('grade.zoomTip');
+  bar.append(tab, el('span', 'grow'), el('span', 'label', t('grade.compare')), seg, tgt, zoomLabel);
   const tool = el('div', 'cg-tool');
   panel.append(bar, tool);
 
@@ -520,12 +526,12 @@ export function createColorPage(h: ColorHost) {
   function buildLayers() {
     layersSide.innerHTML = '';
     const head = el('div', 'cg-sidehead');
-    head.append(el('span', 'label', 'Grade'));
+    head.append(el('span', 'label', t('grade.stack')));
     layersSide.append(head);
     const c = clip();
     const p = project();
     if (!c || !p) {
-      const n = el('div', 'cg-note', 'Click a shot in the picture (Alt+click: any clip, e.g. a title), or select a clip or adjustment layer on the Edit page.');
+      const n = el('div', 'cg-note', t('grade.pickHint'));
       n.style.padding = '12px';
       layersSide.append(n);
       return;
@@ -533,7 +539,7 @@ export function createColorPage(h: ColorHost) {
     const info = el('div', 'cg-clip');
     info.append(el('div', 'cg-clipname', c.id));
     const at = h.frame() >= c.startFrame && h.frame() < c.endFrame;
-    info.append(el('div', 'cg-sub', `${c.type}${gradesSource(c) ? ' · graded in the source' : ' · graded on its layer'}${at ? '' : ' · not at the playhead'}`));
+    info.append(el('div', 'cg-sub', [c.type, gradesSource(c) ? t('grade.inSource') : t('grade.onLayer'), ...(at ? [] : [t('grade.notAtPlayhead')])].join(' · ')));
     if (gradesSource(c) && c.type !== 'module') {
       const f = el('div', 'cg-field');
       const sel = el('select') as HTMLSelectElement;
@@ -545,14 +551,14 @@ export function createColorPage(h: ColorHost) {
         o.selected = id === cur;
         sel.append(o);
       }
-      sel.title = 'input color space of the source (rec709 = as it is)';
+      sel.title = t('grade.inputTip');
       sel.onchange = () =>
         void commit([sel.value === 'rec709' && typeof c.props.colorSpace !== 'object' ? { op: 'delete', path: [...c.jsonPath, 'colorSpace'] } : { op: 'set', path: [...c.jsonPath, 'colorSpace'], value: sel.value }], `color space of ${c.id}`);
-      f.append(el('span', '', 'Input'), sel);
+      f.append(el('span', '', t('grade.input')), sel);
       info.append(f);
     }
     if (!at) {
-      const go = el('button', 'btn', 'Go to the clip');
+      const go = el('button', 'btn', t('grade.goToClip'));
       go.style.marginTop = '8px';
       go.onclick = () => h.seek(Math.min(c.endFrame - 1, c.startFrame + Math.round(p.fps * 0.5)));
       info.append(go);
@@ -568,12 +574,12 @@ export function createColorPage(h: ColorHost) {
       const on = el('input') as HTMLInputElement;
       on.type = 'checkbox';
       on.checked = l.enabled !== false;
-      on.title = 'on / off (kept in the file)';
+      on.title = t('grade.layerOnTip');
       on.onclick = (e) => e.stopPropagation();
       on.onchange = () => void commit([on.checked ? { op: 'delete', path: [...layerPath(c, i), 'enabled'] } : { op: 'set', path: [...layerPath(c, i), 'enabled'], value: false }], `${on.checked ? 'enable' : 'disable'} grade layer ${i + 1} of ${c.id}`);
       const nm = el('div', 'cg-lname');
       nm.append(el('span', '', l.name ?? (l.type === 'effect' ? String(l.effect) : `${i + 1} ${l.type}`)), el('span', 'cg-ltype', l.type));
-      nm.title = 'double-click to rename';
+      nm.title = t('grade.renameTip');
       nm.ondblclick = (e) => {
         e.stopPropagation();
         const inp = el('input', 'cg-type') as HTMLInputElement;
@@ -597,17 +603,17 @@ export function createColorPage(h: ColorHost) {
       };
       const opv = l.opacity === undefined ? 1 : (evalAnim(l.opacity, local) as number);
       const op = el('span', 'cg-lop', `${Math.round(opv * 100)}%`);
-      op.title = 'opacity: drag left/right, double-click to type';
+      op.title = t('grade.opacityTip');
       opacityDrag(op, c, i, l, local);
       const btns = el('div', 'cg-lbtns');
       const up = el('button', '', '↑');
-      up.title = 'earlier in the stack';
+      up.title = t('grade.upTip');
       up.disabled = i === 0;
       const dn = el('button', '', '↓');
-      dn.title = 'later in the stack';
+      dn.title = t('grade.downTip');
       dn.disabled = i === g.length - 1;
       const del = el('button', '', '✕');
-      del.title = 'remove this layer';
+      del.title = t('grade.removeTip');
       const move = (to: number) => async (e: MouseEvent) => {
         e.stopPropagation();
         const src = await fetch('/api/source', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: layerPath(c, i) }) }).then((r) => r.json());
@@ -627,21 +633,22 @@ export function createColorPage(h: ColorHost) {
         buildLayers();
         buildTool(true);
       };
-      if (!def) rowEl.title = `unknown layer type ${l.type}`;
+      if (!def) rowEl.title = t('grade.unknownLayer', { type: String(l.type) });
       list.append(rowEl);
     });
-    if (!g.length) list.append(el('div', 'cg-note', 'No grade yet. Add a primary layer to start; layers run top to bottom.'));
+    if (!g.length) list.append(el('div', 'cg-note', t('grade.empty')));
     const add = el('div', 'cg-add');
-    const bPrim = el('button', 'btn', '+ Primary');
-    bPrim.title = 'add a primary layer (wheels, contrast, saturation …)';
+    const bPrim = el('button', 'btn', t('grade.addPrimary'));
+    bPrim.title = t('grade.addPrimaryTip');
     bPrim.onclick = () => addLayer({ type: 'primary' });
-    const bFx = el('button', 'btn', '+ Look / effect');
-    bFx.title = 'add a GPU color effect of the library as a layer';
+    const bFx = el('button', 'btn', t('grade.addEffect'));
+    bFx.title = t('grade.addEffectTip');
     bFx.onclick = (e) => {
       const menu = el('div', 'menu');
       for (const fx of gradeEffects()) {
-        const b = el('button', '', fx.name);
-        b.title = fx.description;
+        const it = itemText('effect', fx.name, fx.description);
+        const b = el('button', '', it.name);
+        b.title = it.desc;
         b.onclick = () => {
           menu.remove();
           addLayer({ type: 'effect', effect: fx.name });
@@ -719,13 +726,13 @@ export function createColorPage(h: ColorHost) {
     tool.innerHTML = '';
     updaters = [];
     if (!c || !p) {
-      tool.append(el('div', 'cg-note', 'Select a clip to grade.'));
+      tool.append(el('div', 'cg-note', t('grade.selectClip')));
       return;
     }
     const g = (c.props.grade ?? []) as any[];
     const l = g[layerSel];
     if (!l) {
-      tool.append(el('div', 'cg-note', 'Add a layer in the Grade panel (right).'));
+      tool.append(el('div', 'cg-note', t('grade.addLayerHint')));
       return;
     }
     const local = localOf(c);
@@ -746,7 +753,7 @@ export function createColorPage(h: ColorHost) {
       for (const w of WHEELS) {
         const neutral: W4 = w.mul ? [1, 1, 1, 1] : [0, 0, 0, 0];
         const wh = colorWheel({
-          label: w.label,
+          label: t(w.label),
           mul: w.mul,
           chromaRange: w.chroma,
           masterRange: w.master,
@@ -771,8 +778,8 @@ export function createColorPage(h: ColorHost) {
       for (const s of SCRUBS) {
         const m = def.meta[s.key];
         const sf = scrubField({
-          label: s.label,
-          title: m.description,
+          label: t(s.label),
+          title: t(s.tip),
           unit: s.unit,
           min: m.min ?? -1e9,
           max: m.max ?? 1e9,
@@ -799,7 +806,7 @@ export function createColorPage(h: ColorHost) {
     }
     if (l.type === 'effect') {
       const fx = reg().effects.get(String(l.effect));
-      if (!fx) return void tool.append(el('div', 'cg-note', `unknown effect ${l.effect}`));
+      if (!fx) return void tool.append(el('div', 'cg-note', t('grade.unknownEffect', { name: String(l.effect) })));
       const box = el('div', 'cg-params');
       for (const [name, schema] of Object.entries(fx.params)) {
         const m = paramMeta(schema);
@@ -820,7 +827,7 @@ export function createColorPage(h: ColorHost) {
         const lo = m.ui?.[0] ?? m.min ?? 0;
         const hi = m.ui?.[1] ?? m.max ?? 1;
         const sf = scrubField({
-          label: name,
+          label: paramText(name),
           title: m.description,
           min: m.min ?? -1e9,
           max: m.max ?? 1e9,
@@ -842,7 +849,7 @@ export function createColorPage(h: ColorHost) {
         box.append(sf.root);
         updaters.push(sf.update);
       }
-      tool.append(box, el('div', 'cg-note', `${fx.description}\n(runs on the display picture, clipped to 0–1)`));
+      tool.append(box, el('div', 'cg-note', `${itemText('effect', fx.name, fx.description).desc}\n${t('grade.effectNote')}`));
     }
   }
 

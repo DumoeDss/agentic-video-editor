@@ -252,6 +252,10 @@ minimal diffs, undo/redo, external edits merged or refused. While a control is d
 the scopes follow a local draft that is never written. Delete / Backspace do nothing on the color page
 (they delete clips on the Edit page).
 
+The page speaks the editor's interface language ([i18n.md](i18n.md): keys `grade.*`; in Chinese the
+wheels are 暗部 / 中灰 / 亮部 / 偏移). The labels drawn inside the scope pictures stay English: they are
+the same pictures `ave scope` writes.
+
 ## Performance
 
 Measured with `node scripts/bench-grade.ts --seconds 8 --runs 5` (an 8 s 1080p30 live-action plate with a
