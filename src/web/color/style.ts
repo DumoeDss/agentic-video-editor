@@ -91,4 +91,30 @@ body.cg-color .cg-hit { display: block; }
 .cg-lut .cg-field { grid-template-columns: 84px auto 1fr auto; margin-top: 6px; }
 .cg-lut .cg-field select { max-width: 220px; }
 .cg-lutsrc { font: 11px var(--mono); color: var(--text); }
+.cg-ltype.key { color: var(--text2); margin-left: 4px; }
+.cg-ltype.key.off { opacity: .45; }
+.cg-qual { display: flex; gap: 28px; align-items: flex-start; flex: none; }
+.cg-qbars { display: flex; flex-direction: column; gap: 6px; }
+.cg-qhead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.cg-qhead .btn.on { border-color: var(--accent); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+.cg-qon { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-weight: 600; margin-right: 6px; }
+.cg-qon input { accent-color: var(--accent); margin: 0; }
+.cg-qrow { display: grid; grid-template-columns: 84px 360px auto; gap: 10px; align-items: center; }
+.cg-qrow .cg-chip { justify-self: start; }
+.cg-qbar { border-radius: 4px; cursor: ew-resize; touch-action: none; display: block; }
+.cg-qnum { font: 11px var(--mono); color: var(--text2); white-space: nowrap; min-width: 170px; font-variant-numeric: tabular-nums; }
+.cg-qfin { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
+.cg-qfin .cg-scrubs { grid-template-columns: repeat(2, 176px); }
+.cg-wins { display: flex; flex-direction: column; gap: 8px; min-width: 560px; flex: none; }
+.cg-wins .cg-add { margin-top: 0; }
+.cg-wlist { display: flex; flex-direction: column; gap: 4px; }
+.cg-wrow { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 6px 3px 8px; border-radius: 6px; border: 1px solid transparent; background: var(--s2); cursor: pointer; }
+.cg-wrow:hover { border-color: var(--line2); }
+.cg-wrow.sel { border-color: var(--accent); background: var(--accent-soft); }
+.cg-wrow input[type=checkbox] { accent-color: var(--accent); margin: 0; }
+.cg-wrow .cg-lname { width: 92px; }
+.cg-wrow .cg-scrub { width: 196px; }
+.cg-wdel { width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--text3); cursor: pointer; font-size: 11px; margin-left: auto; }
+.cg-wdel:hover { background: var(--s3); color: var(--text); }
+.cg-hov { position: absolute; inset: 0; z-index: 6; pointer-events: none; display: none; }
 `;
