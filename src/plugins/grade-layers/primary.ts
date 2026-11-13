@@ -4,7 +4,9 @@
 // Order and domains (docs/color.md):
 //   temperature/tint  linear AP1, Bradford adaptation
 //   offset            ACEScct: + stops / 17.52 (= exposure in stops, per channel)
-//   contrast, pivot   ACEScct around `pivot` (default 0.4136 = 18 % grey)
+//   contrast, pivot   ACEScct around `pivot` (default 0.4136 = 18 % grey), as an S-curve with black
+//                     and display white pinned (slope `contrast` at the pivot; never crushes or clips
+//                     by itself — dark material keeps its shadows under strong contrast)
 //   lift/gain/gamma   ACEScct, normalized so 0 = black and 1 = display white:
 //                     u' = u·G + L·(1 − u), then u'^(2^(−2·gamma)) (per channel; master adds/multiplies).
 //                     The control values are calibrated on the Rec.709 output so that small pushes
@@ -12,7 +14,10 @@
 //                     0.2843·log2 g, the log-space slope of that), lift l puts display black at l
 //                     (L = the ACEScct position of l, negative = the mirror image: crushes).
 //   saturation        ACEScct around the AP1 luminance
-//   shadows … blacks  luminance-driven, hue-preserving: + stops at the center of each tonal band
+//   shadows … blacks  luminance-driven, hue-preserving: light × 2^stops (weighted by tonal band);
+//                     a multiplication, so they deepen or lift without ever crushing to black
+//   (offset is a log offset like Resolve's in ACEScct: exact stops above the ACEScct toe, i.e. display
+//    above ~13 %; nearer to black it shifts the floor)
 //   midtoneDetail     local contrast of the luminance (needs a blurred copy: a separate pass)
 import type { GradeLayerDef } from '../../core/grade/types.ts';
 import { AP1_Y, CCT_BLACK, CCT_GREY, CCT_WHITE, acescct } from '../../core/grade/spaces.ts';
@@ -69,6 +74,15 @@ export const gainSlope = (g: number) => Math.max(0.01, 1 + ((2.4 / 17.52) * Math
 /** normalized ACEScct position of a display black level `l` (negative: mirrored) */
 export const liftPos = (l: number) => (l === 0 ? 0 : Math.sign(l) * ((acescct.enc(Math.pow(Math.abs(l), 2.4)) - CCT_BLACK) / R));
 
+/**
+ * Contrast as an S-curve on u (0 = black, 1 = display white): slope `c` at the pivot `p`, black and
+ * white stay; below black and above white the values continue with slope 1.
+ */
+export function sCurve(u: number, p: number, c: number): number {
+  if (u <= 0 || u >= 1) return u;
+  return u <= p ? p * Math.pow(u / p, c) : 1 - (1 - p) * Math.pow((1 - u) / (1 - p), c);
+}
+
 /** Values the stage works with (shared by the GLSL uniforms and the CPU reference). */
 export function primaryState(p: PrimaryParams) {
   const wbOn = p.temperature !== 0 || p.tint !== 0;
@@ -77,7 +91,8 @@ export function primaryState(p: PrimaryParams) {
   const gain: V3 = [0, 1, 2].map((i) => gainSlope(p.gain[i] * p.gain[3])) as V3;
   const gexp: V3 = [0, 1, 2].map((i) => Math.pow(2, -2 * (p.gamma[i] + p.gamma[3]))) as V3;
   const lggOn = lift.some((v) => v !== 0) || gain.some((v) => v !== 1) || gexp.some((v) => v !== 1);
-  const tone = [p.shadows, p.highlights, p.whites, p.blacks].map((v) => v / 17.52) as [number, number, number, number];
+  // stops: light is multiplied by 2^(weighted sum) — the same factor on R, G, B (hue kept), never below black
+  const tone = [p.shadows, p.highlights, p.whites, p.blacks] as [number, number, number, number];
   return {
     wbOn,
     wb: wbOn ? whiteBalanceMatrix(p.temperature, p.tint) : ([1, 0, 0, 0, 1, 0, 0, 0, 1] as M3),
@@ -85,6 +100,8 @@ export function primaryState(p: PrimaryParams) {
     conOn: p.contrast !== 1,
     con: p.contrast,
     piv: p.pivot,
+    /** the pivot on u (0 = black, 1 = display white), kept inside */
+    pivU: Math.max(0.02, Math.min(0.98, (p.pivot - CCT_BLACK) / R)),
     lggOn,
     lift,
     gain,
@@ -118,7 +135,7 @@ export function primaryCpu(p: PrimaryParams, x0: V3): V3 {
     x = l.map((v) => acescct.enc(v)) as V3;
   }
   x = x.map((v, i) => v + s.off[i]) as V3;
-  if (s.conOn) x = x.map((v) => (v - s.piv) * s.con + s.piv) as V3;
+  if (s.conOn) x = x.map((v) => CCT_BLACK + sCurve((v - CCT_BLACK) / R, s.pivU, s.con) * R) as V3;
   if (s.lggOn) {
     x = x.map((v, i) => {
       let u = (v - CCT_BLACK) / R;
@@ -133,8 +150,8 @@ export function primaryCpu(p: PrimaryParams, x0: V3): V3 {
   }
   if (s.toneOn) {
     const w = toneWeights((lumCct(x) - CCT_BLACK) / R);
-    const d = s.tone[0] * w[0] + s.tone[1] * w[1] + s.tone[2] * w[2] + s.tone[3] * w[3];
-    x = x.map((v) => v + d) as V3;
+    const k = Math.pow(2, s.tone[0] * w[0] + s.tone[1] * w[1] + s.tone[2] * w[2] + s.tone[3] * w[3]);
+    x = x.map((v) => acescct.enc(acescct.dec(v) * k)) as V3;
   }
   return x;
 }
@@ -174,13 +191,20 @@ const primary: GradeLayerDef = {
       decls: `
 uniform mat3 ${pre}wb; uniform int ${pre}wbOn; uniform vec3 ${pre}off;
 uniform int ${pre}conOn; uniform float ${pre}con; uniform float ${pre}piv;
+float ${pre}scurve(float u) {
+  if (u <= 0.0 || u >= 1.0) return u;
+  return u <= ${pre}piv ? ${pre}piv * pow(u / ${pre}piv, ${pre}con) : 1.0 - (1.0 - ${pre}piv) * pow((1.0 - u) / (1.0 - ${pre}piv), ${pre}con);
+}
 uniform int ${pre}lggOn; uniform vec3 ${pre}lift; uniform vec3 ${pre}gain; uniform vec3 ${pre}gexp;
 uniform float ${pre}sat; uniform int ${pre}toneOn; uniform vec4 ${pre}tone;
 ${detail ? `uniform float ${pre}det; uniform sampler2D ${pre}blur;` : ''}`,
       body: `
   if (${pre}wbOn == 1) x = ave_lin2cct(${pre}wb * ave_cct2lin(x));
   x += ${pre}off;
-  if (${pre}conOn == 1) x = (x - ${pre}piv) * ${pre}con + ${pre}piv;
+  if (${pre}conOn == 1) {
+    vec3 u = (x - AVE_CCT_BLACK) / (AVE_CCT_WHITE - AVE_CCT_BLACK);
+    x = AVE_CCT_BLACK + vec3(${pre}scurve(u.r), ${pre}scurve(u.g), ${pre}scurve(u.b)) * (AVE_CCT_WHITE - AVE_CCT_BLACK);
+  }
   if (${pre}lggOn == 1) {
     vec3 u = (x - AVE_CCT_BLACK) / (AVE_CCT_WHITE - AVE_CCT_BLACK);
     u = u * ${pre}gain + ${pre}lift * (1.0 - u);
@@ -192,8 +216,9 @@ ${detail ? `uniform float ${pre}det; uniform sampler2D ${pre}blur;` : ''}`,
     float yu = (ave_lumCct(x) - AVE_CCT_BLACK) / (AVE_CCT_WHITE - AVE_CCT_BLACK);
     float qs = (yu - ${f(B.shadows[0])}) / ${f(B.shadows[1])};
     float qh = (yu - ${f(B.highlights[0])}) / ${f(B.highlights[1])};
-    x += ${pre}tone.x * exp(-qs * qs) + ${pre}tone.y * exp(-qh * qh)
+    float st = ${pre}tone.x * exp(-qs * qs) + ${pre}tone.y * exp(-qh * qh)
        + ${pre}tone.z * smoothstep(${f(B.whites[0])}, ${f(B.whites[1])}, yu) + ${pre}tone.w * (1.0 - smoothstep(${f(B.blacks[0])}, ${f(B.blacks[1])}, yu));
+    x = ave_lin2cct(ave_cct2lin(x) * exp2(st));
   }${
     detail
       ? `
@@ -215,7 +240,7 @@ ${detail ? `uniform float ${pre}det; uniform sampler2D ${pre}blur;` : ''}`,
       [`${pre}off`]: s.off,
       [`${pre}conOn`]: s.conOn ? 1 : 0,
       [`${pre}con`]: s.con,
-      [`${pre}piv`]: s.piv,
+      [`${pre}piv`]: s.pivU,
       [`${pre}lggOn`]: s.lggOn ? 1 : 0,
       [`${pre}lift`]: s.lift,
       [`${pre}gain`]: s.gain,

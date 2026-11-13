@@ -51,6 +51,8 @@ node ave.mjs render examples/demo.json -o out/draft.mp4 --preview             # 
 node ave.mjs render examples/demo.json -o out/part.mp4 --from 10 --to 12      # just a range
 node ave.mjs preview examples/demo.json                  # http://127.0.0.1:4870/ editor: mixer, envelopes, undo — edits are written to the file
 node ave.mjs list                                        # registered transitions/effects/text animations/easings/clip types
+node ave.mjs scope examples/e11-color.json --time 2 -o out/scopes.png     # waveform/parade/vectorscope/histogram + numbers
+node ave.mjs color sample examples/e11-color.json --clip shot --time 2 --at 640,300   # a color traced through a grade
 node ave.mjs gpu                                         # WebGL backend used for module clips (hardware / SwiftShader)
 node ave.mjs init my/project.json                        # starter project
 node ave.mjs import hyperframes caption-pill-karaoke      # a hyperframes registry component -> HTML-clip preset (library / --project)
@@ -85,6 +87,10 @@ project/media, `2` usage error, `3` runtime failure (ffmpeg/Chrome).
   off, motion trail, your own `.glsl` files, color/alpha conventions, determinism, measured cost.
   [docs/fx-library.md](docs/fx-library.md) lists every transition and effect with its parameters
   (generated); `examples/e9-gpu.json` uses them. Third-party material: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- [docs/color.md](docs/color.md) — **color grading**: a `grade` layer stack on clips, groups and adjustment
+  layers (primary wheels, temperature/tint, contrast, tonal bands, detail, library looks), input color spaces
+  (Rec.709, sRGB, camera log curves) into an ACEScct working space, float GPU pipeline with dithered output,
+  `ave scope` / `ave color sample` (scopes and traces as numbers), the editor's color page; `examples/e11-color.json`.
 - Small examples, one per capability: `examples/e1-groups/` (card groups with clipping, whole-scene
   filters/transitions/camera move, nested `comp`), `e2-paths.json`, `e3-masks.json`, `e4-effects.json`
   (glow, grain, RGB split, shake, pixelate, motion blurs), `e5-text.json` (counter, decode, highlight,

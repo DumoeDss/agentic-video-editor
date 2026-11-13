@@ -2213,6 +2213,9 @@ await step('render with warm browsers (render daemon): same frames as fresh brow
   return lines.join('\n');
 });
 
+// color grading (docs/color.md): its checks live in scripts/acceptance-color.ts
+await (await import('./acceptance-color.ts')).colorSteps(step);
+
 await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {
   const base = 'out/compat/baseline-keep.json';
   if (!fs.existsSync(base)) return 'skipped (no baseline file out/compat/baseline-keep.json)';

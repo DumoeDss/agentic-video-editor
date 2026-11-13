@@ -145,6 +145,7 @@ Every visual clip (`video`, `image`, `color`, `gradient`, `shape`, `text`) accep
 | `radius` | animatable px | `0` | rounded corners of the box (media, color, gradient, shape rect) |
 | `blend` | `normal multiply screen overlay darken lighten add difference soft-light hard-light color-dodge color-burn` | `normal` | composite mode onto the layers below |
 | `filters` | array | `[]` | color/blur/shadow effects, see [filters](#filters--effects) |
+| `grade` | array | – | color grade layers (primary wheels, temperature, contrast, looks …), run before `filters`; see [color.md](color.md) |
 | `transitionIn` | object | – | transition from the previous clip on the same track, see [transitions](#transitions) |
 | `mask` | object | – | show the clip only inside (or outside) a shape or another clip's alpha, see [masks](#masks) |
 | `motionBlur` | `true` / `false` / `{ samples, shutter }` | project's | sub-frame motion blur of this clip, see [motion blur](#motion-blur) |
@@ -263,6 +264,7 @@ a group's own length); a clip may still set an explicit `start` to pin itself.
 ### media fit and crop (video, image)
 - `fit`: `cover` (default: fill the box, crop overflow), `contain` (letterbox, transparent bars), `fill` (stretch), `none` (natural pixel size, centered).
 - `crop`: `{ "left": 0.1, "right": 0.1, "top": 0, "bottom": 0 }` — fractions of the source cut away **before** fitting. Each is animatable.
+- `colorSpace` (video, image, comp): the input color space, e.g. `"slog3-sgamut3cine"`; default `"rec709"` (as it is). See [color.md](color.md#color-spaces-and-the-working-space).
 
 ### color
 `color` (animatable color). Fills the box (default whole canvas).
@@ -467,7 +469,8 @@ keyframes are in **transition-local** time (`t` from the start of the window, `"
 An `adjustment` clip has no picture of its own: its `filters` (GPU or 2D) act on everything drawn
 **below it** while it lasts — lower tracks and earlier clips of its own track; inside a group, the
 group's own content (that group then becomes one layer). Fields: `start`/`duration`/`end`, `filters`
-(required), `opacity` (animatable), `fadeIn`, `fadeOut`, `blend`, `mask` (only inside the mask). The
+and/or `grade` (one of them is required; the [grade](color.md) runs first), `opacity` (animatable),
+`fadeIn`, `fadeOut`, `blend`, `mask` (only inside the mask). The
 processed picture is put over the original with the layer's opacity. For a whole-film grade put one on
 the top track for the whole duration.
 

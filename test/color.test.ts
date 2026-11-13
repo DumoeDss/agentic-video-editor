@@ -89,7 +89,13 @@ test('primary: neutral is the identity; offset is exposure in stops; gain keeps 
   close3(primaryCpu(P({ gamma: [0, 0, 0, 0.1] }), white), white, 1e-12, 'gamma at white');
   // contrast pivots at the pivot
   const piv = [CCT_GREY, CCT_GREY, CCT_GREY] as V3;
-  close3(primaryCpu(P({ contrast: 1.5, pivot: CCT_GREY }), piv), piv, 1e-15, 'pivot');
+  close3(primaryCpu(P({ contrast: 1.5, pivot: CCT_GREY }), piv), piv, 1e-12, 'pivot');
+  // an S-curve: black and white stay, dark tones get darker but never crushed to black
+  close3(primaryCpu(P({ contrast: 2 }), black), black, 1e-12, 'contrast keeps black');
+  close3(primaryCpu(P({ contrast: 2 }), white), white, 1e-12, 'contrast keeps white');
+  const dark11 = idtCpu(resolveInputSpace('rec709'), [0.11, 0.11, 0.11]);
+  const d2 = odtCpu(primaryCpu(P({ contrast: 1.3 }), dark11))[0];
+  assert.ok(d2 < 0.11 && d2 > 0.05, `contrast 1.3 on 11 %: ${d2}`);
   // saturation 0 → equal channels
   const g0 = primaryCpu(P({ saturation: 0 }), x);
   close(g0[0], g0[1], 1e-12, 'sat 0');
@@ -141,6 +147,29 @@ test('hue convention = vectorscope angle (Rec.709 Cb/Cr); the table is ordered a
   assert.ok(t.length >= 8 && t.every((r, i) => i === 0 || r.hue >= t[i - 1].hue));
   const skin = t.find((r) => r.name.startsWith('skin'))!;
   assert.ok(Math.abs(skin.hue - SKIN_LINE) < 15, `skin ${skin.hue}`);
+});
+
+test('scopes: luma percentiles, clipping, band casts, hue peaks and skin tones of a known picture', async () => {
+  const { computeScopes } = await import('../src/core/scopes.ts');
+  const W = 100;
+  const H = 10;
+  const px = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      // left half mid gray, 30 % a skin tone, 20 % pure red (clipped red channel)
+      const c = x < 50 ? [128, 128, 128] : x < 80 ? [224, 172, 144] : [255, 0, 0];
+      px.set([...c, 255], (y * W + x) * 4);
+    }
+  const s = computeScopes(px, W, H).summary;
+  close(s.luma.p25, 50.2, 0.3, 'gray luma');
+  assert.equal(s.clipped.r, 20, 'red clipped on 20 %');
+  assert.match(s.balance.shadows.cast, /^red /, 'the red bar is in the shadows band (Y′ 21 %)');
+  assert.ok(s.skin.share >= 29 && s.skin.share <= 31, `skin share ${s.skin.share}`);
+  assert.ok(Math.abs(s.skin.offset! - 3.3) < 1, `skin offset ${s.skin.offset}`);
+  assert.ok(s.huePeaks.some((p) => Math.abs(p.hue - 105) <= 5), `peaks ${JSON.stringify(s.huePeaks)}`);
+  const region = computeScopes(px, W, H, { region: [0, 0, 50, 10] }).summary;
+  assert.equal(region.saturation.mean, 0);
+  assert.equal(region.balance.midtones.cast, 'neutral');
 });
 
 test('grade schema: layers validate with defaults, unknown types/fields have did-you-mean, effect layers wrap GPU color effects', () => {

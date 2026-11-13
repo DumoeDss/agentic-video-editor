@@ -12,6 +12,7 @@ the preview all read the registries, so a new plugin is picked up everywhere wit
 | text animations | `src/plugins/text-animations/` | `"animIn"` / `"animOut": { "type": "<name>", … }` |
 | easings | `src/plugins/easings/` | `"ease": "<name>"` |
 | clip types | `src/plugins/clip-types/` | `{ "type": "<name>", … }` in a track's `clips` |
+| grade layers | `src/plugins/grade-layers/` | `"grade": [{ "type": "<name>", … }]` (interface: `src/core/grade/types.ts`; GLSL stage + CPU reference, see [color.md](color.md)) |
 
 Interfaces are in `src/core/plugin-types.ts`; zod helpers for parameters in `src/core/schema-parts.ts`
 (`animNum()`, `animColor()`, `anim(schema, what)`, `colorSchema`, `vec2`, `paintSchema`, `obj()`).
