@@ -1969,6 +1969,202 @@ await step('round 8 feedback: GSAP callbacks found by validate (line, consequenc
   return lines.join('\n');
 });
 
+await step('round 8C hyperframes import: registry (a local stand-in: only it is contacted, nothing personal sent), captions / title / chart / overlay transition converted and deterministic, unsupported items refused with the reason, license files, fonts, GSAP off, editor library "Components" drag + inspector', async () => {
+  const dir = path.join(outDir, 'r8hf');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const lines: string[] = [];
+  // the registry: items of the hyperframes registry fetched earlier on this machine (ave-v1 spike, read
+  // only), else small stand-ins; laid out like the real one (registry.json, <type>/<name>/registry-item.json)
+  const spike = path.resolve(root, '..', 'ave-v1', 'spike', '02-hyperframes', 'hf-project', 'compositions');
+  const real = fs.existsSync(path.join(spike, 'components', 'caption-pill-karaoke.html'));
+  const reg = path.join(dir, 'registry');
+  const stand = {
+    'caption-pill-karaoke': `<html><head><script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script></head><body><div id="k" data-composition-id="caption-pill-karaoke" data-start="0" data-duration="4" data-width="1920" data-height="1080" style="position:relative;width:1920px;height:1080px"><div id="s" style="position:absolute;left:0;right:0;bottom:120px;text-align:center;font:700 80px Arial;color:#fff"></div></div><script>var DURATION = 4; var TRANSCRIPT = [{ text: "Hello", start: 0, end: 0.5 }, { text: "there.", start: 0.5, end: 1 }]; window.__timelines = window.__timelines || {}; var tl = gsap.timeline({ paused: true }); TRANSCRIPT.forEach(function (w) { var e = document.createElement("span"); e.textContent = w.text + " "; e.style.opacity = 0; document.getElementById("s").appendChild(e); tl.set(e, { opacity: 1 }, w.start); }); window.__timelines["caption-pill-karaoke"] = tl;</script></body></html>`,
+    'animated-bar-chart': `<div class="bc"><span class="bar" style="--h:40%"></span><span class="bar" style="--h:80%"></span></div><style>.bc{width:600px;height:300px;display:flex;align-items:end;gap:20px;background:#fff;padding:20px}.bar{flex:1;height:calc(var(--h)*var(--g,1));background:#456}</style><!--\n  Timeline integration:\n  tl.fromTo('.bc', { '--g': 0 }, { '--g': 1, duration: 1 }, startTime);\n-->`,
+    'bottom-up-letters': `<!--\n  Add class="up-letters" to a plain text element.\n-->\n<style data-composition-variables='[{ "id": "direction", "type": "enum", "default": "up", "options": [{ "value": "up" }, { "value": "down" }] }]'>.ul-c{display:inline-block;opacity:0}</style><script>document.querySelectorAll(".up-letters").forEach(function (el) { var t = el.textContent; el.textContent = ""; Array.from(t).forEach(function (c) { var s = document.createElement("span"); s.className = "ul-c"; s.textContent = c; el.appendChild(s); }); });</script><!--\n  Timeline integration:\n  tl.to(".ul-c", { opacity: 1, duration: 0.3, stagger: 0.05 }, startTime);\n-->`,
+    'hw-scribble-transition': `<html><head></head><body><div id="t" data-composition-id="hw-scribble-transition" data-start="0" data-duration="2" data-width="1920" data-height="1080" style="position:relative;width:1920px;height:1080px;overflow:hidden"><div id="w" style="position:absolute;inset:0;background:#ffb020;transform:translateX(-100%)"></div></div><script>window.__timelines = {}; var tl = gsap.timeline({ paused: true }); tl.to("#w", { x: "100%", duration: 1, ease: "custom(M0,0 C 0.25,0.1 0.25,1 1,1)" }).to("#w", { x: "200%", duration: 1, ease: "hold" }); window.__timelines["hw-scribble-transition"] = tl;</script></body></html>`,
+    glitch: `<canvas id="c"></canvas><script>var gl = document.getElementById("c").getContext("webgl");</script>`,
+    'lottie-character-walk': `<script src="https://cdn.jsdelivr.net/npm/lottie-web@5.12.2/build/player/lottie_light.min.js"></script><div id="l"></div>`,
+  };
+  const files: Record<string, string> = {
+    'caption-pill-karaoke': 'components/caption-pill-karaoke.html',
+    'animated-bar-chart': 'components/animated-bar-chart.html',
+    'bottom-up-letters': 'components/bottom-up-letters.html',
+    'hw-scribble-transition': 'hw-scribble-transition.html',
+    glitch: 'glitch.html',
+    'lottie-character-walk': 'lottie-character-walk/lottie-character-walk.html',
+  };
+  const meta: Record<string, any> = {
+    'caption-pill-karaoke': { type: 'hyperframes:component', title: 'Pill Karaoke', tags: ['captions', 'karaoke'] },
+    'animated-bar-chart': { type: 'hyperframes:component', title: 'Animated Bar Chart', tags: ['data'] },
+    'bottom-up-letters': { type: 'hyperframes:component', title: 'Bottom Up Letters', tags: ['motion-primitive', 'text', 'letters'] },
+    'hw-scribble-transition': { type: 'hyperframes:block', title: 'Scribble Transition', tags: ['transition', 'wipe'], dimensions: { width: 1920, height: 1080 }, duration: 2.2 },
+    glitch: { type: 'hyperframes:block', title: 'Glitch', tags: ['transition', 'shader'], dimensions: { width: 1920, height: 1080 }, duration: 4 },
+    'lottie-character-walk': { type: 'hyperframes:block', title: 'Lottie Character Walk', tags: ['lottie'], dimensions: { width: 1920, height: 1080 }, duration: 7.5 },
+    'cdn-poster': { type: 'hyperframes:block', title: 'CDN Poster', tags: ['overlay'], dimensions: { width: 1920, height: 1080 }, duration: 3 },
+  };
+  const typeDir = (t: string) => (t === 'hyperframes:component' ? 'components' : 'blocks');
+  for (const [name, m] of Object.entries(meta)) {
+    const d = path.join(reg, typeDir(m.type), name);
+    fs.mkdirSync(d, { recursive: true });
+    const html = name === 'cdn-poster' ? '<div data-composition-id="cdn-poster"><img src="assets/big.jpg"></div>' : real ? fs.readFileSync(path.join(spike, files[name]), 'utf8') : (stand as any)[name];
+    const base = path.basename(files[name] ?? 'cdn-poster.html');
+    fs.writeFileSync(path.join(d, base), html);
+    const itemFiles: any[] = [{ path: base, target: `compositions/${base}`, type: m.type === 'hyperframes:component' ? 'hyperframes:snippet' : 'hyperframes:composition' }];
+    if (name === 'cdn-poster') itemFiles.push({ path: 'assets/big.jpg', target: 'compositions/assets/big.jpg', type: 'hyperframes:asset', url: 'https://static.invalid/big.jpg' });
+    fs.writeFileSync(path.join(d, 'registry-item.json'), JSON.stringify({ name, description: `${m.title} (test registry)`, files: itemFiles, ...m }));
+  }
+  fs.writeFileSync(path.join(reg, 'registry.json'), JSON.stringify({ name: 'test', homepage: 'https://example.invalid', items: Object.entries(meta).map(([name, m]) => ({ name, type: m.type })) }));
+  // the registry server: every request is recorded
+  const http = await import('node:http');
+  const requests: Array<{ url: string; headers: Record<string, unknown> }> = [];
+  const server = http.createServer((req, res) => {
+    requests.push({ url: req.url ?? '', headers: { ...req.headers } });
+    const f = path.join(dir, decodeURIComponent((req.url ?? '/').split('?')[0]));
+    if (!f.startsWith(reg) || !fs.existsSync(f) || !fs.statSync(f).isFile()) {
+      res.writeHead(404);
+      return res.end();
+    }
+    res.writeHead(200);
+    res.end(fs.readFileSync(f));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const port = (server.address() as any).port;
+  const env = { AVE_HF_REGISTRY: `http://127.0.0.1:${port}/registry`, AVE_LIBRARY_DIR: path.join(dir, 'lib') };
+  const run = (...args: string[]) =>
+    new Promise<{ code: number; out: string }>((resolve) => {
+      const p = spawn(process.execPath, ['ave.mjs', ...args], { windowsHide: true, env: { ...process.env, ...env } });
+      let out = '';
+      p.stdout!.on('data', (d) => (out += d));
+      p.stderr!.on('data', (d) => (out += d));
+      p.on('close', (code) => resolve({ code: code ?? -1, out }));
+    });
+  try {
+    const list = await run('import', 'hyperframes', '--list');
+    assert(list.code === 0 && /7 of 7 items/.test(list.out), list.out);
+    lines.push(`registry: ${real ? 'items of the hyperframes registry fetched earlier on this machine' : 'stand-in documents'}, served by a local server; --list: ${list.out.trim().split('\n').pop()}`);
+    for (const name of ['caption-pill-karaoke', 'animated-bar-chart', 'bottom-up-letters', 'hw-scribble-transition']) {
+      const r = await run('import', 'hyperframes', name, '--library');
+      assert(r.code === 0 && /imported "/.test(r.out), `${name}: ${r.out}`);
+      const pd = path.join(dir, 'lib', 'components', name);
+      for (const f of ['component.json', 'clip.html', 'LICENSE.md', 'Apache-2.0.txt', 'poster.png']) assert(fs.existsSync(path.join(pd, f)), `${name}: ${f} missing`);
+      const m = JSON.parse(fs.readFileSync(path.join(pd, 'component.json'), 'utf8'));
+      lines.push(`${name}: ${m.category}, ${m.size ? m.size.join('x') : 'fills the box'}, ${m.duration} s, vars [${m.vars.map((v: any) => v.name).join(', ')}]${m.fonts.fallback.length ? `, fonts falling back: ${m.fonts.fallback.join(', ')}` : ''}`);
+    }
+    for (const [name, why] of [
+      ['glitch', /draws with WebGL/],
+      ['lottie-character-walk', /Lottie animation/],
+      ['cdn-poster', /hosted outside the registry \(static\.invalid\): run again with --allow-asset-hosts/],
+    ] as const) {
+      const r = await run('import', 'hyperframes', name, '--library');
+      assert(r.code === 1 && /is not supported in ave, because:/.test(r.out) && why.test(r.out), `${name}: ${r.out}`);
+      lines.push(`${name}: refused — ${r.out.trim().split('\n')[1].replace(/^\s*-\s*/, '').slice(0, 150)}`);
+    }
+    // the network: only the registry, nothing personal
+    const bad = requests.filter((q) => !q.url.startsWith('/registry/'));
+    assert(!bad.length, `requests outside the registry: ${bad.map((q) => q.url).join(', ')}`);
+    const headerNames = [...new Set(requests.flatMap((q) => Object.keys(q.headers)))].sort();
+    assert(!headerNames.some((h) => /cookie|authorization|referer|x-/.test(h)), `headers: ${headerNames}`);
+    assert(requests.every((q) => q.headers['user-agent'] === 'node'), 'user agent');
+    assert(!requests.some((q) => q.url.includes('big.jpg')), 'the CDN-hosted file was asked for');
+    lines.push(`network: ${requests.length} requests, all under /registry/ (registry.json once, then registry-item.json + files per item); headers: ${headerNames.join(', ')} (user-agent "node"); the CDN-hosted file was never requested`);
+    // a project with the four (imported into the project), deterministic; GSAP off refuses them
+    const proj = path.join(dir, 'p', 'p.json');
+    fs.mkdirSync(path.dirname(proj), { recursive: true });
+    fs.writeFileSync(proj, JSON.stringify({ schemaVersion: 1, canvas: { width: 1280, height: 720, fps: 30, background: '#1d2230' }, tracks: [{ id: 'bg', type: 'visual', clips: [{ id: 'a', type: 'color', color: '#2d5f8a', start: 0, duration: 6 }] }, { id: 'fx', type: 'visual', clips: [] }] }, null, 1));
+    for (const name of ['caption-pill-karaoke', 'animated-bar-chart', 'bottom-up-letters', 'hw-scribble-transition']) {
+      const r = await run('import', 'hyperframes', name, '--project', proj, '--no-verify');
+      assert(r.code === 0, r.out);
+    }
+    const pj = JSON.parse(fs.readFileSync(proj, 'utf8'));
+    pj.tracks[1].clips = [
+      { id: 'chart', type: 'html', src: 'components/animated-bar-chart/clip.html', start: 0, duration: 1.5 },
+      { id: 'wipe', type: 'html', src: 'components/hw-scribble-transition/clip.html', start: 1.4, duration: 2, size: [1920, 1080], scale: 0.6667 },
+      { id: 'letters', type: 'html', src: 'components/bottom-up-letters/clip.html', start: 3.4, duration: 1.3, vars: { text: 'Hello 你好', direction: 'down' } },
+      { id: 'cap', type: 'html', src: 'components/caption-pill-karaoke/clip.html', start: 4.7, duration: 1.3, size: [1920, 1080], scale: 0.6667, vars: { transcript: '0 0.4 Words\n0.4 0.9 from\n0.9 1.3 ave.' } },
+    ];
+    fs.writeFileSync(proj, JSON.stringify(pj, null, 1));
+    const v = await run('validate', proj);
+    assert(v.code === 0, v.out);
+    const sheet = await run('frame', proj, '--sheet', '12', '-o', path.join(dir, 'sheet.png'));
+    assert(sheet.code === 0, sheet.out);
+    const ck = await run('check', proj, '--frames', '16');
+    assert(ck.code === 0 && /ok: every frame/.test(ck.out), ck.out);
+    lines.push(`project with the four (imported with --project): validate ok, contact sheet ${path.join(dir, 'sheet.png')}, ave check: ${ck.out.split('\n').find((l) => l.startsWith('ok:'))}`);
+    const off = await new Promise<{ code: number; out: string }>((resolve) => {
+      const p = spawn(process.execPath, ['ave.mjs', 'validate', proj], { windowsHide: true, env: { ...process.env, ...env, AVE_GSAP: 'off' } });
+      let out = '';
+      p.stdout!.on('data', (d) => (out += d));
+      p.stderr!.on('data', (d) => (out += d));
+      p.on('close', (code) => resolve({ code: code ?? -1, out }));
+    });
+    assert(off.code === 1 && /needs the "hyperframes" driver \(it uses gsap\), but GSAP is turned off/.test(off.out), off.out);
+    lines.push('AVE_GSAP=off: the converted clips are refused ("needs the \\"hyperframes\\" driver (it uses gsap), but GSAP is turned off")');
+    // fonts mapped at import
+    const fm = await run('import', 'hyperframes', 'animated-bar-chart', '--library', '--id', 'chart-font', '--font', `Inter=${path.join(root, 'examples', 'assets', 'fonts', 'CascadiaCode.ttf')}`);
+    assert(fm.code === 0 && /fonts mapped to files: Inter -> fonts\/CascadiaCode\.ttf/.test(fm.out) && !/fonts NOT available/.test(fm.out), fm.out);
+    lines.push('--font "Inter=…/CascadiaCode.ttf": the file is copied into the preset, declared with @font-face, no fallback reported');
+  } finally {
+    server.close();
+  }
+  // the editor: Components in the library, dragged onto a picture track (copied into the project), vars in the inspector
+  const ep = path.join(dir, 'e', 'e.json');
+  fs.mkdirSync(path.dirname(ep), { recursive: true });
+  fs.writeFileSync(ep, JSON.stringify({ schemaVersion: 1, canvas: { width: 1280, height: 720, fps: 30 }, tracks: [{ id: 'v', type: 'visual', clips: [{ id: 'a', type: 'color', color: '#2d5f8a', start: 0, duration: 6 }] }, { id: 'top', type: 'visual', clips: [] }] }, null, 1));
+  const doc = () => JSON.parse(fs.readFileSync(ep, 'utf8'));
+  const { launchBrowser } = await import('../src/server/browser.ts');
+  const keep = process.env.AVE_LIBRARY_DIR;
+  process.env.AVE_LIBRARY_DIR = env.AVE_LIBRARY_DIR;
+  try {
+    await withPreview(ep, async (url) => {
+      const browser = await launchBrowser({});
+      try {
+        const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
+        await page.goto(url);
+        await page.waitForFunction(() => (window as any).__aveEditor && document.querySelectorAll('#rows .row').length === 2, null, { timeout: 30000 });
+        const settle = async () => {
+          await page.waitForTimeout(300);
+          await page.waitForFunction(() => !(window as any).__aveEditor.busy, null, { timeout: 20000 });
+        };
+        await page.click('#tablib');
+        await page.click('.libkinds .chip[data-kind="component"]');
+        await page.waitForSelector('.fxitem[data-kind="component"]');
+        const cards = await page.evaluate(() => [...document.querySelectorAll('.fxitem[data-kind="component"]')].map((e) => (e as HTMLElement).dataset.type));
+        assert(cards.includes('bottom-up-letters') && cards.includes('caption-pill-karaoke'), `component cards: ${cards}`);
+        await page.waitForFunction(() => [...document.querySelectorAll('.fxitem[data-kind="component"] img')].every((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0), null, { timeout: 10000 });
+        await page.screenshot({ path: path.join(outDir, 'editor-r8c-components.png') });
+        const topRow = await page.evaluate(() => [...document.querySelectorAll('#rows .row')].findIndex((r) => r.querySelector('.tname span')?.textContent === 'top'));
+        const box = await page.evaluate((k) => (document.querySelectorAll('#rows .row')[k].querySelector('canvas') as HTMLElement).getBoundingClientRect().toJSON(), topRow);
+        const ra = await page.evaluate(() => (window as any).__aveEditor.clipRect('a'));
+        const x = ra.left + (ra.right - ra.left) / 3; // ~2 s
+        await page.dragAndDrop('.fxitem[data-type="bottom-up-letters"]', `#rows .row:nth-child(${topRow + 1}) canvas`, { targetPosition: { x: x - box.left, y: box.height / 2 } });
+        // the drop asks the server to copy the preset, then writes the clip: wait for it
+        for (let i = 0; i < 60 && !doc().tracks[1].clips.length; i++) await page.waitForTimeout(250);
+        await settle();
+        const added = doc().tracks[1].clips[0];
+        assert(added?.type === 'html' && added.src === 'components/bottom-up-letters/clip.html' && Math.abs(added.start - 2) < 0.3, `dropped: ${JSON.stringify(added)}`);
+        assert(fs.existsSync(path.join(path.dirname(ep), 'components', 'bottom-up-letters', 'clip.html')), 'not copied into the project');
+        lines.push(`editor: library "Components" lists ${cards.length} imported components with their posters (screenshot editor-r8c-components.png); dragged "bottom-up-letters" onto track "top" at ${added.start} s → ${JSON.stringify(added)}; the preset was copied into the project's components/`);
+        // the inspector: its vars, "direction" as a choice
+        await page.evaluate((id) => (window as any).__aveEditor.selectClips([id]), added.id);
+        await page.click('#tabinsp');
+        await page.waitForSelector(`[data-fkey="var:${added.id}:direction"]`);
+        await page.selectOption(`select[data-fkey="var:${added.id}:direction"]`, 'down');
+        await settle();
+        assert(doc().tracks[1].clips[0].vars?.direction === 'down', `vars: ${JSON.stringify(doc().tracks[1].clips[0].vars)}`);
+        lines.push(`inspector: the component's vars (Direction as a choice up/down) → "vars": ${JSON.stringify(doc().tracks[1].clips[0].vars)}`);
+      } finally {
+        await browser.close();
+      }
+    });
+  } finally {
+    if (keep === undefined) delete process.env.AVE_LIBRARY_DIR;
+    else process.env.AVE_LIBRARY_DIR = keep;
+  }
+  return lines.join('\n');
+});
+
 await step('render with warm browsers (render daemon): same frames as fresh browsers, the browsers come back, a render without a daemon starts one for the next render', async () => {
   const dir = path.join(outDir, 'r8w');
   fs.mkdirSync(dir, { recursive: true });
