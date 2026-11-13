@@ -15,6 +15,19 @@ media (nothing rendered) · `2` bad command-line usage (unknown flag, time outsi
 
 ---
 
+## guide — the guide for AI agents
+
+```
+node ave.mjs guide                       # the short version (docs/agent-guide.md)
+node ave.mjs guide --list                # topics and their sections
+node ave.mjs guide <topic> [<section>]   # docs/agent/<topic>.md, or one "## id — …" section of it
+```
+Topics: `loop` (the work loop, step by step), `choose` (building blocks and their costs), `recipes`
+(13 projects to copy: `ave guide recipes lower-third`), `checklist` (before delivering), `fields` (the
+project file on one page). `--path` prints the file instead, `--json` gives `{ topic, section, file,
+title, text }`. Every command and project in the guide is checked by `test/guide.test.ts`, and the
+acceptance renders every recipe with real media.
+
 ## validate
 
 ```

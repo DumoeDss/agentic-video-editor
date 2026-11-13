@@ -40,9 +40,11 @@ const USAGE = {
   check: 'ave check <project.json> [--frames N] [--scale s] [--json]',
   scope: 'ave scope <project.json> --time <t> [-o scopes.png] [--kind waveform,parade,vector,histogram] [--region x,y,w,h | --clip id] [--grade off] [--json]',
   color: 'ave color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--json]',
+  guide: 'ave guide [<topic> [<section>]] [--list] [--path] [--json]',
 };
 
 const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage: string; about: string }> = {
+  guide: { run: lazy('guide', 'guideCmd'), usage: USAGE.guide, about: 'the guide for AI agents: the work loop, building blocks, recipes, checklist (start here)' },
   validate: { run: lazy('validate', 'validateCmd'), usage: USAGE.validate, about: 'check a project file; errors name the JSON path, the value found and what is expected' },
   info: { run: lazy('info', 'infoCmd'), usage: USAGE.info, about: 'timeline summary: every clip with start/end, type and source' },
   probe: { run: lazy('probe', 'probeCmd'), usage: USAGE.probe, about: 'media facts: duration, size, fps, audio' },
@@ -66,7 +68,7 @@ function help(): void {
   out('ave — agent-first video editor (JSON project -> frames / mp4)\n');
   for (const [name, c] of Object.entries(commands)) out(`  ${name.padEnd(9)} ${c.about}\n            ${c.usage.split('\n').join('\n            ')}\n`);
   out('exit codes: 0 ok · 1 invalid project or media · 2 bad command-line usage · 3 runtime failure (ffmpeg/browser)');
-  out('docs: docs/schema.md (project format), docs/cli.md, docs/extending.md');
+  out('docs: ave guide (for agents: start here), docs/schema.md (project format), docs/cli.md, docs/extending.md');
 }
 
 async function main(): Promise<number> {

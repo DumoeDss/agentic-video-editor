@@ -1,0 +1,129 @@
+# The work loop, step by step
+
+Commands are written `ave …`; run them as `node ave.mjs …` from the ave folder. Paths in a project are
+relative to the project file. Exit codes: 0 ok, 1 invalid project or media, 2 bad command line, 3 the
+renderer failed. Every command has `--json` for machine-readable output.
+
+## probe — know the media first
+
+```sh
+ave probe media/a.mp4 media/b.mov media/song.mp3
+```
+
+Read: duration, size, fps, whether there is audio, rotation, HDR. Plan clip lengths from it: a `video`
+clip longer than its media holds the last frame (a warning says by how much). Give `in` (the source
+in-point) to skip a slate or a bad start. Vertical phone video: a 1080×1920 canvas, or `fit: "contain"`
+on a landscape canvas.
+
+## write — start small, then grow
+
+```sh
+ave init film.json --width 1920 --height 1080 --fps 30
+```
+
+Or copy a recipe (`ave guide recipes`). Build the skeleton first — shots on a sequence track with their
+lengths — check it, then add titles, sound, transitions, grade. Small edits, checked one by one, beat a
+big file written in one go: errors come back with the JSON path, and a picture tells you what broke.
+
+## validate — the file is right
+
+```sh
+ave validate film.json
+ave info film.json
+```
+
+`validate` reports all errors at once, each with the JSON path, the value found and what is expected,
+plus the clip and track for context:
+
+```text
+error: tracks[0].clips[1].durration: unknown field "durration" (did you mean "duration"?)  [clip "title" (text) on track "main"]
+warning: audio: the mix is quiet: -24.8 LUFS integrated …; add "audio": {"loudness": -14} to normalize it
+```
+
+Usual fixes: "a transition needs a clip in the same track ending exactly where this clip starts" → make
+the two clips touch (the message gives the closest earlier clip's end); "media is only 6s long but the
+clip needs up to 8s" → shorten the clip or lower `in`; an unknown style or constant → the did-you-mean
+names it. `info` prints every clip's resolved start and end (beats,
+markers and sequences included) — use it to confirm timing before rendering anything.
+
+## frame — look at the picture
+
+```sh
+ave frame film.json --sheet auto -o out/sheet.png
+ave frame film.json --sheet 12 --waveform -o out/sheet.png
+ave frame film.json --at 1.2,4,7.5 -o out/moments.png
+ave frame film.json --time 4.2 --boxes -o out/f.png
+```
+
+`--sheet auto` takes one thumbnail just after every clip start and one in the middle of every transition,
+each labeled with why — the frames where things go wrong. `--waveform` adds the mixed audio under the
+sheet. `--boxes` draws every clip's box and the glyph area of texts; red boxes overlap or leave the canvas.
+`--time` gives full-size frames (repeat it or give a comma list). Frames are exact: what you see is what
+the render will be.
+
+Look for: text that is hard to read (bright or busy picture behind it), elements that collide, empty
+frames at transitions, a title that shows before its animation (HTML clips: see `ave guide checklist`),
+wrong crops (`fit`, `crop`, `anchor`).
+
+## layout — measure instead of guessing
+
+```sh
+ave layout film.json --time 4.2
+ave layout film.json --time 1,4.2,8 --json
+```
+
+Every visible clip with its box in canvas pixels after position, anchor, scale and groups, and the
+measured text (`ink` = where the glyphs really are). Warnings name overlaps and text past an edge, with
+the pixels. Fix by moving `position`, setting `anchor`, a smaller `fontSize`, or `maxWidth` to wrap.
+
+## audio — the sound, in numbers
+
+```sh
+ave audio film.json
+ave audio film.json --waveform out/wave.png
+```
+
+Read `output`: integrated loudness (target −14 LUFS for online video) and true peak (≤ −1 dBTP); the
+`levels` lanes show each track over time; `tracks` / `clips` give each one's loudness. Usual fixes: the
+whole mix quiet or loud → `"audio": { "loudness": -14 }` on the project; music covers the voice →
+`"duck": { "under": "voice", "amount": -12 }` on the music track, or volume keyframes; clicks or abrupt
+ends → `fadeIn` / `fadeOut` on the audio clip.
+
+## scope — grading by numbers (scope, color sample)
+
+```sh
+ave scope film.json --time 4.2
+ave scope film.json --time 4.2 --clip shot3
+ave scope film.json --time 4.2 --grade off
+ave color sample film.json --clip shot3 --time 4.2 --at 960,400,8,8
+ave frame film.json --time 4.2 --grade split -o out/ab.png
+```
+
+`luma` (black / median / peak, % of full scale), `clip` (pixels at full white / crushed black), `cast`
+(the color of shadows, midtones, highlights — "neutral" is the goal for a neutral scene), `skin`. Order of
+work: exposure and balance per shot (`offset`, `temperature`/`tint`) → black and white points (`lift`,
+`gain`) → contrast, saturation → a look on a second layer or an adjustment layer. `--grade split` shows
+before | after in one frame. Details: `docs/color.md`.
+
+## check — same frames everywhere
+
+```sh
+ave check film.json
+```
+
+Needed when the project has HTML, module or lyric motion clips (code that draws). It renders sample
+frames in two browsers, in order and shuffled, and compares them; `NOT deterministic` names the clip and
+frames. Usual causes: animation that depends on wall-clock time or on the previous frame, GSAP callbacks
+that write the page (`onUpdate`, `onComplete`), random numbers without a seed.
+
+## render — draft, then film
+
+```sh
+ave render film.json -o out/draft.mp4 --preview
+ave render film.json -o out/film.mp4
+ave render film.json -o out/part.mp4 --from 10 --to 20
+```
+
+`--preview` is half size with a fast encode: watch the timing and the sound. The full render uses several
+browsers in parallel; it prints warnings again (audio level, held frames). A human can follow along in the
+editor: `ave preview film.json` opens a page at `http://127.0.0.1:4870/` that reloads when the file changes.

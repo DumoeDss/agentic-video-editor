@@ -1,0 +1,392 @@
+# Recipes
+
+Minimal projects that pass `ave validate`; copy one, replace the media and the words. Media paths are
+relative to the project file (`media/clip.mp4` …). Every recipe is checked by the tests and rendered by
+the acceptance. One recipe: `ave guide recipes <id>`.
+
+Ids: `opening-title` · `lower-third` · `subtitles` · `beat-cut` · `picture-in-picture` · `split-screen` ·
+`ken-burns` · `duck-music` · `film-grade` · `film-look` · `data-chart` · `lyric-video` · `end-card`
+
+## opening-title — opening title over footage
+
+Title with an accent rule and a subtitle, over darkened footage. The group holds the times: change its
+`start`/`duration` to move or stretch everything.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "constants": { "accent": "#f5b942" },
+  "tracks": [
+    { "id": "bg", "type": "visual", "clips": [
+      { "id": "plate", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 5, "muted": true,
+        "filters": [{ "type": "brightness", "value": 0.55 }] }
+    ] },
+    { "id": "title", "type": "visual", "clips": [
+      { "id": "opening", "type": "group", "start": 0.3, "duration": 4.4, "fadeOut": 0.5, "clips": [
+        { "id": "open-title", "type": "text", "text": "光影之间 Between Light", "fontSize": 120, "fontWeight": 800,
+          "position": [960, 500], "shadow": { "color": "#00000099", "blur": 24, "offsetY": 4 },
+          "animIn": { "type": "chars", "duration": 1, "spread": 0.6 } },
+        { "id": "open-rule", "type": "shape", "size": [240, 6], "fill": "$accent", "position": [960, 600],
+          "scale": [{ "t": 0.4, "v": [0, 1] }, { "t": 1.1, "v": [1, 1], "ease": "easeOutCubic" }] },
+        { "id": "open-sub", "type": "text", "text": "一部关于城市的短片 · A SHORT FILM", "start": 0.7,
+          "fontSize": 40, "fontWeight": 500, "letterSpacing": 6, "color": "#ffffffd9", "position": [960, 660],
+          "animIn": { "type": "fade", "duration": 0.6 } }
+      ] }
+    ] }
+  ]
+}
+```
+
+The built-in title component `title-hero` does the same as one HTML clip (see `lower-third`).
+
+## lower-third — name and role
+
+A bar that grows, the name, the role. Names at 1080p: 56–72 px; roles 32–40 px. The shadow keeps them
+readable on bright footage.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "styles": {
+    "lt": { "align": "left", "anchor": [0, 0.5], "shadow": { "color": "#000000a0", "blur": 12, "offsetY": 2 } }
+  },
+  "tracks": [
+    { "id": "bg", "type": "visual", "clips": [
+      { "id": "interview", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 6 }
+    ] },
+    { "id": "lower-thirds", "type": "visual", "clips": [
+      { "id": "lt-guest", "type": "group", "start": 0.5, "duration": 4.5, "fadeOut": 0.4, "clips": [
+        { "id": "lt-bar", "type": "shape", "size": [8, 116], "fill": "#3b82f6", "anchor": [0, 0.5], "position": [150, 900],
+          "scale": [{ "t": 0, "v": [1, 0] }, { "t": 0.35, "v": [1, 1], "ease": "easeOutCubic" }] },
+        { "id": "lt-name", "type": "text", "style": "lt", "text": "嘉宾姓名", "fontSize": 64, "fontWeight": 800,
+          "position": [186, 872], "start": 0.15, "animIn": { "type": "slide", "direction": "right", "distance": 40, "duration": 0.5 } },
+        { "id": "lt-role", "type": "text", "style": "lt", "text": "职位 · Organization", "fontSize": 36, "fontWeight": 500,
+          "color": "#f1f5f9", "position": [188, 940], "start": 0.3, "animIn": { "type": "fade", "duration": 0.5 } }
+      ] }
+    ] }
+  ]
+}
+```
+
+Or a built-in title component (20 of them: `ave list components`): copy the folder
+`presets/titles/lt-bar/` of the ave folder to `components/lt-bar/` next to the project, then:
+
+```jsonc clip
+{ "id": "guest", "type": "html", "src": "components/lt-bar/clip.html", "start": 0.5, "duration": 5,
+  "vars": { "name": "嘉宾姓名", "role": "职位 · Organization", "accent": "#22c55e", "place": "left" } }
+```
+
+## subtitles — captions at the bottom
+
+One style, one clip per caption on a sequence track: each caption starts where the previous ends.
+`maxWidth` wraps long lines; the plate keeps them readable on any picture.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "styles": {
+    "sub": { "type": "text", "fontSize": 46, "fontWeight": 600, "maxWidth": 1500, "position": [960, 968],
+             "background": { "color": "#000000a6", "padding": [10, 22], "radius": 8 } }
+  },
+  "tracks": [
+    { "id": "bg", "type": "visual", "clips": [
+      { "id": "talk", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 6 }
+    ] },
+    { "id": "subs", "type": "visual", "sequence": true, "clips": [
+      { "id": "sub-1", "style": "sub", "start": 0.4, "duration": 2.2, "text": "我们花了三年，只为把一件事做好。" },
+      { "id": "sub-2", "style": "sub", "duration": 2.6, "text": "It took us three years to get one thing right." }
+    ] }
+  ]
+}
+```
+
+## beat-cut — cuts on the beat
+
+`bpm` + `beatOffset` (the time of the first downbeat in the song) make a grid; `"2b"` is two beats long,
+`"8b"` as an end is beat 8. A marker names the drop; the white flash sits on it.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "bpm": 120, "beatOffset": 0.1,
+  "markers": { "drop": "8b" },
+  "audio": { "loudness": -14 },
+  "tracks": [
+    { "id": "cuts", "type": "visual", "sequence": true, "clips": [
+      { "id": "c1", "type": "video", "src": "media/clip.mp4", "start": 0, "end": "8b", "muted": true },
+      { "id": "c2", "type": "video", "src": "media/clip2.mp4", "duration": "2b", "in": 1, "muted": true },
+      { "id": "c3", "type": "video", "src": "media/clip.mp4", "duration": "2b", "in": 2, "muted": true },
+      { "id": "c4", "type": "video", "src": "media/clip2.mp4", "duration": "4b", "in": 3, "muted": true,
+        "transitionIn": { "type": "zoom", "duration": 0.3 } }
+    ] },
+    { "id": "flash", "type": "visual", "clips": [
+      { "id": "drop-flash", "type": "color", "color": "#ffffff", "start": "@drop", "duration": "1b", "opacity": 0.8, "fadeOut": 0.45 }
+    ] },
+    { "id": "music", "type": "audio", "clips": [
+      { "id": "song", "type": "audio", "src": "media/music.mp3", "start": 0, "end": "16b", "fadeOut": 1 }
+    ] }
+  ]
+}
+```
+
+`ave info` prints every resolved time in seconds and frames. Cut on beats, not on every beat: shots of
+2–4 beats, a transition only where the music changes.
+
+## picture-in-picture — a second picture in a corner
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "main", "type": "visual", "clips": [
+      { "id": "screen", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 6 }
+    ] },
+    { "id": "pip", "type": "visual", "clips": [
+      { "id": "cam", "type": "video", "src": "media/clip2.mp4", "start": 0.5, "duration": 5, "muted": true,
+        "size": [560, 315], "anchor": [1, 1], "position": [1824, 1002], "radius": 18,
+        "filters": [{ "type": "dropShadow", "color": "#00000099", "blur": 24, "offsetY": 8 }],
+        "scale": [{ "t": 0, "v": 0.85 }, { "t": 0.4, "v": 1, "ease": "easeOutBack" }],
+        "fadeIn": 0.3, "fadeOut": 0.3 }
+    ] }
+  ]
+}
+```
+
+`anchor: [1, 1]` puts the box's bottom-right corner at `position` (inside the 5 % margin).
+
+## split-screen — two pictures side by side
+
+Each half is a video sized to half the frame; `fit` (default `cover`) crops the overflow. The 8 px gap
+shows the background. The right half slides in.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#0b0f17" },
+  "styles": {
+    "half": { "type": "video", "start": 0, "duration": 5, "muted": true, "size": [956, 1080] },
+    "tag": { "type": "text", "fontSize": 40, "fontWeight": 700, "start": 0.6, "duration": 4.4,
+             "background": { "color": "#000000a0", "padding": [8, 18], "radius": 6 } }
+  },
+  "tracks": [
+    { "id": "halves", "type": "visual", "clips": [
+      { "id": "left-shot", "style": "half", "src": "media/clip.mp4", "anchor": [0, 0.5], "position": [0, 540] },
+      { "id": "right-shot", "style": "half", "src": "media/clip2.mp4", "anchor": [1, 0.5],
+        "position": [{ "t": 0, "v": [2400, 540] }, { "t": 0.6, "v": [1920, 540], "ease": "easeOutCubic" }] }
+    ] },
+    { "id": "tags", "type": "visual", "clips": [
+      { "id": "tag-before", "style": "tag", "text": "之前 BEFORE", "position": [478, 980] },
+      { "id": "tag-after", "style": "tag", "text": "之后 AFTER", "position": [1442, 980] }
+    ] }
+  ]
+}
+```
+
+## ken-burns — slow moves on stills
+
+Start scaled above 1 so moving `position` never shows an edge; ease both ends; alternate the direction.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "photos", "type": "visual", "sequence": true, "clips": [
+      { "id": "p1", "type": "image", "src": "media/photo.jpg", "start": 0, "duration": 4,
+        "scale": [{ "t": 0, "v": 1.08 }, { "t": "end", "v": 1.2, "ease": "easeInOutSine" }],
+        "position": [{ "t": 0, "v": [1000, 560] }, { "t": "end", "v": [920, 520], "ease": "easeInOutSine" }] },
+      { "id": "p2", "type": "image", "src": "media/photo2.png", "duration": 4,
+        "scale": [{ "t": 0, "v": 1.2 }, { "t": "end", "v": 1.08, "ease": "easeInOutSine" }],
+        "transitionIn": { "type": "crossfade", "duration": 0.8 } }
+    ] }
+  ]
+}
+```
+
+## duck-music — music under a voice-over
+
+The music track goes down 12 dB while the voice track has sound; the master brings the mix to −14 LUFS.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "audio": { "loudness": -14 },
+  "tracks": [
+    { "id": "pic", "type": "visual", "clips": [
+      { "id": "shot", "type": "video", "src": "media/clip2.mp4", "start": 0, "duration": 8, "muted": true }
+    ] },
+    { "id": "voice", "type": "audio", "clips": [
+      { "id": "vo-1", "type": "audio", "src": "media/voice.wav", "start": 1.5 }
+    ] },
+    { "id": "music", "type": "audio", "duck": { "under": "voice", "amount": -12, "release": 0.6 }, "clips": [
+      { "id": "bgm", "type": "audio", "src": "media/music.mp3", "start": 0, "duration": 8, "fadeIn": 1, "fadeOut": 2 }
+    ] }
+  ]
+}
+```
+
+Check with `ave audio`: the `music` lane must drop while `voice` speaks; voice about 10 dB above the
+music. Without a voice track, keyframe the music: `"volume": [{ "t": 2.8, "v": 0.8 }, { "t": 3.2, "v": 0.25 }]`.
+
+## film-grade — one grade for the whole film
+
+Balance each shot on its own clip first (exposure `offset` in stops, `temperature`), then one adjustment
+layer on the top track for the look. Read `ave scope` before and after.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "shots", "type": "visual", "sequence": true, "clips": [
+      { "id": "s1", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 3, "muted": true,
+        "grade": [{ "type": "primary", "name": "match", "offset": [0, 0, 0, 0.15], "temperature": -6 }] },
+      { "id": "s2", "type": "video", "src": "media/clip2.mp4", "duration": 3, "muted": true }
+    ] },
+    { "id": "grade", "type": "visual", "clips": [
+      { "id": "look", "type": "adjustment", "start": 0, "duration": 6, "grade": [
+        { "type": "primary", "name": "base", "contrast": 1.08, "saturation": 0.95 },
+        { "type": "effect", "name": "look", "effect": "look", "look": "tealOrange", "amount": 0.35 }
+      ] }
+    ] }
+  ]
+}
+```
+
+## film-look — a filmic finish on live action
+
+A gentle print look, grain and a vignette on an adjustment layer; optional letterbox bars on top.
+Restraint: grain 0.1–0.25, vignette ≤ 0.3, look amount 0.3–0.5.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "shots", "type": "visual", "clips": [
+      { "id": "shot", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 6 }
+    ] },
+    { "id": "film", "type": "visual", "clips": [
+      { "id": "film-look", "type": "adjustment", "start": 0, "duration": 6,
+        "grade": [{ "type": "effect", "effect": "look", "look": "warmFilm", "amount": 0.4 }],
+        "filters": [{ "type": "filmGrain", "amount": 0.18, "size": 1.4 }, { "type": "lensVignette", "amount": 0.25 }] }
+    ] },
+    { "id": "bars", "type": "visual", "clips": [
+      { "id": "bar-top", "type": "shape", "size": [1920, 132], "fill": "#000000", "anchor": [0.5, 0], "position": [960, 0], "start": 0, "duration": 6 },
+      { "id": "bar-bottom", "type": "shape", "size": [1920, 132], "fill": "#000000", "anchor": [0.5, 1], "position": [960, 1080], "start": 0, "duration": 6 }
+    ] }
+  ]
+}
+```
+
+## data-chart — bars that grow, numbers that count
+
+Native shapes and counters: sharp at any size, deterministic, editable. `repeat` makes the four bars,
+values and labels from one template each (`vars`: one value per copy).
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#0b1020" },
+  "styles": {
+    "grow": { "anchor": [0.5, 1], "scale": [{ "t": 0, "v": [1, 0] }, { "t": 0.9, "v": [1, 1], "ease": "easeOutCubic" }] }
+  },
+  "tracks": [
+    { "id": "chart", "type": "visual", "clips": [
+      { "id": "chart-title", "type": "text", "text": "季度营收 Revenue (M)", "fontSize": 56, "fontWeight": 800,
+        "start": 0, "duration": 6, "position": [960, 160], "animIn": { "type": "slideUp", "duration": 0.6 } },
+      { "id": "axis", "type": "shape", "size": [1240, 4], "fill": "#475569", "position": [960, 862], "start": 0, "duration": 6 },
+      { "id": "bar-{n}", "type": "shape", "style": "grow", "fill": "#38bdf8", "radius": 6, "size": [160, 240],
+        "position": [570, 860], "start": 0.4, "end": 6,
+        "repeat": { "count": 4, "stagger": 0.15, "offset": [260, 0],
+                    "vars": { "size": [[160, 240], [160, 380], [160, 300], [160, 520]] } } },
+      { "id": "value-{n}", "type": "text", "fontSize": 44, "fontWeight": 800, "anchor": [0.5, 1],
+        "position": [570, 604], "start": 0.4, "end": 6,
+        "counter": { "from": 0, "to": 12.4, "decimals": 1, "duration": 0.9 },
+        "repeat": { "count": 4, "stagger": 0.15, "offset": [260, 0],
+                    "vars": { "position": [[570, 604], [830, 464], [1090, 544], [1350, 324]],
+                              "counter": [{ "from": 0, "to": 12.4, "decimals": 1, "duration": 0.9 },
+                                          { "from": 0, "to": 19.0, "decimals": 1, "duration": 0.9 },
+                                          { "from": 0, "to": 15.2, "decimals": 1, "duration": 0.9 },
+                                          { "from": 0, "to": 26.8, "decimals": 1, "duration": 0.9 }] } } },
+      { "id": "label-{n}", "type": "text", "text": "Q{n}", "fontSize": 36, "color": "#94a3b8",
+        "position": [570, 900], "start": 0.4, "end": 6, "repeat": { "count": 4, "offset": [260, 0] } }
+    ] }
+  ]
+}
+```
+
+A designed card instead: the built-in title components `card-bars`, `card-data`, `card-compare`
+(see `lower-third` for how to use one).
+
+## lyric-video — the text layer of a lyric MV
+
+`lyricMotion` draws timed lyric lines with the user's local lyric-motion engine (it must be set up:
+`ave guide choose`, lyric motion). The footage below is darkened so the lyrics read.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "bg", "type": "visual", "clips": [
+      { "id": "plate", "type": "video", "src": "media/clip2.mp4", "start": 0, "duration": 8, "muted": true,
+        "filters": [{ "type": "brightness", "value": 0.5 }] }
+    ] },
+    { "id": "lyrics", "type": "visual", "clips": [
+      { "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 8, "look": "noir", "seed": 7,
+        "lyrics": "[00:00.50]第一句歌词\n[00:03.20]第二句歌词\n[00:05.60]The third line" }
+    ] },
+    { "id": "song", "type": "audio", "clips": [
+      { "id": "track", "type": "audio", "src": "media/music.mp3", "start": 0, "duration": 8, "fadeOut": 1 }
+    ] }
+  ]
+}
+```
+
+Without the engine: one text clip per line, on the line's time, with a text animation.
+
+```jsonc clip
+[
+  { "id": "line-1", "type": "text", "text": "第一句歌词", "start": 0.5, "end": 3.1, "fontSize": 84, "fontWeight": 800,
+    "position": [960, 860], "animIn": { "type": "chars", "duration": 0.8 }, "animOut": { "type": "fade", "duration": 0.3 } },
+  { "id": "line-2", "type": "text", "text": "第二句歌词", "start": 3.2, "end": 5.5, "fontSize": 84, "fontWeight": 800,
+    "position": [960, 860], "animIn": { "type": "chars", "duration": 0.8 }, "animOut": { "type": "fade", "duration": 0.3 } }
+]
+```
+
+## end-card — closing card
+
+Thanks, a line, a logo; the scene fades out and the music with it.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "scenes", "type": "visual", "clips": [
+      { "id": "end", "type": "group", "start": 0, "duration": 5, "fadeOut": 0.8, "clips": [
+        { "type": "gradient", "gradient": { "type": "linear", "angle": 160,
+          "stops": [{ "offset": 0, "color": "#0f172a" }, { "offset": 1, "color": "#1e293b" }] } },
+        { "id": "end-thanks", "type": "text", "text": "谢谢观看", "fontSize": 110, "fontWeight": 800, "position": [960, 470],
+          "animIn": { "type": "blurIn", "duration": 0.8 } },
+        { "id": "end-line", "type": "text", "text": "THANKS FOR WATCHING", "fontSize": 34, "letterSpacing": 8,
+          "color": "#cbd5e1", "position": [960, 570], "start": 0.4, "animIn": { "type": "fade", "duration": 0.6 } },
+        { "id": "end-logo", "type": "image", "src": "media/logo.png", "size": [120, "auto"], "position": [960, 740],
+          "start": 0.8, "fadeIn": 0.4 }
+      ] }
+    ] },
+    { "id": "music", "type": "audio", "clips": [
+      { "id": "outro", "type": "audio", "src": "media/music.mp3", "start": 0, "duration": 5, "fadeOut": 1.5 }
+    ] }
+  ]
+}
+```
+
+Credits that roll: the built-in title component `credits-roll` (one line per credit, `role：name`).
