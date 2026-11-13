@@ -164,18 +164,31 @@ Checked by `node scripts/acceptance.ts` (lyric section) and `node scripts/lyric-
 same frame twice; 27 styles × layer mode, 6 styles in full mode, portrait 9:16, Chinese and Japanese
 lyrics with and without markup — all frames identical.
 
-Consequence of the per-frame shot copies: when the lyric is hidden for a moment *after* it was shown (end
-of some exits), decorations that follow the lyric fall back to the centre instead of staying where the
-lyric was last (the engine's own export renders frames in order and remembers it).
+Possible consequence of the per-frame shot copies: when the lyric is hidden for a moment *after* it was
+shown (end of some exits), decorations that follow the lyric could fall back to the centre instead of
+staying where the lyric was last (the engine's own export renders frames in order and remembers it; the
+chromatic ghost passes of the same frame usually provide the box). Measured against the engine's own
+in-order memory: styles noir, magenta, hud and caution, 510 frames each — no frame differs.
 
 ## Performance
 
-Per 1080p frame on the CPU (24 threads, other renders running at the same time, so absolute times vary
-±30 %), `node scripts/lyric-bench.ts`, 510 frames of 17 s:
+Measured on this machine (24 threads, Chrome 156, other renders running at the same time — absolute
+times vary by ±30 % from run to run, so both sides were run alternately, twice). Content: the
+feasibility study's clip — 4 lines of Japanese, style `noir`, text layer, 1920×1080, 246 frames.
 
-| | feasibility prototype | now |
+| per 1080p frame | feasibility prototype (module clip) | lyric motion clip |
 |---|---|---|
-| style `noir`, text layer | 35 ms render + 17 ms read-back, P95 245 ms | see the table in the report section below |
+| `init` (per worker) | 2.3–4.9 s | 0.27–0.34 s |
+| `render()` average / median / P95 | 39–42 ms / – / 170–200 ms | 18–19 ms / 2.3 ms / 83–93 ms |
+| read-back into the renderer | 18–20 ms (`getImageData`/`putImageData`) | a canvas copy |
+| same, all of ave's own speed-ups off (determinism measures on) | – | 35–42 ms, P95 172–234 ms |
+| `ave render`, 1 worker (wall) | 38–40 s | 21–33 s |
+| `ave render`, default workers (wall) | 40–56 s (2 workers: module clips) | 14–22 s (4 workers: CPU only) |
+| frames that depend on the rendering order | 1 of 246 (frame 160) | none |
+
+(`node scripts/lyric-bench.ts --seed 4242 --project '{"lang":"ja"}' --duration 8.2 --orders seq`; the
+prototype through the same kind of bench.) Blur-heavy styles gain most: style `transit`, frames
+380–470 of the example lyrics, 323 ms → 47 ms per frame (render + read-back).
 
 Where the time went and what changed (all without changing what the engine draws, except as noted):
 
@@ -216,8 +229,10 @@ any that is not to the local server.
 - Line-level times only (the engine has no word timing); karaoke-style word stamps are shown as text (warned).
 - Fonts: without the styles' typefaces installed or provided, the engine's fallback faces are used
   (validate lists them).
-- Decorations that follow the lyric go to the centre while the lyric is hidden after an exit (see
-  [determinism](#determinism)); blur tails differ by ≤ 3 levels from the engine's own rendering.
+- Decorations that follow the lyric could go to the centre while the lyric is hidden after an exit (see
+  [determinism](#determinism); not seen in the 4 styles measured); blur tails differ by ≤ 3 levels from
+  the engine's own rendering; in a text layer, events that draw nothing no longer square the alpha.
+- Some layouts draw their own plates or panels (a page, a sign, a screen) — opaque areas also in a text layer.
 - Morph transitions (`unify`) compute their glyph positions again in every frame of the morph (slower there).
 - Lyrics in a `lyricsFile` are edited in that file, not in the editor; style thumbnails are drawn in
   the preview page and take a moment.
