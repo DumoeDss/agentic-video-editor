@@ -62,7 +62,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   layout: { run: lazy('layout', 'layoutCmd'), usage: USAGE.layout, about: 'boxes of every visible clip at a time (text measured), with off-canvas / overlap warnings and texts hard to read on the picture behind them' },
   audio: { run: lazy('audio', 'audioCmd'), usage: USAGE.audio, about: 'loudness (LUFS), true peak, clipping, per-track/clip levels; export the mix (wav) and a waveform' },
   render: { run: lazy('render', 'renderCmd'), usage: USAGE.render, about: 'export an mp4 (use --preview for a fast low-res draft)' },
-  preview: { run: lazy('preview', 'previewCmd'), usage: USAGE.preview, about: 'start the read-only web preview (hot reload)' },
+  preview: { run: lazy('preview', 'previewCmd'), usage: USAGE.preview, about: 'open the editor in the browser: timeline, mixer, inspector, effects library, color page (edits are written to the file)' },
   list: { run: lazy('list', 'listCmd'), usage: USAGE.list, about: 'list registered transitions, effects, text animations, easings, clip types' },
   init: { run: lazy('init', 'initCmd'), usage: USAGE.init, about: 'write a starter project: minimal, or from a template (promo, interview, lyric-mv, data, vertical) with placeholder media' },
   import: { run: lazy('import', 'importCmd'), usage: USAGE.import, about: "turn a hyperframes registry component (or a local one) into an HTML-clip preset of a project or of this machine's library" },

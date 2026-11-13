@@ -4,8 +4,8 @@ A template is a complete, commented project with placeholder media: it renders a
 the media and the words to make your film.
 
 ```
-node ave.mjs list templates
-node ave.mjs init film.json --template promo        # film.json + media/ (placeholders) + components/ when used
+ave list templates
+ave init film.json --template promo                 # film.json + media/ (placeholders) + components/ when used
 ```
 
 | id | 中文 | what it is | canvas, length |

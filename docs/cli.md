@@ -1,6 +1,9 @@
 # CLI reference
 
-Run from the repository root: `node ave.mjs <command> …` (or `npm link` once, then `ave <command> …`).
+Commands are written `ave <command> …`: `npm link` in the ave folder (once) puts `ave` on the PATH. Without
+installing, run `node ave.mjs <command> …` in the ave folder, or `node <ave folder>/ave.mjs …` from anywhere
+(`npx ave …` works inside the folder too). `ave doctor` checks the machine; `ave --version` prints the
+version, the commit and the project schema version.
 Paths on the command line are relative to the current directory; media paths inside a project are
 relative to the project file.
 
@@ -15,12 +18,31 @@ media (nothing rendered) · `2` bad command-line usage (unknown flag, time outsi
 
 ---
 
+## doctor — is this machine ready?
+
+```
+ave doctor [--json] [--no-browser]
+```
+Checks Node (≥ 22.18), the npm packages, ffmpeg and ffprobe (and the H.264 / AAC encoders `render` needs),
+starts a headless Chrome/Edge (version, start time) and reads its WebGL renderer (hardware or software),
+the free space where the cache and the temp files go and on the system drive (`FAIL` below 0.5 GB, `WARN`
+below 5 GB for the cache / 2 GB for temp / 3 GB on the system drive — with what to do: free space,
+`AVE_CACHE_DIR`, `AVE_TMP_DIR`, `ave cache limit`), the optional parts (GSAP driver on/off, the lyric
+motion engine and its version, the default CJK fonts), whether the example media are generated, the
+preview port 4870 and the render daemon. Then **works here**: which commands and features this machine
+can run (`validate…`, `probe/audio/beats`, `frame/layout/preview`, `render`, fast GPU effects, HTML clips
+with GSAP, lyric motion clips). Exit 1 when something required is missing. `--no-browser` skips starting
+Chrome (faster; the picture features are then `?`). `--json`: `{ ok, version, commit, …, checks: [{ id,
+status: ok|warn|fail|info, detail, fix }], features }`.
+
+`ave --version` (`-V`): `ave 2.0.0 · commit 4ba6209 · project schema 1 · Node 24.15.0` (`--json` too).
+
 ## guide — the guide for AI agents
 
 ```
-node ave.mjs guide                       # the short version (docs/agent-guide.md)
-node ave.mjs guide --list                # topics and their sections
-node ave.mjs guide <topic> [<section>]   # docs/agent/<topic>.md, or one "## id — …" section of it
+ave guide                                # the short version (docs/agent-guide.md)
+ave guide --list                         # topics and their sections
+ave guide <topic> [<section>]            # docs/agent/<topic>.md, or one "## id — …" section of it
 ```
 Topics: `loop` (the work loop, step by step), `choose` (building blocks and their costs), `recipes`
 (13 projects to copy: `ave guide recipes lower-third`), `checklist` (before delivering), `fields` (the
@@ -31,7 +53,7 @@ acceptance renders every recipe with real media.
 ## validate
 
 ```
-node ave.mjs validate <project.json> [--no-audio-check] [--json]
+ave validate <project.json> [--no-audio-check] [--json]
 ```
 Checks structure (every field, unknown fields, types, ranges), media (existence, kind), timing,
 keyframe order, transitions, styles/constants — **all in one run**: every track, clip, group child and
@@ -60,7 +82,7 @@ the first time); `--no-audio-check` skips that.
 ## info
 
 ```
-node ave.mjs info <project.json> [--json]
+ave info <project.json> [--json]
 ```
 Timeline summary: canvas, duration (seconds and frames), fonts, and for every track every clip with
 id, type, start–end seconds, duration, frame range, source file with in/out points and speed, text
@@ -71,7 +93,7 @@ endFrame source{file,in,out,speed,mediaDuration} text animIn animOut filters ani
 ## probe
 
 ```
-node ave.mjs probe <media...> [--json]
+ave probe <media...> [--json]
 ```
 ```
 E:\…\clip-720p30.mp4: video, 1280x720, 30 fps, 8s, video h264 yuv420p, audio aac 48000Hz 1ch
@@ -96,13 +118,13 @@ every decoded frame by a bar code in the picture):
 ## frame — still frames and contact sheets
 
 ```
-node ave.mjs frame <project.json> --time <t> [--time <t> …] -o <out.png> [--suffix] [--scale s] [--boxes] [--grid [--grid-step px]] [--hash] [--json] [--no-daemon]
-node ave.mjs frame media/a.mp4 --time 2 --grid -o out/a-grid.png               # source pixel coordinates, for crop.rect
-node ave.mjs frame <project.json> --sheet <N> -o <sheet.png> [--from t] [--to t] [--cols c] [--width px] [--waveform] [--boxes] [--json]
-node ave.mjs frame <project.json> --every <sec> -o <sheet.png> [--from t] [--to t] …
-node ave.mjs frame <project.json> --at 1,4.0,10.967 -o <sheet.png> …          # chosen times on one sheet
-node ave.mjs frame <project.json> --sheet auto -o <sheet.png> [--waveform] …    # first frame, clip starts, transition midpoints, last frame
-node ave.mjs frame media/a.mp4 --sheet auto -o a.png                          # a media file as it is (12 frames over it)
+ave frame <project.json> --time <t> [--time <t> …] -o <out.png> [--suffix] [--scale s] [--boxes] [--grid [--grid-step px]] [--hash] [--json] [--no-daemon]
+ave frame media/a.mp4 --time 2 --grid -o out/a-grid.png                        # source pixel coordinates, for crop.rect
+ave frame <project.json> --sheet <N> -o <sheet.png> [--from t] [--to t] [--cols c] [--width px] [--waveform] [--boxes] [--json]
+ave frame <project.json> --every <sec> -o <sheet.png> [--from t] [--to t] …
+ave frame <project.json> --at 1,4.0,10.967 -o <sheet.png> …                   # chosen times on one sheet
+ave frame <project.json> --sheet auto -o <sheet.png> [--waveform] …             # first frame, clip starts, transition midpoints, last frame
+ave frame media/a.mp4 --sheet auto -o a.png                                   # a media file as it is (12 frames over it)
 ```
 - **A media file** instead of a project — footage, a song (a dark frame with `--waveform`), the mp4 a render
   made: it is shown as it is (its size, fps and length; a project of its own in `<cache>/media-projects`).
@@ -159,15 +181,15 @@ node ave.mjs frame media/a.mp4 --sheet auto -o a.png                          # 
 send it the job and finish in ~0.7–1.2 s (contact sheet of 16 frames ~1 s). It re-reads the project file
 on every call, is replaced automatically when the tool's sources change, and exits after 10 idle
 minutes. `--no-daemon` (or `AVE_NO_DAEMON=1`) renders in-process with a fresh Chrome instead (~3.5–4 s);
-both paths produce identical pixels. `node ave.mjs daemon status|stop` inspects/stops it.
+both paths produce identical pixels. `ave daemon status|stop` inspects/stops it.
 
 Typical cost without the daemon: ~2 s to start Chrome + ~0.1 s per 1080p frame + ~1.5 s Chrome shutdown.
 
 ## layout — boxes and collisions
 
 ```
-node ave.mjs layout <project.json> --time <t> [--time <t> …] [--all] [--no-contrast] [--no-lyric-contrast] [--json]
-node ave.mjs layout <project.json> --every <sec> [--all] [--no-contrast] [--no-lyric-contrast] [--json]      # sample the whole film: only the problems
+ave layout <project.json> --time <t> [--time <t> …] [--all] [--no-contrast] [--no-lyric-contrast] [--json]
+ave layout <project.json> --every <sec> [--all] [--no-contrast] [--no-lyric-contrast] [--json]               # sample the whole film: only the problems
 ```
 Every clip visible at the time, in draw order (groups indented), with its box on the canvas after
 position/anchor/scale/rotation/groups, the **measured** text size and the area its glyphs actually cover
@@ -230,7 +252,7 @@ frame 30 @ 00:01.000 — 4 visible clip(s), canvas 1280×720
 ## audio — levels without rendering pictures
 
 ```
-node ave.mjs audio <project.json | media> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]
+ave audio <project.json | media> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]
 ```
 A media file (a song, a video, the mp4 a render made) is measured as it is, to its end — a project is
 measured **up to its duration** (the end of its last picture, or `duration`).
@@ -275,7 +297,7 @@ warning: audio: the mix is quiet: -24.8 LUFS integrated, …; add "audio": {"lou
 ## beats — tempo, downbeat, sections and hits of a song
 
 ```
-node ave.mjs beats <audio or video file> [--accents <n>] [--json]
+ave beats <audio or video file> [--accents <n>] [--json]
 ```
 Reads the sound (offline, deterministic) and prints the tempo, the first downbeat (`beatOffset`), the
 number of beats and bars, the sections (bar lines where loudness and timbre change), the strongest
@@ -314,7 +336,7 @@ check by ear or on `ave frame <song> --sheet 8 --waveform`. `--json` adds every 
 ## render — mp4
 
 ```
-node ave.mjs render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t]
+ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t]
                     [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json] [-q]
 ```
 - H.264 (yuv420p, BT.709, `+faststart`) + AAC 48 kHz stereo. Projects without audio get a silent track (`--no-audio` for none).
@@ -356,15 +378,15 @@ error: render failed in worker 1 of 1, frame 20 (batch 16–23): module clip "sc
   clip frame 20 (project frame 20) and again after re-initializing the module. The GPU ran out of memory or its driver was reset; …
 ```
 
-(Before round 4, every uploaded frame stayed in the render browser's blob storage — 3.1 MB per 1080p
+(Earlier versions kept every uploaded frame in the render browser's blob storage — 3.1 MB per 1080p
 frame — until Chrome's 2 GB cap made the next upload fail with `TypeError: Failed to fetch`, after ~690
 frames in one worker. The pages now read each upload's answer and collect garbage every ~48 MB; the
 browser's memory stays flat.)
 
-## preview — read-only web preview
+## preview — the editor in the browser
 
 ```
-node ave.mjs preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]
+ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]
 ```
 Prints `preview: http://127.0.0.1:4870/` and keeps running (Ctrl+C to stop). The page shows the
 frame, play/pause (with the mixed audio), frame stepping, a time ruler and every track's clips
@@ -392,7 +414,7 @@ its errors while the last valid version stays on screen).
   `server disconnected — retrying`, and the page reconnects (1 s … 8 s backoff) and reloads by itself.
 - Narrow windows: the control bar stays on one line; the key hint is hidden below 980 px.
 
-### Editing (round 5: mixing)
+### Editing
 
 The page is an editor: **every edit is a rewrite of the project file**, and the file stays the only
 truth — an agent can keep editing the same file at the same time.
@@ -439,13 +461,13 @@ Handling (timeline):
 - **Several clips**: the inspector offers *Gain* (dB, curves keep their shape), *Move by* and delete.
 - **Master**: the *Master* button: loudness target (off / −14 / −16 / −23 / custom), true-peak ceiling,
   limiter on/off.
-- **Clips (5C)**: drag a clip to move it (snaps to clip edges, the playhead, markers and beats; Alt
+- **Clips**: drag a clip to move it (snaps to clip edges, the playhead, markers and beats; Alt
   turns snapping off; moves keep time expressions), drag its edges to trim (left edge also moves the
   media in-point). Overlapping picture clips of a track are stacked in sub-lanes.
-- **Picture (5C)**: click an element to select it; drag to move (Shift: one axis; snaps to the center
+- **Picture**: click an element to select it; drag to move (Shift: one axis; snaps to the center
   lines), corner handles scale, the top handle rotates (Shift: 15° steps); double-click a text to edit
   it in place (Ctrl+Enter saves, Esc cancels). Keyframed properties get a key at the playhead.
-- **Inspector (5C)**: timing, transform (◆ = key at the playhead, ◇ = animate), text / color / shape /
+- **Inspector**: timing, transform (◆ = key at the playhead, ◇ = animate), text / color / shape /
   media fit / module parameters, the sound of audible clips.
 - **Add**: *+ Clip* (text, color, shape, media from disk) at the playhead on the selected picture
   track; *+ Track*; drop a media file on the picture. Media files are copied into `assets/` next to the
@@ -458,7 +480,7 @@ Handling (timeline):
 - **Layout**: drag the line above the editor (its height) and the left edge of the side panel (its
   width); both are remembered. The page reloads itself when the preview server is restarted or
   updated (it never keeps running an old script or an old undo history).
-- **Library (7C)**: the *Library* tab next to *Inspector* lists every transition and effect (GPU and
+- **Library**: the *Library* tab next to *Inspector* lists every transition and effect (GPU and
   2D alike), the text animations and the title components ([titles.md](titles.md)): a text animation
   drops onto a text clip, a title component onto a picture track (copied into the project). Search box (name,
   description, category), kind chips, category chips (they stay at the top while the list scrolls);
@@ -472,11 +494,11 @@ Handling (timeline):
   **Click** a card = apply to the selection (a selected cut, or the clip after it, gets the transition;
   a selected clip gets the effect; with nothing selected an effect becomes an adjustment layer at the
   playhead on the top picture track).
-- **Transitions on the timeline (7C)**: a bow-tie marker over each cut with a `transitionIn` (label =
+- **Transitions on the timeline**: a bow-tie marker over each cut with a `transitionIn` (label =
   type). Click selects it (inspector: type, duration, alignment, easing, parameters with keyframes,
   remove); drag a marker **edge** = duration, drag its **body** = alignment (before the cut `end`, on
   it `center`, after it `start`).
-- **Effects on clips (7C)**: clips with filters show an `fx` badge (count). The inspector's *Effects*
+- **Effects on clips**: clips with filters show an `fx` badge (count). The inspector's *Effects*
   list per clip/group/adjustment layer: on/off checkbox (`"enabled": false`, kept in the file),
   ↑/↓ = order (the chain runs top to bottom), ✕ = delete, *+ Effect* menu; parameters are sliders with
   ◆/◇ keyframe buttons like the transform. Adjustment layers are drawn hatched and have opacity
@@ -504,7 +526,7 @@ How edits are written:
 ## scope — video scopes as an image and as numbers
 
 ```
-node ave.mjs scope <project.json> --time <t> [--time <t> …] [-o scopes.png] [--kind waveform,parade,vector,histogram]
+ave scope <project.json> --time <t> [--time <t> …] [-o scopes.png] [--kind waveform,parade,vector,histogram]
                    [--region x,y,w,h | --clip <id>] [--grade off] [--json] [--no-daemon]
 ```
 The frame as rendered (Rec.709 output): waveform (Y′ %), RGB parade, vectorscope (75 %/100 % targets,
@@ -517,7 +539,7 @@ region, summary }] }`. Details and the hue convention: [color.md](color.md#scope
 ## color sample — a color traced through a grade
 
 ```
-node ave.mjs color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--suggest-qualifier [--layer n]] [--json]
+ave color sample <project.json> --clip <id> --time <t> --at x,y[,w,h] [--suggest-qualifier [--layer n]] [--json]
 ```
 The average color of an area (canvas px) as the clip's grade sees it: input, after every active layer
 (display %, Y′, hue angle, saturation; not clipped; the layer's key there when it has a qualifier or
@@ -529,8 +551,8 @@ layer n, which sees the colors the layers before it made); `"suggestedQualifier"
 ## lut — .cube files
 
 ```
-node ave.mjs lut info <file.cube> [--json]
-node ave.mjs lut export <project.json> --clip <id> -o <out.cube> [--layers a-b] [--time t] [--size 33] [--input <space>] [--skip-spatial] [--json]
+ave lut info <file.cube> [--json]
+ave lut export <project.json> --clip <id> -o <out.cube> [--layers a-b] [--time t] [--size 33] [--input <space>] [--skip-spatial] [--json]
 ```
 `info`: what a `.cube` holds (1D / 3D / shaper sizes, input ranges, output range, how far it moves a color).
 `export`: a clip's grade layers baked into a 3D `.cube` by the render engine (input: the clip's color space
@@ -542,10 +564,10 @@ the line to choose `--size`. Accuracy and the `lut` grade layer: [color.md](colo
 ## list
 
 ```
-node ave.mjs list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|templates] [<name> …] [--names] [--project p.json] [--json]
-node ave.mjs list effects softBlur          # one entry (several names: several entries)
-node ave.mjs list blurDissolve              # a name alone: looked up in every list
-node ave.mjs list effects --names           # only the names, one line
+ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|templates] [<name> …] [--names] [--project p.json] [--json]
+ave list effects softBlur                   # one entry (several names: several entries)
+ave list blurDissolve                       # a name alone: looked up in every list
+ave list effects --names                    # only the names, one line
 ```
 A whole list is long (`list effects` is ~19 KB of text, ~65 KB as JSON): look up the names with `--names`,
 then the one you need by name. A name that is not there exits 1 with the closest one (`"softblr" is not
@@ -572,8 +594,8 @@ workers.
 ## fonts — the fonts of this machine and of a project
 
 ```
-node ave.mjs fonts [<text>] [--json]                 # installed families (names containing <text>) with their files
-node ave.mjs fonts --project <project.json> [--json] # the fonts of its text clips and where each comes from
+ave fonts [<text>] [--json]                          # installed families (names containing <text>) with their files
+ave fonts --project <project.json> [--json] # the fonts of its text clips and where each comes from
 ```
 The installed families are read from the system font folders (Windows: `%WINDIR%\Fonts` and the user's
 fonts; macOS: `/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`; Linux: `/usr/share/fonts`,
@@ -589,7 +611,7 @@ list a font file in `"fonts"` — one whose license allows that (open fonts do; 
 ## check — determinism self-check
 
 ```
-node ave.mjs check <project.json> [--frames N] [--scale s] [--json]
+ave check <project.json> [--frames N] [--scale s] [--json]
 ```
 Renders `N` (default 24) frames spread over the film plus the first, second, middle and last frame of
 every module and HTML clip, in **two separate Chrome processes** — one in time order, one shuffled —
@@ -603,9 +625,9 @@ See [html-clips.md](html-clips.md#determinism-rules) and [modules.md](modules.md
 ## import — hyperframes components as HTML-clip presets
 
 ```
-node ave.mjs import hyperframes <name | file.html | folder> [--from <folder>] [--project <project.json> | --library] [--id <id>]
+ave import hyperframes <name | file.html | folder> [--from <folder>] [--project <project.json> | --library] [--id <id>]
                                 [--font "Family=file.ttf"]... [--allow-asset-hosts] [--force] [--no-verify] [--json]
-node ave.mjs import hyperframes --list [text] [--json]
+ave import hyperframes --list [text] [--json]
 ```
 Fetches a component from the public hyperframes registry (only the registry is contacted, with nothing
 personal in the requests) or reads it from a local folder / file, refuses what ave cannot run (WebGL,
@@ -617,7 +639,7 @@ the frame is its poster), and keeps its license and attribution files. Everythin
 ## daemon
 
 ```
-node ave.mjs daemon [status|stop] [--json]
+ave daemon [status|stop] [--json]
 ```
 Shows or stops the warm render daemon used by `frame` and `render` (see above): `status` lists its
 warm render browsers (kind, in use or free).
@@ -625,10 +647,10 @@ warm render browsers (kind, in use or free).
 ## cache
 
 ```
-node ave.mjs cache [status]                      # size per kind
-node ave.mjs cache clear [vframes|vindex|probe|audio|bundle|tmp|all]
-node ave.mjs cache prune                         # evict least-recently-used frame folders now
-node ave.mjs cache limit [5GB]                   # show / set the extracted-frames limit
+ave cache [status]                               # size per kind
+ave cache clear [vframes|vindex|probe|audio|bundle|tmp|all]
+ave cache prune                                  # evict least-recently-used frame folders now
+ave cache limit [5GB]                            # show / set the extracted-frames limit
 ```
 Extracted video frames (`.cache/vframes`, one folder per video version) are the cache that grows: the
 least recently used folders are evicted when it exceeds the limit (default 5 GB; `AVE_CACHE_LIMIT` or
@@ -639,7 +661,7 @@ Old page bundles are pruned automatically (newest 6 kept). Evicted frames are re
 ## gpu
 
 ```
-node ave.mjs gpu [--json]
+ave gpu [--json]
 ```
 Which WebGL implementation headless Chrome uses for [module clips](modules.md) and [GPU transitions/effects](shaders.md), measured by starting
 it with each setup. Example (RTX 3080, Windows):
@@ -655,8 +677,8 @@ pixels on every machine.
 ## init
 
 ```
-node ave.mjs init <new-project.json> [--width 1920] [--height 1080] [--fps 30] [--force]
-node ave.mjs init <new-project.json> --template <id> [--force]     # ave list templates
+ave init <new-project.json> [--width 1920] [--height 1080] [--fps 30] [--force]
+ave init <new-project.json> --template <id> [--force]              # ave list templates
 ```
 Without a template: a small valid starter project (gradient background + animated title). With one
 (`promo`, `interview`, `vertical`, `data`, `lyric-mv`, or `blank` = the starter): its commented project, the

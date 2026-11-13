@@ -4,8 +4,9 @@
 gives the same frames. You never drag anything: every change is an edit of the file, and you check every
 change by looking at rendered frames and reading the tool's numbers.
 
-Run commands as `node ave.mjs …` in the ave folder, or `node <ave folder>/ave.mjs …` from anywhere
-(written `ave …` below). This page is the short version; the rest is one command away:
+Commands are `ave …` (installed with `npm link` in the ave folder; without installing: `node ave.mjs …`
+there, or `node <ave folder>/ave.mjs …`). `ave doctor` says what works on this machine. This page is the
+short version; the rest is one command away:
 
 | `ave guide <topic>` | what is in it |
 |---|---|

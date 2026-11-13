@@ -7,7 +7,7 @@
 - 同名替换：把新文件用同样的名字放进 `media/`（或工程里写的位置），编辑器自动重新载入。
 - 换文件名：把片段的 `"src"` 改成新文件（路径相对于工程文件）。
 - 素材比片段短时，最后一帧会定格，校验会警告差多少秒；把片段改短，或者用 `"in"`（素材入点，秒）从更早的地方开始。
-- 先看素材：`node ave.mjs frame media/a.mp4 --sheet auto -o a.png` 直接给一段视频出联系表（不需要工程），`node ave.mjs audio media/song.mp3` 量一首歌的响度。
+- 先看素材：`ave frame media/a.mp4 --sheet auto -o a.png` 直接给一段视频出联系表（不需要工程），`ave audio media/song.mp3` 量一首歌的响度。
 - 慢放（`"speed"` 小于 1）有顿挫感时，给视频片段加 `"frameBlend": true`：每一帧由前后两帧按比例混合，更顺滑、稍软。
 - 竖拍的手机视频放进横屏工程：`"fit": "contain"`（完整显示，两边透明）或 `"cover"`（铺满，裁掉多余部分，默认）。
 
@@ -34,9 +34,9 @@
 { "start": "@drop", … }                                                   // 放在标记处
 ```
 
-配乐的速度和第一个强拍不用自己量：`node ave.mjs beats media/music.mp3` 会给出速度、第一个强拍、段落、最强的重音，以及最后一记重音和它的尾音（从哪里开始衰减、哪里低了 20 dB、哪里归于静音），并直接打印可以填进工程的 `bpm`、`beatOffset` 和 `markers`。
+配乐的速度和第一个强拍不用自己量：`ave beats media/music.mp3` 会给出速度、第一个强拍、段落、最强的重音，以及最后一记重音和它的尾音（从哪里开始衰减、哪里低了 20 dB、哪里归于静音），并直接打印可以填进工程的 `bpm`、`beatOffset` 和 `markers`。
 
-把镜头放在依次排列的轨道上（`"sequence": true`），每个镜头的长度用拍子写，切点自然落在拍点上。拖动片段时也会吸附到拍点。`node ave.mjs info 工程.json` 会列出每个时间换算成的秒数和帧号。
+把镜头放在依次排列的轨道上（`"sequence": true`），每个镜头的长度用拍子写，切点自然落在拍点上。拖动片段时也会吸附到拍点。`ave info 工程.json` 会列出每个时间换算成的秒数和帧号。
 
 ## 压低配乐（人声、旁白下）
 
@@ -53,35 +53,35 @@
 1. 先逐个镜头平衡：曝光（偏移）、色温色调，看示波器的偏色读数（命令行 `ave scope` 的 cast 一行）回到中性。
 2. 再定黑白点和对比度、饱和度。
 3. 最后风格：在画面轨道之上、字幕轨道之下放一个调整图层，加一级校色和风格层，整片一致。
-4. 「分屏」对比调色前后；命令行 `node ave.mjs scope 工程.json --time 4` 给出数字化的读数。
+4. 「分屏」对比调色前后；命令行 `ave scope 工程.json --time 4` 给出数字化的读数。
 
 胶片感：调整图层上 `look`（warmFilm 等，强度 0.3–0.5）、`filmGrain`（0.1–0.25）、`lensVignette`（≤ 0.3）。宁淡勿浓。
 
 把一个片段的调色导出成 LUT，给别的软件用（中间调细节这类要看邻近像素的部分 LUT 装不下，用 `--skip-spatial` 略过）：
 
 ```
-node ave.mjs lut export 工程.json --clip shot1 -o look.cube --size 65
-node ave.mjs lut info look.cube
+ave lut export 工程.json --clip shot1 -o look.cube --size 65
+ave lut info look.cube
 ```
 
 只调画面的一部分（天空、肤色、背景压暗）：在调色页加一层，用「限定器」的「吸管」框选要调的颜色，或在「窗口」页加一个形状；「键」切到「黑白」检查选区干不干净。命令行同样可以：先让取样给出限定器，粘贴进层里，再导出键看一眼：
 
 ```
-node ave.mjs color sample 工程.json --clip shot1 --time 4 --at 600,300,80,80 --suggest-qualifier
-node ave.mjs frame 工程.json --time 4 --matte shot1:1 -o key.png
+ave color sample 工程.json --clip shot1 --time 4 --at 600,300,80,80 --suggest-qualifier
+ave frame 工程.json --time 4 --matte shot1:1 -o key.png
 ```
 
 ## 用标题组件
 
-效果库的「标题组件」里拖一个到画面轨道上，在属性面板改文字、颜色、位置和「整体大小」。命令行：`node ave.mjs list components` 列出全部，把 `presets/titles/<名称>/` 复制到工程旁的 `components/<名称>/`，再加一个 `"type": "html"` 片段。
+效果库的「标题组件」里拖一个到画面轨道上，在属性面板改文字、颜色、位置和「整体大小」。命令行：`ave list components` 列出全部，把 `presets/titles/<名称>/` 复制到工程旁的 `components/<名称>/`，再加一个 `"type": "html"` 片段。
 
 ## 竖屏
 
-用竖屏模板 `node ave.mjs init 片子.json --template vertical`（1080×1920），或把 `canvas` 改成 `{ "width": 1080, "height": 1920, "fps": 30 }`。
+用竖屏模板 `ave init 片子.json --template vertical`（1080×1920），或把 `canvas` 改成 `{ "width": 1080, "height": 1920, "fps": 30 }`。
 
 手机应用会遮住画面的边缘：顶部约 250 像素（状态栏、频道标签）、底部约 400 像素（账号、文案、音乐）、右侧约 150 像素（点赞、评论、分享按钮）。文字和标志放在 x 60–930、y 250–1520 之内，居中的一行以 x 495 为中心；正文至少 48 像素，标题 90–160 像素。
 
-横拍的素材放进竖屏有三种常见做法（`node ave.mjs guide recipes vertical-crop` 等给出完整工程）：
+横拍的素材放进竖屏有三种常见做法（`ave guide recipes vertical-crop` 等给出完整工程）：
 
 - 满屏裁切：`"crop": { "aspect": "box", "center": [0.4, 0.5] }` 取出和画面同比例的一块，`center` 加关键帧就是缓慢平移；
 - 模糊背景加居中画面：同一段视频放两次，下层模糊变暗铺满，上层 1080×608 完整显示；
@@ -92,17 +92,17 @@ node ave.mjs frame 工程.json --time 4 --matte shot1:1 -o key.png
 ## 导出
 
 ```
-node ave.mjs render 工程.json -o 成片.mp4               # 成片
-node ave.mjs render 工程.json -o 小样.mp4 --preview     # 半尺寸、快速编码
-node ave.mjs render 工程.json -o 片段.mp4 --from 10 --to 20
+ave render 工程.json -o 成片.mp4                        # 成片
+ave render 工程.json -o 小样.mp4 --preview              # 半尺寸、快速编码
+ave render 工程.json -o 片段.mp4 --from 10 --to 20
 ```
 
 导出时会再报告一次警告（定格、响度），没有警告再交付。交付前直接检查成片文件本身：
 
 ```
-node ave.mjs frame 成片.mp4 --every 1 --width 240 -o 检查.png
-node ave.mjs audio 成片.mp4
-node ave.mjs layout 工程.json --every 1
+ave frame 成片.mp4 --every 1 --width 240 -o 检查.png
+ave audio 成片.mp4
+ave layout 工程.json --every 1
 ```
 
 第三条按秒抽样整部片子，列出重叠、出画和难以看清的文字。

@@ -1,7 +1,7 @@
 # 编辑器
 
 ```
-node ave.mjs preview 工程.json [--port 4870] [--open]
+ave preview 工程.json [--port 4870] [--open]
 ```
 
 编辑器是一个本机网页。**每一次操作都直接写进工程文件**，文件就是唯一的真相：没有「保存」按钮，也不会丢改动。别人（或 AI agent）同时改了这个文件，编辑器会自动重新载入；你的改动只要不碰同一个值，就会和对方的改动合并。
@@ -125,4 +125,4 @@ node ave.mjs preview 工程.json [--port 4870] [--open]
 
 ![新建工程](img/new-project.jpg)
 
-模板说明见 [templates.md](../templates.md)；命令行用 `node ave.mjs init 文件.json --template promo` 效果相同。
+模板说明见 [templates.md](../templates.md)；命令行用 `ave init 文件.json --template promo` 效果相同。

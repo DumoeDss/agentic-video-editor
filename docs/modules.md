@@ -147,7 +147,7 @@ the promise resolves. To get the same picture in the preview, in `ave frame` and
 
 Projects with module clips run headless Chrome **with the GPU** (WebGL through ANGLE/Direct3D 11 on
 Windows); all other projects keep the GPU off, so their pixels never depend on it. Check with
-`node ave.mjs gpu`:
+`ave gpu`:
 
 ```
 projects with module clips   AVE_GPU=hardware  HARDWARE  ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002216) Direct3D11 vs_5_0 ps_5_0, D3D11)

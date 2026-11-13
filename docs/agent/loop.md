@@ -1,6 +1,7 @@
 # The work loop, step by step
 
-Commands are written `ave …`; run them as `node ave.mjs …` from the ave folder. Paths in a project are
+Commands are written `ave …` (without installing: `node ave.mjs …` in the ave folder); `ave doctor` checks
+the machine (ffmpeg, Chrome/Edge, GPU, disk space) and lists what works. Paths in a project are
 relative to the project file. Exit codes: 0 ok, 1 invalid project or media, 2 bad command line, 3 the
 renderer failed. Every command has `--json` for machine-readable output.
 

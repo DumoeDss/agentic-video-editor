@@ -12,16 +12,19 @@
 
 ```
 npm install
-node ave.mjs help
+npm link
+ave doctor
 ```
 
-能看到命令列表就装好了。下面的命令都在 ave 的文件夹里运行；在别的文件夹也可以，把 `ave.mjs` 写成完整路径即可。
+`npm install` 装好依赖，`npm link` 把 `ave` 命令装到系统里（只需一次），`ave doctor` 检查 ffmpeg、浏览器、显卡、磁盘空间等是否就绪，并列出这台机器上能用哪些功能；有问题时每一项都写了下一步怎么做。
+
+不想安装 `ave` 命令时，在 ave 的文件夹里把下面的 `ave …` 写成 `node ave.mjs …`（在别的文件夹里写 `node <ave 文件夹>/ave.mjs …`），效果一样。示例工程用到的素材由脚本生成：第一次用示例前运行一次 `npm run assets`。
 
 ## 2. 用模板新建一个工程
 
 ```
-node ave.mjs list templates
-node ave.mjs init 我的片子/片子.json --template promo
+ave list templates
+ave init 我的片子/片子.json --template promo
 ```
 
 `promo` 是产品宣传片模板：五个按拍子排列的场景、压在暗色衬底上的字幕、整片调色、配乐的最后一个重音正好落在落版上。命令会写出：
@@ -34,7 +37,7 @@ node ave.mjs init 我的片子/片子.json --template promo
 ## 3. 打开编辑器
 
 ```
-node ave.mjs preview 我的片子/片子.json --open
+ave preview 我的片子/片子.json --open
 ```
 
 浏览器里会打开编辑器（默认地址 `http://127.0.0.1:4870/`）。界面语言跟随浏览器，右上角可以切换中文 / English。
@@ -68,8 +71,8 @@ node ave.mjs preview 我的片子/片子.json --open
 编辑器里看完一遍之后，用命令行再做两件事：
 
 ```
-node ave.mjs frame 我的片子/片子.json --sheet auto --waveform -o 我的片子/检查.png
-node ave.mjs audio 我的片子/片子.json
+ave frame 我的片子/片子.json --sheet auto --waveform -o 我的片子/检查.png
+ave audio 我的片子/片子.json
 ```
 
 第一条生成一张联系表：第一帧（封面）、每个镜头开始、每个转场中间和最后一帧各一张缩略图，下面是声音波形——一眼看出哪里文字看不清、哪里切得不对。
@@ -81,7 +84,7 @@ node ave.mjs audio 我的片子/片子.json
 ## 7. 导出
 
 ```
-node ave.mjs render 我的片子/片子.json -o 我的片子/成片.mp4
+ave render 我的片子/片子.json -o 我的片子/成片.mp4
 ```
 
 先要快速看一遍可以加 `--preview`（半尺寸、快速编码）。导出完会再报告一次警告（比如素材不够长导致画面定格），没有警告就可以交付了。
@@ -90,4 +93,4 @@ node ave.mjs render 我的片子/片子.json -o 我的片子/成片.mp4
 
 - [编辑器](editor.md)：每个面板的用法
 - [常见任务](tasks.md)：卡点、调色、标题组件、竖屏……
-- 让 AI 来剪：把 `node ave.mjs guide` 的输出交给 agent
+- 让 AI 来剪：把 `ave guide` 的输出交给 agent

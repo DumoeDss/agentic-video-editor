@@ -56,6 +56,7 @@ test('manual: its commands parse', async () => {
       for (const l of b[1].split('\n')) {
         const c = l.replace(/\s+#.*$/, '').trim();
         if (c.startsWith('node ave.mjs ')) lines.push([f, c]);
+        else if (c.startsWith('ave ')) lines.push([f, `node ave.mjs ${c.slice(4)}`]);
       }
   assert.ok(lines.length >= 10, `${lines.length} commands`);
   const failures: string[] = [];

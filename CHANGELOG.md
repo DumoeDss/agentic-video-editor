@@ -1,0 +1,111 @@
+# Changes
+
+For people who use ave: what is new, and what behaves differently. **⚠** marks a change that can make an
+existing project, script or habit work differently. Commands are written `ave …` (`node ave.mjs …`
+without installing).
+
+## 2.0.0 — the next tagged version (after the last color grading stage)
+
+### ⚠ Behaves differently
+
+- **`ave frame --sheet auto`** now starts with the first frame (labelled `first frame (cover)`) and ends
+  with the last frame (`last frame`); with `--from/--to` those of the range. Sheets have up to two more
+  thumbnails, and scripts that count them or read the labels see the new ones.
+- **`ave validate` has new warnings** (exit code unchanged, still 0): a transition that needs source frames
+  a video does not have (its first/last frame would be held); a text font that is neither installed nor in
+  the project's `"fonts"`; a font stack of an HTML clip nothing on this machine provides; a crop window whose
+  aspect differs from the clip box so that `fit` cuts it again (> 10 %) or stretches it; a crop rectangle past
+  the source or a crop that leaves nothing. New **errors**: two ways of cropping mixed in one `crop`.
+  New **notes** (stderr, after the `ok` line; `notes` in `--json`): text fonts only this machine has.
+- **`ave layout`**: findings with a scrim (a fill running edge to edge), with a picture enlarged past both
+  edges, or with a clip marked `"decorative": true` are no longer listed as problems — they are counted on one
+  line (`--all` lists them; `--json`: `warnings` holds the problems only, `folded` the rest). It now also
+  renders the frames with text to check **readability** (text clips, the texts inside HTML clips and title
+  components, lyric motion layers) — slower; `--no-contrast` skips it. `--every` lists each problem once,
+  at the first sampled frame it shows, with the times it recurs; the problem count counts it once.
+- **`ave list <word>`**: a word that is not a list name is looked up as an entry name in every list (it
+  used to be an error); unknown names exit 1 with the closest match.
+- **Resident processes**: `ave frame`, `ave render` and `ave preview` use a **render daemon** — a background
+  ave process with warm headless browsers (up to 4 per kind of project) that exits after 10 idle minutes
+  (`ave daemon status | stop`; `--no-daemon` per command). `ave preview` starts the render browsers and renders
+  the title components' previews in the background at start (`AVE_PRERENDER=off`).
+- **Motion blur** now also applies to a crop that pans or zooms (before, only position, scale, rotation and
+  opacity counted as movement): projects with `motionBlur` and an animated `crop` render differently.
+- **HTML clips use GSAP** (an optional npm dependency under a proprietary license) as their default
+  animation driver when a document uses GSAP; `AVE_GSAP=off` or `npm install --omit=optional` switches it off.
+- **The editor follows the browser's language** (简体中文 / English, switchable); scripts that drove it by
+  its English texts use the `data-*` hooks instead (docs/i18n.md).
+- **Legacy effects and transitions** (`wipe`, `slide`, `blur`, `grain`, `vignette`, …) still work but are
+  hidden from the library; `ave list` marks them `legacy` with their replacement.
+- **The `vertical` template** shows its hook line from frame 0 (the cover) and keeps text inside the feeds'
+  safe area (x 60–930, y 250–1520).
+- **Version numbers**: the package goes from 0.1.0 to 2.0.0 (the `v1.0` tag was 0.1.0); `ave --version`.
+
+### New for agents and scripts
+
+- **`ave guide`** — the guide for AI agents: the work loop, choosing building blocks, 17 recipes (including
+  three for landscape footage in vertical films), the project fields on one page, a checklist before
+  delivering (safe areas, sizes, effect levels, the first and last frame); `ave guide ref <doc> [heading]`
+  prints the full reference. Every command and project in it is checked by the tests.
+- **`ave doctor`** — is this machine ready, and which features work here (Node, packages, ffmpeg and its
+  encoders, Chrome/Edge and its GPU, free disk space with loud warnings, GSAP, the lyric engine, fonts).
+- **`ave beats <song>`** — tempo, first downbeat, sections, the strongest hits and the ending (the last
+  strong hit, where its tail holds, is 20 dB down, is silent), with `bpm` / `beatOffset` / `markers` to paste.
+- **`ave fonts`** — installed font families with their files; `--project`: where each font of a project
+  comes from.
+- **`ave frame`, `ave audio`, `ave scope` take a media file** (footage, a song, a rendered mp4) without a
+  project. `ave frame --grid` draws a pixel grid with coordinates; `--sheet` stays under 8000 px / 40 MP.
+- **`ave audio`**: each short clip's loudest 0.4 s against the rest of the mix in LU (how loud an effect sits
+  over the music); each track's loudest 3 s and 0.4 s in the measured span.
+- **`ave list <kind> <name>`**, `--names`.
+- **`ave init --template`** (promo, interview, vertical, data, lyric-mv) with placeholder media.
+- **`ave check`** renders sample frames in two separate browsers and names the module or HTML clip whose
+  frames differ (determinism).
+- `ave info` shows audio clips' volume in dB and their crossfades; `ave render` shows no rate or ETA until
+  the first frames are out.
+
+### New in projects
+
+- **Crop** by a source rectangle (`"rect": [x, y, w, h]`) or by an aspect and a center (`"aspect": "box"`,
+  `"center"`, `"zoom"` — keyframe the center for a pan).
+- **`"decorative": true`** on any visual clip: left out of the layout and readability checks.
+- **`"frameBlend": true`** on slowed-down video: the two source frames around each output frame, blended.
+- **Color grading**: `grade` layers (primary, curves and hue curves, `.cube` LUTs, looks, effects) on clips,
+  groups and adjustment layers, each limited by **qualifiers and windows** (keys); input color spaces
+  (camera log curves) into an ACEScct working space; `ave scope`, `ave color sample` (`--suggest-qualifier`),
+  `ave lut info | export`, `ave frame --matte`, `--grade off | split`; the editor's color page.
+- **GPU transitions and effects**: 41 WebGL transitions and 31 WebGL effects next to the canvas ones,
+  adjustment layers, motion trail, your own `.glsl` files.
+- **HTML clips** (HTML/CSS/SVG as a layer) with replaceable animation drivers, variables editable in the
+  editor, 20 built-in **title components** and 16 **text animation presets**; `ave import hyperframes` turns
+  registry components into presets.
+- **Module clips**: `"gpu": false` for CPU-only modules; module bundles cached on disk.
+- **Lyric motion clips** (`"type": "lyricMotion"`), drawn by the user's local copy of the JIZURA engine
+  (not part of ave; THIRD_PARTY_NOTICES.md).
+- Machine-local settings in `ave.config.json` (`AVE_CONFIG`): the lyric engine folder, the library folder.
+
+### Editor
+
+- Effects library with drag and drop (transitions, effects, text animations, title components, imported
+  components), hover previews, transition markers on the timeline, per-clip effect lists.
+- Color page: wheels, curves, LUT layers, qualifiers (range bars, eyedropper), windows with handles on the
+  picture, the key view.
+- Lyric motion inspector (style picker, line markers); *New…* from a template; resizable panels; the
+  interface in 简体中文 and English.
+
+### Fixed
+
+- Long renders no longer fail after ~690 frames in one worker (browser blob storage); lost WebGL contexts
+  are recovered or explained; cut uploads are retried.
+- The acceptance's memory sampling tells "not measured" from "0 MB".
+
+## 1.0 — 2026-11-13 (tag `v1.0`, package 0.1.0)
+
+The JSON project format with groups, sequences, styles, constants, keyframes, beat grid and markers, masks,
+3D tilt, nested compositions and `repeat`; text with CJK line breaking and rich runs; the canvas renderer
+shared by every page; exact video frames from an ffprobe index; parallel mp4 export; the audio mix with
+envelopes, fades, crossfades, pan, EQ, compressor, ducking and loudness normalization with a true-peak
+limiter; `validate`, `info`, `probe`, `frame` (sheets, `--boxes`, `--waveform`), `layout`, `audio`,
+`render`, `preview`, `list`, `init`, `gpu`, `cache`, `daemon`; module clips (your own ES module, 2D or
+WebGL); the browser editor with the timeline, the mixer, on-canvas
+editing, the inspector and undo.

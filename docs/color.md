@@ -396,12 +396,12 @@ it, so a number read on the vectorscope can be written into the project as it is
 ## Scopes, `ave scope` and `ave color sample`
 
 ```
-node ave.mjs scope film.json --time 4 -o scopes.png               # waveform, RGB parade, vectorscope, histogram + numbers
-node ave.mjs scope film.json --time 4 --clip shot3 --json          # only that clip's box on screen
-node ave.mjs scope film.json --time 4 --region 800,300,300,300     # a face, a sky …
-node ave.mjs scope film.json --time 4 --grade off                  # the same frame without any grade
-node ave.mjs color sample film.json --clip shot3 --time 4 --at 960,400,8,8   # one area, layer by layer
-node ave.mjs frame film.json --time 4 --grade split -o ab.png     # left: without grades, right: graded
+ave scope film.json --time 4 -o scopes.png                        # waveform, RGB parade, vectorscope, histogram + numbers
+ave scope film.json --time 4 --clip shot3 --json                   # only that clip's box on screen
+ave scope film.json --time 4 --region 800,300,300,300              # a face, a sky …
+ave scope film.json --time 4 --grade off                           # the same frame without any grade
+ave color sample film.json --clip shot3 --time 4 --at 960,400,8,8            # one area, layer by layer
+ave frame film.json --time 4 --grade split -o ab.png              # left: without grades, right: graded
 ```
 
 `ave scope` prints, per frame (text; `--json` has the same as numbers):
@@ -472,8 +472,8 @@ the same pictures `ave scope` writes.
 ## `ave lut`: info and export
 
 ```
-node ave.mjs lut info looks/print.cube [--json]
-node ave.mjs lut export film.json --clip shot3 -o looks/shot3.cube [--layers 0-1] [--time 4.2] [--size 33|65] [--input slog3-sgamut3cine] [--skip-spatial]
+ave lut info looks/print.cube [--json]
+ave lut export film.json --clip shot3 -o looks/shot3.cube [--layers 0-1] [--time 4.2] [--size 33|65] [--input slog3-sgamut3cine] [--skip-spatial]
 ```
 
 - `info`: sizes, input ranges, output range per channel and how far the LUT moves a color.

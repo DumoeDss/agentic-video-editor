@@ -8,13 +8,13 @@ Nothing from the registry is part of ave: an import is something you do on your 
 component keeps its license and attribution files.
 
 ```
-node ave.mjs import hyperframes --list [text]                      # the registry's items (one request, cached a day)
-node ave.mjs import hyperframes caption-pill-karaoke               # -> this machine's library
-node ave.mjs import hyperframes bottom-up-letters --project p.json # -> components/ next to p.json
-node ave.mjs import hyperframes caption-pill-karaoke --font "Poppins=fonts/Poppins-Bold.ttf" --force
-node ave.mjs import hyperframes my-comp --from E:\work\hf-project  # a local folder (see below)
-node ave.mjs import hyperframes E:\work\comp.html                  # a local file
-node ave.mjs list components [--project p.json]                    # imported components
+ave import hyperframes --list [text]                               # the registry's items (one request, cached a day)
+ave import hyperframes caption-pill-karaoke                        # -> this machine's library
+ave import hyperframes bottom-up-letters --project p.json # -> components/ next to p.json
+ave import hyperframes caption-pill-karaoke --font "Poppins=fonts/Poppins-Bold.ttf" --force
+ave import hyperframes my-comp --from E:\work\hf-project           # a local folder (see below)
+ave import hyperframes E:\work\comp.html                           # a local file
+ave list components [--project p.json]                             # imported components
 ```
 
 | option | |

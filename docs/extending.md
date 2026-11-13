@@ -24,7 +24,7 @@ Rules that keep rendering deterministic (preview == export, frame N always ident
 - Lengths in params are canvas pixels; multiply by `scale` (transitions) or `env.scale` (effects) when drawing on device pixels.
 - Give every param a default with `.default(...)` when one makes sense; use `z.enum([...])` for choices so typos get a did-you-mean.
 
-After adding a plugin: `node ave.mjs list` shows it, `npm test` must stay green, and render one frame to look at it.
+After adding a plugin: `ave list` shows it, `npm test` must stay green, and render one frame to look at it.
 
 ---
 

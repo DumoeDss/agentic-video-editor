@@ -8,7 +8,7 @@ The project file is the single source of truth. Rendering is a pure function of
 - All times are **seconds** (numbers). Clip boundaries are snapped to whole frames (`round(t × fps)`); `ave info` prints the exact frames.
 - All lengths are **canvas pixels** (the coordinate system of `canvas.width × canvas.height`, origin top-left, y down). Render scale (`--scale`, `--preview`) is applied on top and does not change the project.
 - Media paths (`src`) are relative to the folder of the project file (absolute paths also work; Windows paths with spaces or Chinese characters are fine).
-- Run `node ave.mjs list` to see every registered transition, filter, text animation, easing and clip type **with their parameters and defaults** — that list is generated from the code and is always current.
+- Run `ave list` to see every registered transition, filter, text animation, easing and clip type **with their parameters and defaults** — that list is generated from the code and is always current.
 
 Contents: [minimal example](#minimal-annotated-example) · [project](#project) · [tracks](#tracks) · [common clip fields](#common-fields-of-visual-clips) · [animatable values & keyframes](#animatable-values-and-keyframes) · [**groups (scenes) & sequences**](#groups-scenes-and-sequences) · [**styles & constants**](#styles-and-constants) · [clip types](#clip-types) · [text](#text) · [**rich text**](#rich-text-runs) · [transitions](#transitions) · [filters](#filters--effects) · [audio](#audio) · [**master: loudness & limiter**](#master-audio-loudness-normalization-and-limiter) · [complete example](#complete-example) · [**worked example: the promo with scenes**](#worked-example-the-promo-rewritten-with-scenes) · [validation rules](#validation-rules-checked-beyond-field-types)
 
@@ -381,7 +381,7 @@ full picture (`"full"`); `look` = the engine's style (`ave list lyric-looks`), `
 
 The clip box is the text block (plus padding when there is a background); `position`/`anchor` place that box. Left-aligned lower third: `"align": "left", "anchor": [0, 0.5], "position": [160, 900]`.
 
-Text animations (`node ave.mjs list text-animations` for all params):
+Text animations (`ave list text-animations` for all params):
 
 | type | unit | what it does |
 |---|---|---|
@@ -683,9 +683,9 @@ mix exactly as before (bit-identical).
 `examples/demo.json` is a complete 15 s project using almost every feature (gradient background with animated angle, crossfade/slide/wipe/fadeBlack/zoom, cropped rounded picture-in-picture with shadow, a growing lower-third bar, local font with stroke/shadow/gradient fill, Chinese typewriter, wrapped word-by-word caption, SVG logo, music ducked under a voice-over, sound effects, video speed change and its own audio). `examples/transitions.json` shows every transition in a row. Render them with:
 
 ```
-node ave.mjs info examples/demo.json
-node ave.mjs frame examples/demo.json --sheet 16 -o out/demo-sheet.png
-node ave.mjs render examples/demo.json -o out/demo.mp4
+ave info examples/demo.json
+ave frame examples/demo.json --sheet 16 -o out/demo-sheet.png
+ave render examples/demo.json -o out/demo.mp4
 ```
 
 ## Worked example: the promo rewritten with scenes
@@ -722,7 +722,7 @@ absolute) rewritten with the new features. Structure:
 | colour the JSON on the code card | impossible | runs with styles `k` / `s` / `n` |
 | whole-scene transition (cards and texts move with the background) | impossible (only the background track transitions) | `transitionIn` on the scene group |
 
-The rewrite renders the same scenes (`node ave.mjs frame examples/promo-grouped.json --sheet auto -o
+The rewrite renders the same scenes (`ave frame examples/promo-grouped.json --sheet auto -o
 out/sheet.png`); differences are intended: number+title are one text, the code is coloured, scene
 transitions move the whole scene, and `"audio": {"loudness": -14}` brings the mix from −24.8 to −14 LUFS.
 
