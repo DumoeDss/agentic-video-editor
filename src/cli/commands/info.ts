@@ -104,7 +104,12 @@ export async function infoCmd(argv: string[]): Promise<number> {
   for (const f of p.fonts) out(`font     "${f.family}" ${f.weight} ${f.style} <- ${path.relative(dir, p.assets[f.asset].path)}`);
   if (p.timing) {
     const t = p.timing;
-    if (t.bpm) out(`beats    ${t.bpm} bpm = ${fmtSec(60 / t.bpm)}s per beat, ${t.beatsPerBar} beats per bar, beat 0 at ${fmtSec(t.beatOffset)}s`);
+    if (t.beats?.length) {
+      const b = t.beats;
+      const step = (i0: number, i1: number) => (b[Math.min(b.length - 1, i1)] - b[i0]) / (Math.min(b.length - 1, i1) - i0);
+      const bpmAt = (i: number) => 60 / step(Math.max(0, Math.min(b.length - 2, i)), Math.max(0, Math.min(b.length - 2, i)) + 8);
+      out(`beats    beat map: ${b.length} beats (beat 0 at ${fmtSec(b[0])}s, last at ${fmtSec(b[b.length - 1])}s), ${t.beatsPerBar} beats per bar; tempo ${bpmAt(0).toFixed(1)} → ${bpmAt(b.length - 9).toFixed(1)} bpm`);
+    } else if (t.bpm) out(`beats    ${t.bpm} bpm = ${fmtSec(60 / t.bpm)}s per beat, ${t.beatsPerBar} beats per bar, beat 0 at ${fmtSec(t.beatOffset)}s`);
     for (const [k, v] of Object.entries(t.markers)) out(`marker   @${k} = ${fmtSec(v)}s (frame ${Math.round(v * p.fps)})`);
   }
   const pad = (s: string, n: number) => (s.length >= n ? s + ' ' : s + ' '.repeat(n - s.length));

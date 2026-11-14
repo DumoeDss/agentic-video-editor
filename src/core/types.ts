@@ -177,7 +177,7 @@ export interface RProject {
   /** default motion blur for moving clips (project field "motionBlur") */
   motionBlur?: { samples: number; shutter: number } | null;
   /** beat grid and markers (seconds) when the project declares them */
-  timing?: { bpm?: number; beatOffset: number; beatsPerBar: number; markers: Record<string, number> };
+  timing?: { bpm?: number; beatOffset: number; beatsPerBar: number; markers: Record<string, number>; beats?: number[] };
   /** uses GPU transitions/effects (here or in a nested composition): rendered with WebGL */
   gpu?: boolean;
   /** has HTML clips (here or in a nested composition) */

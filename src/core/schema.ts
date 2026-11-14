@@ -110,6 +110,8 @@ export function schemas() {
     bpm: z.number().positive().max(999).optional(),
     beatOffset: z.number().optional(),
     beatsPerBar: z.number().int().min(1).max(32).optional(),
+    /** beat map: the time (s) of every beat, beat 0 = the first downbeat (ave beats --project writes it) */
+    beats: z.array(z.number().min(0)).min(2).optional(),
     /** named points in time: seconds or a time expression ("16b", "@intro+2b") */
     markers: z.record(z.string().regex(/^[A-Za-z_][\w-]*$/), z.union([z.number().min(0), z.string().min(1)])).optional(),
     fonts: z.array(z.unknown()).optional(),

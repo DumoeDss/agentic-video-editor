@@ -274,6 +274,16 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
 
   // ---------------------------------------------------------------- beat grid, markers, clip references
   const grid: BeatGrid = { bpm: input.bpm, offset: input.beatOffset ?? 0, beatsPerBar: input.beatsPerBar ?? 4, fps };
+  if (Array.isArray(input.beats)) {
+    const bm: number[] = input.beats;
+    const bad = bm.findIndex((t, i) => i > 0 && !(t > bm[i - 1]));
+    if (bad > 0) err(['beats', bad], `the beat map must rise: beat ${bad} (${fmtSec(bm[bad])}s) is not after beat ${bad - 1} (${fmtSec(bm[bad - 1])}s)`);
+    else {
+      grid.map = bm;
+      if (input.beatOffset !== undefined && Math.abs(input.beatOffset - bm[0]) > 1 / fps)
+        warn(['beatOffset'], `"beatOffset" (${input.beatOffset}) is not the first beat of "beats" (${bm[0]}): beat and bar times ("8b", "2bar") follow "beats"; "bpm"/"beatOffset" are only used where a fixed grid is needed (lyric motion "beatSync")`);
+    }
+  }
   const refs: TimeRefs = { markers: new Map(), clips: new Map() };
   for (const [name, v] of Object.entries((input.markers ?? {}) as Record<string, number | string>)) {
     try {
@@ -283,9 +293,9 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     }
   }
   /** evaluate a time expression, reporting problems at `path` */
-  const timeOf = (expr: string, kind: 'position' | 'length', path: PropertyKey[]): number | undefined => {
+  const timeOf = (expr: string, kind: 'position' | 'length', path: PropertyKey[], anchor?: number): number | undefined => {
     try {
-      return evalTime(expr, kind, grid, refs);
+      return evalTime(expr, kind, grid, refs, anchor);
     } catch (e) {
       if (!(e instanceof TimeExprError)) throw e;
       err(path, e.message);
@@ -387,7 +397,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       const speed: number = c.speed ?? 1;
       const inPt: number = c.in ?? 0;
       let end: RelEnd = null;
-      const dur: number | undefined = typeof c.duration === 'string' ? timeOf(c.duration, 'length', [...path, 'duration']) : c.duration;
+      const dur: number | undefined = typeof c.duration === 'string' ? timeOf(c.duration, 'length', [...path, 'duration'], start !== undefined ? absStart + start : undefined) : c.duration;
       if (typeof c.duration === 'string' && (dur === undefined || dur <= 0)) {
         if (dur !== undefined) err([...path, 'duration'], `"${c.duration}" = ${fmtSec(dur)}s; a duration must be > 0`);
         plan.skip = true;
@@ -845,8 +855,8 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     tracks,
     master,
   };
-  if (input.bpm !== undefined || refs.markers.size)
-    project.timing = { bpm: input.bpm, beatOffset: grid.offset, beatsPerBar: grid.beatsPerBar, markers: Object.fromEntries(refs.markers) };
+  if (input.bpm !== undefined || grid.map || refs.markers.size)
+    project.timing = { bpm: input.bpm, beatOffset: grid.offset, beatsPerBar: grid.beatsPerBar, markers: Object.fromEntries(refs.markers), ...(grid.map ? { beats: grid.map } : {}) };
   const mb = input.motionBlur;
   if (mb === true) project.motionBlur = { samples: 8, shutter: 0.5 };
   else if (mb && typeof mb === 'object') project.motionBlur = { samples: mb.samples ?? 8, shutter: mb.shutter ?? 0.5 };

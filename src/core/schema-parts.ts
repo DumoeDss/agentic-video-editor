@@ -307,18 +307,19 @@ const sizeDim = z.union([z.number().positive(), z.literal('auto')], {
 export const REL_END_RE = /^end(?:\s*-\s*(\d*\.?\d+))?$/;
 
 /**
- * Time expression: terms joined by + / -, e.g. "8b", "2bar+1b", "@drop-2b", "@title.end+0.3", "45f".
+ * Time expression: terms joined by + / -, e.g. "8b", "2bar+1b", "@drop-2b", "@title.end+0.3", "45f"; a
+ * position may end in "~b" / "~bar" / "~8" / "~16" (snapped to the nearest grid point).
  * Checked term by term in resolve (src/core/timeexpr.ts).
  */
 const TERM = String.raw`(@[A-Za-z_][\w-]*(\.(start|end))?|\d*\.?\d+(s|f|b|bar|bars)?)`;
-export const TIME_EXPR_RE = new RegExp(String.raw`^\s*[-+]?\s*${TERM}(\s*[-+]\s*${TERM})*\s*$`);
+export const TIME_EXPR_RE = new RegExp(String.raw`^\s*[-+]?\s*${TERM}(\s*[-+]\s*${TERM})*\s*(~(b|bar|8|16))?\s*$`);
 const timeExpr = z.string().regex(TIME_EXPR_RE);
 
 const endSchema = z.union([z.number().positive(), z.string().regex(REL_END_RE), timeExpr], {
   error: (iss: any) =>
     typeof iss.input === 'number'
       ? `must be > 0, got ${preview(iss.input)}`
-      : `"end" must be seconds (number), "end" / "end-0.5" (relative to the end of the enclosing group), or a time like "8b", "2bar+1b", "@marker", "@clip.end+0.5", got ${describeGot(iss.input)}`,
+      : `"end" must be seconds (number), "end" / "end-0.5" (relative to the end of the enclosing group), or a time like "8b", "2bar+1b", "@marker", "@clip.end+0.5", "14.9~b" (snapped to the nearest beat), got ${describeGot(iss.input)}`,
 });
 
 const durationSchema = z.union([z.number().positive(), timeExpr], {
@@ -330,7 +331,7 @@ const startSchema = z.union([z.number().min(0), z.string().regex(REL_END_RE), ti
   error: (iss: any) =>
     typeof iss.input === 'number'
       ? `must be >= 0, got ${preview(iss.input)}`
-      : `"start" must be seconds >= 0, "end-0.5" (inside a group: that long before the group ends), or a time like "8b", "2bar+1b", "@marker", "@clip.end+0.5", got ${describeGot(iss.input)}`,
+      : `"start" must be seconds >= 0, "end-0.5" (inside a group: that long before the group ends), or a time like "8b", "2bar+1b", "@marker", "@clip.end+0.5", "14.9~b" (snapped to the nearest beat), got ${describeGot(iss.input)}`,
 });
 
 /**

@@ -15,6 +15,8 @@ import { FFMPEG } from './ffmpeg.ts';
 export const BEAT_RATE = 22050;
 const N = 1024;
 const HOP = 256;
+/** hop of the onset features (samples at BEAT_RATE) */
+export const BEAT_HOP = HOP;
 
 export interface BeatAnalysis {
   duration: number;
@@ -63,7 +65,7 @@ export function decodeMono(file: string): Promise<Float32Array> {
 }
 
 /** In-place radix-2 FFT. */
-function fft(re: Float64Array, im: Float64Array): void {
+export function fft(re: Float64Array, im: Float64Array): void {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
@@ -99,7 +101,7 @@ function fft(re: Float64Array, im: Float64Array): void {
 const BANDS = 12;
 
 /** Per frame: spectral flux (all, low end), energy, a band vector (timbre). */
-function features(x: Float32Array) {
+export function features(x: Float32Array) {
   const frames = Math.max(1, Math.floor(x.length / HOP));
   const win = new Float64Array(N).map((_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
   const bins = N / 2;
@@ -150,7 +152,7 @@ function features(x: Float32Array) {
 }
 
 /** x − its centered moving average (2w + 1 frames), half-wave rectified, scaled to a maximum of 1. */
-function detrend(x: Float64Array, w: number): Float64Array {
+export function detrend(x: Float64Array, w: number): Float64Array {
   const pre = new Float64Array(x.length + 1);
   for (let i = 0; i < x.length; i++) pre[i + 1] = pre[i] + x[i];
   const out = new Float64Array(x.length);
