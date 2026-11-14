@@ -5,23 +5,32 @@
 //
 //   node storyboard.mjs draft film.json --analysis analysis/song.json --scene art/scene.json --lyrics lyrics/mv.lrc
 //                       [--title "…"] [--artist "…"] [--text motion|plain] -o storyboard.json
-//   node storyboard.mjs fill storyboard.json            (after correcting "part" / "from" / "to": the rest again)
+//   node storyboard.mjs fill storyboard.json [--force]  (after correcting "part" / "from" / "to": the rest again)
 //   node storyboard.mjs apply storyboard.json film.json
-//   node storyboard.mjs check film.json [--storyboard storyboard.json] [--window 20]
+//   node storyboard.mjs check film.json [--storyboard storyboard.json] [--window 20] [--no-words]
 //
+// The order: draft → correct the parts → fill → change any field by hand → apply → check → (render, pin the
+// worst lines with `ave lyric pin`) → apply again. Every step can be run again at any time:
 // draft: cuts the song into shots of about 8 bars at the section lines of `ave beats --write`, names each part
 //   (intro, verse, pre, chorus, interlude, bridge, last-chorus, outro — from where the lyrics are and which
-//   lines repeat), and gives every part its default composition, camera move, palette and lyric look. Prints
-//   the table. Edit storyboard.json if a part is named wrong or you want another choice (the fields are listed
-//   in the file's "help").
+//   lines repeat), and gives every part its default composition, camera move, palette, lyric look and text
+//   colour — the composition chosen so that the words fit a quiet area of the picture (art/scene.json "quiet",
+//   measured by scenery.mjs). Prints the table. Writes a new storyboard: run it once.
+// fill: the same defaults again after you corrected the parts. A field fill set is remembered in the shot's
+//   "auto"; a field you changed since is yours and stays (marked * in the table). --force sets them all again.
 // apply: rewrites the film's tracks from the storyboard (camera, parallax layers, palettes, particles, beat
-//   kicks, flashes, lyrics, title and end cards, grain). Keeps canvas, beats, markers, styles.
+//   kicks, flashes, lyrics in the shots' quiet areas — with a soft scrim where none is big enough — title and
+//   end cards, grain). Keeps canvas, beats, markers, styles. The lyric engine's allow / deny / pinned lines come
+//   from the storyboard's "lyricEngine"; lines pinned in film.json since (ave lyric pin) are copied there first.
 // check: renders the picture without lyrics at 1/8 size and measures what a viewer feels: the longest time the
 //   picture stays the same (composition and colour), the first and last frames, how different the choruses
-//   look from the verses. Prints PASS / FAIL per rule with the times to look at.
+//   look from the verses; renders the lyrics every 2 s with and without the words and finds words on busy or
+//   bright places; names lines cut where a lyric clip ends, and pickups (lines that start before their part).
+//   Prints PASS / FAIL per rule with the times to look at.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { bestBox, cellAt, decodePng, detailOf, lumaOf } from './scenery/quiet.mjs';
 
 // ------------------------------------------------------------------ small helpers
 
@@ -80,10 +89,13 @@ function readLrc(file) {
     for (const s of stamps) lines.push({ time: Number(s[1]) * 60 + Number(s[2]), text, raw: body, kime: /!\s*(\|.*)?$/.test(body) });
   }
   lines.sort((a, b) => a.time - b.time);
-  const key = (t) => t.replace(/[\s、。，,.!?！？・…ー〜~「」『』()（）]/g, '');
   const count = new Map();
-  for (const l of lines) count.set(key(l.text), (count.get(key(l.text)) ?? 0) + 1);
-  for (const l of lines) l.repeated = count.get(key(l.text)) > 1;
+  for (const l of lines) {
+    l.key = textKey(l.text);
+    count.set(l.key, (count.get(l.key) ?? 0) + 1);
+    l.occ = count.get(l.key); // the how-many-th time this text is sung (pins' "nth")
+  }
+  for (const l of lines) l.repeated = count.get(l.key) > 1;
   return lines;
 }
 
@@ -200,9 +212,12 @@ function draft(o, pos) {
     palettes: (o.palettes ? o.palettes.split(',') : scene.palettes.map((p) => p.name)).filter(Boolean),
     text: o.text ?? 'motion',
     end: r3(end),
+    // the lyric engine's random picks for every lyric clip (apply copies them; edit here, never in film.json):
+    // "allow" only these parts, "deny" never these, "denyMore" yours on top; "lines" = parts pinned on lines
+    lyricEngine: { allow: DEFAULT_ALLOW, deny: DEFAULT_DENY, denyMore: [], lines: [] },
     shots: blocks.map((b) => ({ from: b.start, to: b.end, part: b.part })),
   };
-  derive(sb, scene, lines, bars);
+  derive(sb, scene, lines, bars, true);
   fs.writeFileSync(o.o, JSON.stringify(sb, null, 2) + '\n');
   table(sb, o.o);
   return 0;
@@ -225,17 +240,27 @@ const HELP = {
     "a chorus holds the song's hook (often its title words; the choruses start alike), a pre-chorus is the short climb right before it, " +
     'the bridge is the different part after the second chorus, the last chorus is the final one, an interlude has no lyrics. Move "from" / "to" ' +
     'to where a part really starts (cut a shot in two by copying its row); then run `node storyboard.mjs fill storyboard.json`: it sets the ' +
-    'other fields again from the parts. Change single fields by hand after that',
+    'other fields from the parts. ORDER: draft (once) → correct part / from / to → fill → change single fields by hand → apply. fill and ' +
+    'apply can be run again at any time: fill keeps every field you changed by hand (it compares with "auto", the value it set) and ' +
+    'only redoes the ones it set itself — `fill --force` redoes them all; apply rewrites film.json from this file',
   framing: 'a name of art/scene.json "framings" (full, wide, sky, light, subject, close, and the theme\'s own one)',
   move: 'push (slowly closer) | drift (slowly sideways) | pull (slowly back) | still',
   palette: 'a palette of art/scene.json; a change between two shots cross-fades over one bar',
   particles: 'calm | open | null (none)',
   lyrics: 'motion (the lyric engine) | plain (text clips) | none',
   look: 'a lyric engine look (ave list lyric-looks) for motion lyrics',
+  text: 'light | dark — the words\' colour; fill picks the one that has the bigger quiet area in the shot (light words on dark flat sky …)',
+  auto: 'the values fill set (do not edit): a field that still has its auto value is fill\'s to change; one you changed is yours',
+  lyricEngine:
+    'for every lyric engine clip: "allow" — random picks only from these parts (default @readable: words readable in every frame; [] = ' +
+    'everything), "deny" — never these (default: covering, flashing, cheap, word-breaking parts), "denyMore" — your additions (e.g. ' +
+    '"layout:vcols"), "fx" — engine amounts on top of the defaults, "unify" — true morphs a line\'s shots into each other (default ' +
+    'false: two settings overlap while they morph), "lines" — parts pinned on lines ({ "text": "<the line>", "layout": ' +
+    '"center", … }, see ave lyric pin). Pins made with `ave lyric pin film.json …` are copied here by the next apply',
 };
 
 /** The fields that follow from the parts: composition, move, palette, particles, lyric treatment and look. */
-function derive(sb, scene, lines, bars = []) {
+function derive(sb, scene, lines, bars = [], force = false) {
   // a shot longer than 16 s is cut in two at the bar line nearest its middle: a new composition at least every
   // 16 s (the check allows 20)
   for (let i = 0; i < sb.shots.length; i++) {
@@ -271,28 +296,78 @@ function derive(sb, scene, lines, bars = []) {
     const pal = palAt(s.from);
     const key = scene.palettes.find((p) => p.name === pal)?.text ?? 'light';
     const ls = lines.filter((l) => l.time >= s.from - 0.4 && l.time < s.to - 0.4);
-    Object.assign(s, {
-      from: r3(s.from),
-      to: r3(s.to),
-      framing,
-      move: MOVES[s.part] ?? 'drift',
-      palette: pal,
-      particles: PARTICLES[s.part] ?? null,
-      lyrics: ls.length ? sb.text ?? 'motion' : 'none',
-      look: ls.length ? LOOKS[key][OPEN.has(s.part) ? 'open' : 'calm'] : null,
-      lines: ls.length,
-      first: ls[0]?.text?.slice(0, 18) ?? '',
-    });
+    const auto = s.auto ?? {};
+    // a field still holding the value fill set last time (or empty) is fill's; one changed by hand stays
+    const set = (f, v) => {
+      if (force || s[f] === undefined || s[f] === '' || (f in auto && JSON.stringify(s[f]) === JSON.stringify(auto[f]))) {
+        s[f] = v;
+        auto[f] = v;
+      }
+    };
+    s.from = r3(s.from);
+    s.to = r3(s.to);
+    set('palette', pal);
+    set('move', MOVES[s.part] ?? 'drift');
+    set('lyrics', ls.length ? sb.text ?? 'motion' : 'none');
+    // words need a quiet area: a shot with lyrics keeps its composition when the words fit a quiet box there —
+    // light words on its dark flat parts, or dark words on its light ones (the palette's choice first); else the
+    // next composition of its part, then sky / wide / light / full, that has one — never the composition of the
+    // shot before (the picture must keep changing); if none has, the quietest of them
+    let text = key;
+    if (s.lyrics !== 'none' && scene.quiet) {
+      const own = list.map((f) => (f === 'detail' ? detail : f));
+      const prevF = shots[i - 1]?.framing;
+      const tries = [...new Set([framing, ...own.slice(own.indexOf(framing) + 1), ...own, 'sky', 'wide', 'light', 'full'])].filter((f) => scene.framings[f] && f !== prevF);
+      // the words are on screen longer than the shot: its first line can start before the cut (the lyric clip
+      // starts 0.2 s before it, over the shot before), and the last line of the shot before can still be sung
+      // after the cut (its words stay where they were). The composition is scored over all that time: quiet
+      // for the shot's own words, under its words before the cut, and under the held words after it
+      const prev = shots[i - 1];
+      const homes = lineHomes(lines, shots);
+      const first = lines.find((l, k) => homes[k] === i);
+      const lead = prev && first ? Math.max(0, s.from - (first.time - 0.2)) : 0;
+      const held = prev && prev.lyrics && prev.lyrics !== 'none' ? heldOver(lines, shots, i, homes) : 0;
+      const prevBox = held >= 0.5 ? placeWords(scene, prev, i - 1, [16, 9], scene.size)?.box : null;
+      const D = s.to - s.from;
+      const fit = (v) => Math.min(1, v / QUIET_NEED);
+      const scored = tries.flatMap((f) =>
+        [key, key === 'dark' ? 'light' : 'dark'].map((t) => {
+          const P = placeWords(scene, { ...s, framing: f, text: t }, i, [16, 9], scene.size);
+          const own = P?.share ?? 0;
+          const before = P && lead >= 0.5 ? quietShare(scene, { ...prev, text: t }, i - 1, P.box, { at: 'end' }) : 1;
+          const after = prevBox ? quietShare(scene, { ...s, framing: f, text: prev.text }, i, prevBox, { at: 'start' }) : 1;
+          const L = lead >= 0.5 ? lead : 0;
+          const Hd = prevBox ? held : 0;
+          return [f, t, own, (D * fit(own) + L * fit(before) + Hd * fit(after)) / (D + L + Hd), before, after];
+        }),
+      );
+      if (process.env.SB_DEBUG)
+        console.log(i + 1, s.part, s.palette, lead >= 0.5 ? `lead ${lead.toFixed(1)} s` : '', prevBox ? `held ${held.toFixed(1)} s` : '', scored.map(([f, t, v, sc, be, af]) => `${f}/${t}:${v.toFixed(2)}=${sc.toFixed(2)}(${be.toFixed(2)},${af.toFixed(2)})`).join(' '));
+      // the first one whose own words are quiet and that stays quiet (nearly) all the time — the part's own
+      // compositions first; the words come in over the picture before the cut for a moment, so a little less
+      // there is fine — else the first whose own words are quiet; else the best score
+      [framing, text] =
+        scored.find((x) => x[2] >= QUIET_NEED && x[3] >= 0.97) ?? scored.find((x) => x[2] >= QUIET_NEED) ?? scored.slice().sort((x, y) => y[3] - x[3])[0] ?? [framing, key];
+    }
+    set('text', ls.length ? text : null);
+    set('framing', framing);
+    set('particles', PARTICLES[s.part] ?? null);
+    set('look', ls.length ? LOOKS[s.text ?? key][OPEN.has(s.part) ? 'open' : 'calm'] : null);
+    s.auto = auto;
+    s.lines = ls.length;
+    s.first = ls[0]?.text?.slice(0, 18) ?? '';
   });
 }
 
 function table(sb, file) {
   const shots = sb.shots;
   console.log(`${path.resolve(file)}: ${shots.length} shots over ${mmss(sb.end)}`);
-  console.log('  #   from    to      part         framing  move   palette  lyrics  look     first line');
+  console.log('  #   from    to      part         framing  move   palette  lyrics  look     text   first line');
+  const mark = (s, f) => `${s[f] ?? '-'}${s.auto && f in s.auto && JSON.stringify(s[f]) !== JSON.stringify(s.auto[f]) ? '*' : ''}`;
   shots.forEach((s, i) =>
-    console.log(`  ${String(i + 1).padEnd(3)} ${mmss(s.from).padEnd(7)} ${mmss(s.to).padEnd(7)} ${s.part.padEnd(12)} ${s.framing.padEnd(8)} ${s.move.padEnd(6)} ${s.palette.padEnd(8)} ${s.lyrics.padEnd(7)} ${(s.look ?? '-').padEnd(8)} ${s.first}`),
+    console.log(`  ${String(i + 1).padEnd(3)} ${mmss(s.from).padEnd(7)} ${mmss(s.to).padEnd(7)} ${s.part.padEnd(12)} ${mark(s, 'framing').padEnd(8)} ${mark(s, 'move').padEnd(6)} ${mark(s, 'palette').padEnd(8)} ${mark(s, 'lyrics').padEnd(7)} ${mark(s, 'look').padEnd(8)} ${mark(s, 'text').padEnd(6)} ${s.first}`),
   );
+  if (shots.some((s) => s.auto && Object.keys(s.auto).some((f) => JSON.stringify(s[f]) !== JSON.stringify(s.auto[f])))) console.log('  (* = changed by hand: fill keeps it; fill --force sets it again)');
   const longest = Math.max(...shots.map((s) => s.to - s.from));
   const gaps = shots.slice(1).filter((s, i) => Math.abs(s.from - shots[i].to) > 0.01);
   console.log(`longest shot ${longest.toFixed(1)} s${longest > 16 ? ' — longer than 16 s: fill cuts it in two' : ''}`);
@@ -301,14 +376,14 @@ function table(sb, file) {
 
 function fill(o, pos) {
   const file = pos[0];
-  if (!file) die('usage: node storyboard.mjs fill storyboard.json');
+  if (!file) die('usage: node storyboard.mjs fill storyboard.json [--force]');
   const sb = read(file);
   const base = path.dirname(path.resolve(file));
   const scene = read(path.resolve(base, sb.scene));
   const lines = readLrc(path.resolve(base, sb.lyrics));
   sb.shots.sort((a, b) => a.from - b.from);
   for (const s of sb.shots) if (!FRAMINGS[s.part]) die(`part "${s.part}" (shot at ${mmss(s.from)}): one of ${Object.keys(FRAMINGS).join(', ')}`);
-  derive(sb, scene, lines, barsOfFilm(path.resolve(base, sb.film)));
+  derive(sb, scene, lines, barsOfFilm(path.resolve(base, sb.film)), !!o.force);
   sb.help = HELP;
   fs.writeFileSync(file, JSON.stringify(sb, null, 2) + '\n');
   table(sb, file);
@@ -378,6 +453,16 @@ function apply(o, pos) {
     camKeys.scale.push({ t: r3(t), v: r3(cam.s), ...(ease ? { ease } : {}) });
     centres.push([r3(t), cam.c, ease]);
   };
+  // inside a part the move to the next composition waits for the words to change (when the last line of the
+  // shot before is still sung after the bar line, up to two bars): a line never sits on a moving picture that
+  // its words were not placed for
+  const homes0 = lineHomes(lines, shots);
+  const wordsChange = (i) => {
+    const k = homes0.indexOf(i);
+    if (k < 0 || homes0[k - 1] !== i - 1) return shots[i].from;
+    const t = Math.floor((lines[k].time - 0.2) * fps + 1e-6) / fps;
+    return t > shots[i].from && t - shots[i].from <= 2 * bar(shots[i].from) && t + bar(t) < shots[i].to - 1 ? t : shots[i].from;
+  };
   shots.forEach((s, i) => {
     const a = scene.framings[s.framing];
     const b = s.move === 'still' ? a : moved(a, s.move, i);
@@ -386,8 +471,12 @@ function apply(o, pos) {
     const prev = shots[i - 1];
     if (!prev) push(s.from, A);
     else if (OPEN.has(s.part) && !OPEN.has(prev.part)) push(s.from + Math.min(0.7, bar(s.from) / 3), A, 'easeOutExpo'); // the opening
-    else if (prev.part === s.part) push(s.from + Math.min(bar(s.from), (s.to - s.from) / 4), A, 'easeInOutSine'); // a move
-    else push(s.from, A, 'hold'); // a cut
+    else if (prev.part === s.part) {
+      // a move
+      const t0 = wordsChange(i);
+      if (t0 > s.from) push(t0, camera(prev.move === 'still' ? scene.framings[prev.framing] : moved(scene.framings[prev.framing], prev.move, i - 1), pic, [W, H]));
+      push(t0 + Math.min(bar(t0), (s.to - t0) / 4), A, 'easeInOutSine');
+    } else push(s.from, A, 'hold'); // a cut
     push(s.to - 1 / fps, B, 'easeInOutSine');
   });
   // ---- layers with parallax: farther layers move less than the camera, nearer ones more
@@ -471,90 +560,118 @@ function apply(o, pos) {
     id: `open-flash-${i + 1}`, type: 'color', color: '#ffffff', start: rn.from, duration: 0.6, decorative: true,
     opacity: [{ t: 0, v: 0.5 }, { t: 'end', v: 0, ease: 'easeOutCubic' }],
   }));
-  // ---- lyrics
-  const textColor = (pal) => (scene.palettes.find((x) => x.name === pal)?.text === 'dark' ? '#1b2233' : '#f6f3ee');
+  // ---- lyrics: one clip per shot that has words, in the shot's quiet area (see placeWords); a line goes with
+  // the shot where most of it is sung (a pickup line that starts just before a cut goes with the part after it)
+  const textColor = (pal, text) => ((text ?? textOf(scene, pal)) === 'dark' ? '#1b2233' : '#f6f3ee');
   const lyricClips = [];
+  const scrims = [];
   const lyricsRel = rel(sb.lyrics);
-  // consecutive shots with the same lyric treatment and look: one clip (a look stays for a whole part)
+  const eng = engineConfig(sb);
+  const homes = lineHomes(lines, shots);
   const groups = [];
-  for (const s of shots) {
-    const key = `${s.lyrics}|${s.look}|${s.part}`;
-    if (s.lyrics !== 'none' && groups.length && groups[groups.length - 1].key === key && Math.abs(groups[groups.length - 1].to - s.from) < 0.01) groups[groups.length - 1].to = s.to;
-    else if (s.lyrics !== 'none') groups.push({ key, mode: s.lyrics, look: s.look, part: s.part, from: s.from, to: s.to, palette: s.palette, framing: s.framing });
-  }
-  // a lyric clip starts where its first line starts (a line belongs to the clip it starts in)
+  shots.forEach((s, i) => {
+    if (s.lyrics === 'none') return;
+    const own = lines.filter((l, k) => homes[k] === i);
+    if (!own.length) return;
+    groups.push({ shot: i, mode: s.lyrics, look: s.look, part: s.part, palette: s.palette, text: s.text ?? textOf(scene, s.palette), framing: s.framing, from: s.from, to: s.to, own });
+  });
+  // a lyric clip starts just before its first line (typeset shows a line 0.2 s early; a whole frame)
   groups.forEach((g, i) => {
-    const first = lines.find((l) => l.time >= g.from - 0.4 && l.time < g.to - 0.4);
-    g.start = r3(Math.max(i ? groups[i - 1].from + 0.5 : 0, Math.floor(((first?.time ?? g.from) - 0.2) * fps + 1e-6) / fps));
+    g.start = r3(Math.max(i ? groups[i - 1].own[0].time + 0.3 : 0, Math.floor((g.own[0].time - 0.2) * fps + 1e-6) / fps));
   });
   const lastLyric = lines[lines.length - 1]?.time ?? sb.end - 10;
   const lyricsEnd = r3(Math.min(filmEnd - 4, lastLyric + 4));
+  // pins: the storyboard's, plus any written into the film since (ave lyric pin) — kept in the storyboard
+  const pins = mergePins(eng.lines, previousPins(film));
+  if (pins.length !== eng.lines.length) {
+    sb.lyricEngine = { ...(sb.lyricEngine ?? {}), lines: pins };
+    fs.writeFileSync(sbFile, JSON.stringify(sb, null, 2) + '\n');
+    console.log(`${pins.length - eng.lines.length} pinned line${pins.length - eng.lines.length > 1 ? 's' : ''} found in ${path.basename(film)} kept in ${path.basename(sbFile)} ("lyricEngine.lines")`);
+  }
   groups.forEach((g, i) => {
     const next = groups[i + 1];
     // a line runs to where the next one starts: the next clip (before a long instrumental gap the clip is cut
     // where its last shot ends, after the file is written: see trimGaps)
-    const end = next ? next.start : lyricsEnd;
+    const end = r3(Math.min(next ? next.start : lyricsEnd, filmEnd));
+    const s = shots[g.shot];
+    // the clip's last line can still be on screen after the next cut (a line sung across the bar line): the box
+    // must be quiet in those shots too — when no box is, the one quiet in its own shot (and a scrim)
+    const more = shots.map((t, j) => ({ s: t, i: j })).filter(({ s: t, i: j }) => j !== g.shot && Math.min(t.to, end) - Math.max(t.from, g.start) >= 0.5);
+    const alone = placeWords(scene, s, g.shot, [W, H], pic);
+    const both = more.length ? placeWords(scene, s, g.shot, [W, H], pic, { more }) : null;
+    const place = both && (both.share >= QUIET_NEED || !alone || both.share >= alone.share) ? both : alone;
+    if (process.env.SB_DEBUG) console.log(g.shot + 1, more.map((m) => m.i + 1), alone?.share.toFixed(2), both?.share.toFixed(2), place?.box.map((v) => v.toFixed(2)).join(","));
+    // the box exactly in the engine's aspect (the grid rounds its height)
+    const box = place
+      ? { size: [r3(place.box[2] * W), r3((place.box[2] * W) / place.ratio)], position: [r3((place.box[0] + place.box[2] / 2) * W), r3((place.box[1] + place.box[3] / 2) * H)] }
+      : {};
+    // no quiet area big enough: a soft scrim under the words (dark under light words, light under dark ones)
+    if (place && place.share < QUIET_NEED) {
+      const shade = g.text === 'dark' ? '#ffffff' : '#000000';
+      scrims.push({
+        id: `scrim-${i + 1}`, type: 'gradient', decorative: true, start: g.start, end, fadeIn: 0.4, fadeOut: 0.4,
+        size: [r3(box.size[0] * 1.25), r3(box.size[1] * 1.3)], position: box.position,
+        gradient: { type: 'radial', radius: 0.62, stops: [{ offset: 0, color: `${shade}${shade === '#000000' ? '8c' : '99'}` }, { offset: 0.65, color: `${shade}44` }, { offset: 1, color: `${shade}00` }] },
+      });
+    }
     if (g.mode === 'motion') {
       const calm = !OPEN.has(g.part);
+      // a pin goes to the clip that shows its line (the nth time it is sung, when "nth" says which)
+      const clipPins = pins.filter((e) => g.own.some((l) => l.key === textKey(e.text) && (e.nth === undefined || e.nth === 'all' || e.nth === l.occ)));
       lyricClips.push({
-        id: `lyric-${i + 1}`, type: 'lyricMotion', start: r3(g.start), end: r3(Math.min(end, filmEnd)), offset: r3(g.start), range: 'clip',
-        lyricsFile: lyricsRel, look: g.look, seed: 7 + i, typeset: true, unify: true, beatSync: true,
-        ...(calm ? { centerFree: true, centerDir: 'lr' } : {}),
-        // nothing that covers the illustration: cards, plates, curtains (@opaque), slates and tickers, 3D boxes,
-        // interface gimmicks; no screen flashes or colour blocks swept across the frame (@flashes: flash safety);
-        // no effects that break the words apart
-        deny: ['@opaque', '@slates', '@3d', '@ui', '@flashes', ...GLITCH, ...BALLOONS],
+        id: `lyric-${i + 1}`, type: 'lyricMotion', start: g.start, end, offset: g.start, range: 'clip',
+        ...box,
+        // unify off: under it the engine morphs a line's shots into each other (67 of 195 shots in a whole song),
+        // and for a few frames the two settings of the line lie on top of each other
+        lyricsFile: lyricsRel, look: g.look, seed: 7 + i, typeset: true, unify: eng.unify, beatSync: true,
+        // random picks only from parts that keep words readable (@readable), never the ones that cover the picture,
+        // flash, or break words apart (see engineConfig; the storyboard's "lyricEngine" changes them)
+        allow: eng.allow,
+        deny: [...eng.deny, ...eng.denyMore],
         moods: calm ? ['calm', 'emotional', 'editorial'] : ['emotional', 'graphic', 'pop', 'editorial'],
-        schemes: scene.palettes.find((x) => x.name === g.palette)?.text === 'dark' ? 'dark-text' : 'light-text',
-        // glitch and colour split low: the words stay readable over a busy picture
-        fx: { hud: 'off', flash: false, density: calm ? 0.35 : 0.65, decor: calm ? 0.35 : 0.6, glitch: calm ? 0.15 : 0.3, chroma: calm ? 0.25 : 0.4 },
-        // a soft shadow under light words (a glow under dark ones): readable over the bright parts of the sky
-        filters: [{ type: 'dropShadow', color: scene.palettes.find((x) => x.name === g.palette)?.text === 'dark' ? '#ffffffb0' : '#000000a0', blur: 14, offsetY: 2 }],
+        schemes: g.text === 'dark' ? 'dark-text' : 'light-text',
+        fx: { hud: 'off', flash: false, density: calm ? 0.35 : 0.6, decor: calm ? 0.3 : 0.5, glitch: 0, chroma: 0, ...(eng.fx ?? {}) },
+        // a soft shadow under light words (a glow under dark ones)
+        filters: [{ type: 'dropShadow', color: g.text === 'dark' ? '#ffffffb0' : '#000000a0', blur: 14, offsetY: 2 }],
+        ...(clipPins.length ? { lines: clipPins } : {}),
       });
     } else {
-      // plain text: big, in the free side of the picture, alternating; the hit line big in the middle
-      const ls = lines.filter((l) => l.time >= g.start - 0.01 && l.time < end - 0.4);
-      ls.forEach((l, k) => {
+      // plain text: big, inside the shot's quiet area, a line at its top or its bottom by turns; the hit line large
+      const B = place ? place.box : [0.06, 0.08, 0.5, 0.3];
+      g.own.forEach((l, k) => {
         const nextT = lines[lines.indexOf(l) + 1]?.time ?? l.time + 5;
         const open = OPEN.has(g.part);
-        const left = k % 2 === 0;
+        const size = l.kime ? 150 : open ? 104 : 80;
         lyricClips.push({
           id: `line-${i + 1}-${k + 1}`, type: 'text', start: r3(l.time - 0.15), end: r3(Math.min(nextT - 0.05, l.time + 7, filmEnd)),
           text: l.raw.replace(/\|.*$/, '').replace(/!\s*$/, '').replace(/\//g, '\n').replace(/\*/g, ''),
-          fontSize: l.kime ? 150 : open ? 104 : 76, fontWeight: open || l.kime ? 900 : 700, color: textColor(g.palette), lineHeight: 1.25, letterSpacing: open ? 6 : 3,
-          align: l.kime ? 'center' : left ? 'left' : 'right', anchor: l.kime ? [0.5, 0.5] : left ? [0, 0.5] : [1, 0.5],
-          position: l.kime ? [W / 2, H * 0.4] : left ? [W * 0.08, H * (open ? 0.28 : 0.2)] : [W * 0.92, H * (open ? 0.28 : 0.2)], // high, over the sky (the town and its windows are below)
-          maxWidth: W * 0.62,
-          shadow: { color: textColor(g.palette) === '#1b2233' ? '#ffffff88' : '#000000aa', blur: 18, offsetY: 2 },
+          fontSize: size, fontWeight: open || l.kime ? 900 : 700, color: textColor(g.palette, g.text), lineHeight: 1.25, letterSpacing: open ? 6 : 3,
+          align: 'center', anchor: [0.5, 0.5],
+          position: [r3((B[0] + B[2] / 2) * W), r3((B[1] + B[3] * (l.kime ? 0.5 : k % 2 ? 0.68 : 0.32)) * H)],
+          maxWidth: r3(B[2] * W * 0.94),
+          shadow: { color: g.text === 'dark' ? '#ffffff88' : '#000000aa', blur: 18, offsetY: 2 },
           animIn: { type: 'chars', duration: open ? 0.35 : 0.6, distance: open ? 30 : 14 }, animOut: { type: 'fade', duration: 0.35 },
         });
       });
     }
   });
-  // ---- the title card (frame 0 is the cover) and the end card
+  // ---- the title card (frame 0 is the cover) and the end card: big, in the quiet area of their shot
   const firstLine = lines[0]?.time ?? 4;
-  const z = scene.lyricZones?.[0]?.rect ?? [0.06, 0.08, 0.4, 0.3];
-  const camFull = camera(scene.framings[shots[0].framing], pic, [W, H]);
-  const toCanvas = (fx, fy) => [camFull.pos[0] + camFull.s * (fx * pic[0] - (pic[0] - W) / 2 - W / 2), camFull.pos[1] + camFull.s * (fy * pic[1] - (pic[1] - H) / 2 - H / 2)];
-  const [tx, ty] = toCanvas(z[0] + 0.02, z[1] + z[3] * 0.45);
-  // each card in the colours of the light it is shown in (the end card: the last palette)
-  const card = (id, start, end, size, keepFirstFrame, pal) => {
-    const tc = textColor(pal);
-    const shade = tc === '#1b2233' ? '#ffffff' : '#000000';
-    return {
-    id, type: 'group', start: r3(start), end: r3(end), fadeOut: r3(Math.min(0.8, (end - start) * 0.5)), ...(keepFirstFrame ? {} : { fadeIn: 1.2 }),
-    clips: [
-      { type: 'gradient', decorative: true, size: [W * 0.62, H * 0.5], position: [tx + W * 0.2, ty], gradient: { type: 'radial', radius: 0.6, stops: [{ offset: 0, color: `${shade}${tc === "#1b2233" ? "a0" : "55"}` }, { offset: 1, color: `${shade}00` }] } },
-      { type: 'text', text: sb.title || 'Title', fontSize: size, fontWeight: 800, color: tc, align: 'left', anchor: [0, 1], position: [tx, ty], letterSpacing: Math.round(size * 0.12), shadow: { color: `${shade}99`, blur: 20, offsetY: 2 } },
-      { type: 'shape', decorative: true, size: [size * 2.2, 3], position: [tx + size * 1.1, ty + size * 0.22], fill: tc, opacity: 0.8 },
-      ...(sb.artist ? [{ type: 'text', text: sb.artist, fontSize: Math.round(size * 0.36), fontWeight: 800, color: tc, align: 'left', anchor: [0, 0], position: [tx + 4, ty + size * 0.36], letterSpacing: 6, shadow: { color: `${shade}99`, blur: 12, offsetY: 2 } }] : []),
-    ],
-    };
-  };
   const endCardAt = r3(Math.min(filmEnd - 4, lyricsEnd - 0.4));
-  // the title card is the cover (frame 0) and leaves before the first line is sung
   const lastPal = runs[runs.length - 1].palette;
-  const titles = [card('title-card', 0, r3(Math.max(0.9, Math.min(4, firstLine - 0.1))), 150, true, shots[0].palette), card('end-card', endCardAt, filmEnd, 110, false, lastPal)];
+  const cardPlace = (s, i, opts) => {
+    const best = ['light', 'dark'].map((text) => ({ text, p: placeWords(scene, { ...s, text }, i, [W, H], pic, opts) })).filter((x) => x.p);
+    if (!best.length) return null;
+    best.sort((x, y) => (y.p.share >= QUIET_NEED) - (x.p.share >= QUIET_NEED) || y.p.box[2] * y.p.box[3] - x.p.box[2] * x.p.box[3]);
+    return { ...best[0].p, text: best[0].text };
+  };
+  const coverPlace = cardPlace(shots[0], 0, { minW: 0.5, at: 'start' });
+  const endShot = shots.length - 1;
+  const endPlace = cardPlace(shots[endShot], endShot, { minW: 0.5, at: 'end' });
+  const titles = [
+    titleCard('title-card', 0, r3(Math.max(0.9, Math.min(4, firstLine - 0.1))), coverPlace, textColor(shots[0].palette, coverPlace?.text), true, 1, sb, [W, H]),
+    titleCard('end-card', endCardAt, filmEnd, endPlace, textColor(lastPal, endPlace?.text), false, 0.8, sb, [W, H]),
+  ];
   const darkest = (() => {
     try {
       const svg = fs.readFileSync(path.join(path.dirname(scenePath), scene.palettes.find((x) => x.name === lastPal).folder, 'sky.svg'), 'utf8');
@@ -571,6 +688,7 @@ function apply(o, pos) {
     { id: 'scene', type: 'visual', clips: [cam] },
     { id: 'particles', type: 'visual', clips: partClips },
     { id: 'grade', type: 'visual', clips: grade },
+    ...(scrims.length ? [{ id: 'scrims', type: 'visual', label: 'soft scrims under words where the picture is not quiet enough', clips: scrims }] : []),
     { id: 'flash', type: 'visual', clips: flashes },
     { id: 'lyrics', type: 'visual', label: `lyrics (${shots.some((s) => s.lyrics === 'motion') ? 'lyric engine' : 'text'}; storyboard.mjs)`, clips: lyricClips },
     { id: 'titles', type: 'visual', clips: titles },
@@ -623,6 +741,156 @@ function trimGaps(film, p, head) {
   }
 }
 
+// ------------------------------------------------------------------ the lyric engine, the quiet areas, the cards
+
+/** A clip's words must sit on this share of quiet cells (else the box gets a scrim). */
+const QUIET_NEED = 0.85;
+/** The lyric engine's random picks for a still MV: readable parts only, nothing that covers, flashes or breaks words. */
+const DEFAULT_ALLOW = ['@readable'];
+const DEFAULT_DENY = ['@opaque', '@slates', '@3d', '@ui', '@flashes', '@still-mv', ...GLITCH, ...BALLOONS];
+
+/** Light or dark words for a palette (scene.json "palettes"). */
+const textOf = (scene, pal) => scene.palettes.find((x) => x.name === pal)?.text ?? 'light';
+
+/** The storyboard's "lyricEngine": allow / deny / denyMore / fx / unify / lines, with the defaults. */
+function engineConfig(sb) {
+  const e = sb.lyricEngine ?? {};
+  return { allow: e.allow ?? DEFAULT_ALLOW, deny: e.deny ?? DEFAULT_DENY, denyMore: e.denyMore ?? [], fx: e.fx, unify: e.unify ?? false, lines: e.lines ?? [] };
+}
+
+/** A line's text reduced for matching (markup, spaces and punctuation out). */
+const textKey = (t) => String(t).replace(/\[[^\]]*\]/g, '').replace(/\|.*$/, '').replace(/[*!/\s、。，,.!?！？・…ー〜~「」『』()（）]/g, '');
+
+/**
+ * Which shot each line belongs to: the one where the middle of the line is sung (a pickup that starts just
+ * before a cut goes with the part after it); a line whose middle falls in a shot without words goes with the
+ * shot it starts in, or the last shot with words before it.
+ */
+function lineHomes(lines, shots) {
+  const at = (t) => {
+    const k = shots.findIndex((s) => t >= s.from - 1e-6 && t < s.to - 1e-6);
+    return k < 0 ? (t < shots[0].from ? 0 : shots.length - 1) : k;
+  };
+  return lines.map((l, k) => {
+    const next = lines[k + 1]?.time ?? l.time + 4;
+    const mid = l.time + Math.min(Math.max(0.5, next - l.time), 4) / 2;
+    let h = at(mid);
+    if (shots[h].lyrics === 'none') h = at(l.time);
+    while (h > 0 && shots[h].lyrics === 'none') h--;
+    return h;
+  });
+}
+
+/** The "lines" (pinned parts) of the lyric clips of an existing film — ave lyric pin writes them there. */
+function previousPins(film) {
+  try {
+    const p = read(film);
+    const out = [];
+    for (const t of p.tracks ?? []) for (const c of t.clips ?? []) if (c.type === 'lyricMotion' && Array.isArray(c.lines)) out.push(...c.lines);
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Pins of `a`, then those of `b` that `a` has no entry for (by text and nth). */
+function mergePins(a, b) {
+  const id = (e) => `${textKey(e.text)}#${e.nth ?? ''}`;
+  const seen = new Set(a.map(id));
+  return [...a, ...b.filter((e) => !seen.has(id(e)) && (seen.add(id(e)), true))];
+}
+
+/**
+ * Where a shot's words go: the biggest box of a lyric engine aspect over quiet cells of the picture (scene.json
+ * "quiet", measured by scenery.mjs) for the whole shot — at the start and at the end of its camera move — away
+ * from the subject. null when the scene has no quiet map (then the words go where the engine puts them).
+ */
+function placeWords(scene, s, i, canvas, pic, opts = {}) {
+  const t = quietTest(scene, s, i, opts);
+  // at least half the frame wide: the engine sizes the words to the box, and they must stay big
+  return t && bestBox(t.ok, t.gx, t.gy, { minW: opts.minW ?? 0.5, need: QUIET_NEED, screenAspect: canvas[0] / canvas[1] });
+}
+
+/** How much of a given box (fractions of the screen) is quiet for shot s (its words' colour, its picture). */
+function quietShare(scene, s, i, box, opts = {}) {
+  const t = quietTest(scene, s, i, opts);
+  if (!t) return 1;
+  const c0 = Math.round(box[0] * t.gx);
+  const r0 = Math.round(box[1] * t.gy);
+  const c1 = Math.max(c0 + 1, Math.round((box[0] + box[2]) * t.gx));
+  const r1 = Math.max(r0 + 1, Math.round((box[1] + box[3]) * t.gy));
+  let n = 0;
+  let good = 0;
+  for (let r = r0; r < Math.min(r1, t.gy); r++) for (let c = c0; c < Math.min(c1, t.gx); c++) (n++, (good += t.ok(c, r) ? 1 : 0));
+  return n ? good / n : 0;
+}
+
+/** How long (s) the last line of shot i - 1 is still sung after shot i starts (0: none). */
+function heldOver(lines, shots, i, homes = lineHomes(lines, shots)) {
+  const k = homes.lastIndexOf(i - 1);
+  if (k < 0) return 0;
+  const end = lines[k + 1]?.time ?? lines[k].time + 4;
+  return Math.max(0, Math.min(end, shots[i].to) - shots[i].from);
+}
+
+/** The test behind placeWords: is a cell of the screen grid (48 × 27) quiet in the whole shot? */
+function quietTest(scene, s, i, opts = {}) {
+  const q = scene.quiet?.[s.palette];
+  if (!q) return null;
+  // where the shot's picture is at its start and at its end (the move); and the shots the words run on into
+  // (opts.more: a line still on screen after the cut) — the box must be quiet in all of them
+  const views = (t, k, at) => {
+    const a = scene.framings[t.framing];
+    const b = t.move === 'still' ? a : moved(a, t.move, k);
+    const qt = scene.quiet?.[t.palette] ?? q;
+    return (at === 'end' ? [b] : at === 'start' ? [a] : [a, b]).map((R) => [R, qt]);
+  };
+  const rects = [...views(s, i, opts.at), ...(opts.more ?? []).flatMap((m) => views(m.s, m.i))];
+  const okSet = (s.text ?? textOf(scene, s.palette)) === 'dark' ? 'lm' : 'dm';
+  const sub = scene.subject;
+  const sh = sub ? sub.bottom - sub.top : 0;
+  const inSubject = (x, y) => sub && x > sub.x - sub.width * 1.1 && x < sub.x + sub.width * 1.1 && y > sub.top - sh * 0.15 && y < sub.bottom + sh * 0.05;
+  const gx = 48;
+  const gy = 27;
+  const samples = [[0.15, 0.15], [0.85, 0.15], [0.5, 0.5], [0.15, 0.85], [0.85, 0.85]];
+  const ok = (c, r) => {
+    for (const [R, qr] of rects)
+      for (const [u, v] of samples) {
+        const x = R[0] + ((c + u) / gx) * R[2];
+        const y = R[1] + ((r + v) / gy) * R[3];
+        if (inSubject(x, y) || !okSet.includes(cellAt(qr, x, y))) return false;
+      }
+    return true;
+  };
+  return { ok, gx, gy };
+}
+
+/**
+ * A title card: the song's title large in the quiet area of its shot (a fifth to a quarter of the frame high for a
+ * short title), a thin rule, the artist under it; a soft scrim when the area is not quiet enough. The cover
+ * (frame 0) is on screen from the first frame (no fade in).
+ */
+function titleCard(id, start, end, place, tc, cover, k, sb, [W, H]) {
+  const B = place ? [place.box[0] * W, place.box[1] * H, place.box[2] * W, place.box[3] * H] : [W * 0.08, H * 0.08, W * 0.6, H * 0.45];
+  const title = sb.title || 'Title';
+  const n = Math.max(1, [...title].length);
+  const size = Math.round(Math.max(96, Math.min(300, (B[2] * 0.8) / (n * 1.12), B[3] * 0.48)) * k);
+  const cx = B[0] + B[2] / 2;
+  const cy = B[1] + B[3] * 0.42;
+  const shade = tc === '#1b2233' ? '#ffffff' : '#000000';
+  const scrim = place && place.share >= QUIET_NEED ? '40' : '80';
+  const ruleW = Math.min(B[2] * 0.6, size * n * 0.95);
+  return {
+    id, type: 'group', start: r3(start), end: r3(end), fadeOut: r3(Math.min(0.8, (end - start) * 0.5)), ...(cover ? {} : { fadeIn: 1.2 }),
+    clips: [
+      { type: 'gradient', decorative: true, size: [r3(Math.min(W, B[2] * 1.2)), r3(Math.min(H, B[3] * 1.2))], position: [r3(cx), r3(cy + size * 0.2)], gradient: { type: 'radial', radius: 0.6, stops: [{ offset: 0, color: `${shade}${scrim}` }, { offset: 1, color: `${shade}00` }] } },
+      { type: 'text', text: title, fontSize: size, fontWeight: 800, color: tc, align: 'center', anchor: [0.5, 0.5], position: [r3(cx), r3(cy)], letterSpacing: Math.round(size * 0.12), shadow: { color: `${shade}99`, blur: Math.round(size * 0.12), offsetY: 2 } },
+      { type: 'shape', decorative: true, size: [r3(ruleW), Math.max(3, Math.round(size * 0.018))], position: [r3(cx), r3(cy + size * 0.62)], fill: tc, opacity: 0.85 },
+      ...(sb.artist ? [{ type: 'text', text: sb.artist, fontSize: Math.max(34, Math.round(size * 0.22)), fontWeight: 700, color: tc, align: 'center', anchor: [0.5, 0], position: [r3(cx), r3(cy + size * 0.74)], letterSpacing: Math.max(4, Math.round(size * 0.04)), shadow: { color: `${shade}99`, blur: 12, offsetY: 2 } }] : []),
+    ],
+  };
+}
+
 // ------------------------------------------------------------------ check
 
 function aveCmd() {
@@ -631,13 +899,105 @@ function aveCmd() {
 }
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd[0], [...cmd.slice(1), ...args], { encoding: opts.binary ? 'buffer' : 'utf8', maxBuffer: 1 << 30, windowsHide: true, shell: process.platform === 'win32' && cmd[0] === 'ave' });
-  if (r.status !== 0) die(`${[...cmd, ...args].join(' ')} failed (exit ${r.status}):\n${String(r.stderr ?? '').slice(-1500)}`, 1);
+  if (r.status !== 0 && !opts.allowFail) die(`${[...cmd, ...args].join(' ')} failed (exit ${r.status}):\n${String(r.stderr ?? '').slice(-1500)}`, 1);
   return r.stdout;
+}
+
+/**
+ * Words on quiet parts of the picture: every 2 s while lyrics are on, the film and the film without words are
+ * rendered at 1/4 size; the words are where the two differ; around them the picture must be flat (no lit windows,
+ * wires, stars, cloud edges: a luma step over 0.06 within 4 px) and dark under light words / light under dark
+ * words. A frame is named when more than a third of its words' pixels sit on such a place.
+ */
+function wordsOnQuiet(film, p, picProject, dir) {
+  const fps = p.canvas.fps ?? 30;
+  const filmEnd = typeof p.markers?.filmEnd === 'number' ? p.markers.filmEnd : 1e9;
+  const num = (v) => (typeof v === 'number' ? v : v === '@filmEnd' ? filmEnd : NaN);
+  const spans = (p.tracks.find((t) => t.id === 'lyrics')?.clips ?? []).map((c) => [num(c.start), num(c.end ?? c.start + (c.duration ?? 0))]).filter(([a, b]) => b > a);
+  if (!spans.length) return null;
+  const times = [];
+  for (let t = Math.min(...spans.map((s) => s[0])) + 0.5; t < Math.max(...spans.map((s) => s[1])) - 0.2; t += 2) if (spans.some(([a, b]) => t >= a && t < b)) times.push(r3(t));
+  const work = path.join(dir, 'out', 'words-check');
+  fs.rmSync(work, { recursive: true, force: true });
+  fs.mkdirSync(work, { recursive: true });
+  const tmpPic = path.join(dir, '.words-picture.json');
+  fs.writeFileSync(tmpPic, JSON.stringify(picProject));
+  const at = times.flatMap((t) => ['--time', String(t)]);
+  const ave = aveCmd();
+  run(ave, ['frame', tmpPic, ...at, '--scale', '0.25', '--suffix', '-o', path.join(work, 'p.png')]);
+  run(ave, ['frame', film, ...at, '--scale', '0.25', '--suffix', '-o', path.join(work, 'f.png')]);
+  fs.rmSync(tmpPic, { force: true });
+  const list = (pre) => fs.readdirSync(work).filter((f) => f.startsWith(`${pre}_f`)).sort();
+  const P = list('p');
+  const F = list('f');
+  const flagged = [];
+  let sampled = 0;
+  for (let k = 0; k < Math.min(P.length, F.length); k++) {
+    const a = decodePng(path.join(work, P[k]));
+    const b = decodePng(path.join(work, F[k]));
+    const { w, h } = a;
+    const La = lumaOf(a);
+    const Lb = lumaOf(b);
+    const D = detailOf(La, w, h);
+    // the words: where the film differs clearly from the picture alone
+    const mask = new Uint8Array(w * h);
+    let n = 0;
+    let up = 0;
+    for (let i = 0; i < w * h; i++)
+      if (Math.abs(Lb[i] - La[i]) > 0.25) {
+        mask[i] = 1;
+        n++;
+        if (Lb[i] > La[i]) up++;
+      }
+    if (n < w * h * 0.0015) continue;
+    sampled++;
+    const light = up > n / 2; // light words on the picture (else dark ones)
+    let bad = 0;
+    // a detail within 4 px of a word's pixel (16 px of the film: a window, a wire, a star next to a stroke)
+    const R = 4;
+    for (let y = R; y < h - R; y++)
+      for (let x = R; x < w - R; x++) {
+        const i = y * w + x;
+        if (!mask[i]) continue;
+        let edgy = false;
+        for (let dy = -R; dy <= R && !edgy; dy++) for (let dx = -R; dx <= R; dx++) if (D[i + dy * w + dx] > 0.06 && !mask[i + dy * w + dx]) { edgy = true; break; }
+        if (edgy || (light && La[i] > 0.62) || (!light && La[i] < 0.38)) bad++;
+      }
+    const share = bad / n;
+    const t = Number(/_f(\d+)/.exec(F[k])[1]) / fps;
+    if (share > 1 / 3) flagged.push({ t, share });
+  }
+  return { sampled, flagged, folder: work };
+}
+
+/** Lines cut where a lyric clip ends (validate names them), and pickups that start before a part's first cut. */
+function boundaryLines(film, sb, lines) {
+  const r = run(aveCmd(), ['validate', film, '--json'], { allowFail: true });
+  let cut = [];
+  try {
+    cut = (JSON.parse(r).issues ?? []).filter((i) => /starts in this clip .* but ends/.test(i.message)).map((i) => i.message.replace(/: lengthen the clip.*$/, ''));
+  } catch {
+    /* no JSON: nothing to report */
+  }
+  const pickups = [];
+  if (sb) {
+    const homes = lineHomes(lines, sb.shots);
+    sb.shots.forEach((s, i) => {
+      const prev = sb.shots[i - 1];
+      if (!prev || prev.part === s.part) return;
+      lines.forEach((l, k) => {
+        if (!(l.time < s.from && l.time > s.from - 1.2)) return;
+        const after = homes[k] >= i;
+        pickups.push(`${mmss(l.time)} "${l.text.slice(0, 16)}" starts ${(s.from - l.time).toFixed(2)} s before the ${s.part} at ${mmss(s.from)} — ${after ? `most of it is sung in the ${s.part}: shown with it (a pickup)` : `most of it is sung before: shown with the ${prev.part}`}`);
+      });
+    });
+  }
+  return { cut, pickups };
 }
 
 function check(o, pos) {
   const film = pos[0];
-  if (!film) die('usage: node storyboard.mjs check film.json [--storyboard storyboard.json] [--window 20]');
+  if (!film) die('usage: node storyboard.mjs check film.json [--storyboard storyboard.json] [--window 20] [--no-words]');
   const p = read(film);
   const dir = path.dirname(path.resolve(film));
   const win = Number(o.window ?? 20);
@@ -653,6 +1013,7 @@ function check(o, pos) {
   console.log('rendering the picture without lyrics at 1/8 size …');
   run(ave, ['render', tmp, '-o', mp4, '--scale', '0.125', '--no-audio', '-q']);
   fs.rmSync(tmp, { force: true });
+  const picProject = pic;
   // 2 frames a second, 32×18 RGB
   const raw = run(['ffmpeg'], ['-v', 'error', '-i', mp4, '-vf', 'fps=2,scale=32:18:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { binary: true });
   const N = 32 * 18 * 3;
@@ -712,8 +1073,25 @@ function check(o, pos) {
       rule(d > 0.05, 'the choruses look different from the verses', `mean difference ${(d * 100).toFixed(1)} % (composition, light)`);
     }
   }
+  // the words: on quiet parts of the picture; no line cut where a lyric clip ends
+  let words = null;
+  if (!o['no-words']) {
+    console.log('rendering the lyrics every 2 s at 1/4 size, with and without the words …');
+    words = wordsOnQuiet(film, p, picProject, dir);
+    if (words) {
+      const limit = Math.max(1, Math.floor(words.sampled * 0.05));
+      const worst = words.flagged.slice().sort((x, y) => y.share - x.share).slice(0, 10).map((f) => `${mmss(f.t)} (${Math.round(f.share * 100)} %)`);
+      rule(words.flagged.length <= limit, 'the lyrics sit on quiet parts of the picture (not on lit windows, wires, edges, or on light behind light words)', `${words.flagged.length} of ${words.sampled} sampled frames have more than a third of their words on busy or bright places${worst.length ? `: ${worst.join(', ')}` : ''} (allowed: ${limit})`);
+    }
+  }
+  const sbFile = o.storyboard;
+  const sbData = sbFile ? read(sbFile) : null;
+  const lyricLines = sbData ? readLrc(path.resolve(path.dirname(path.resolve(sbFile)), sbData.lyrics)) : [];
+  const bl = boundaryLines(film, sbData, lyricLines);
+  rule(!bl.cut.length, 'no lyric line is cut where a lyric clip ends', bl.cut.length ? bl.cut.slice(0, 5).join('; ') : 'none');
   for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}: ${r.detail}`);
-  console.log(`(the picture without lyrics: ${path.relative(process.cwd(), mp4)})`);
+  for (const x of bl.pickups) console.log(`note  pickup: ${x}`);
+  console.log(`(the picture without lyrics: ${path.relative(process.cwd(), mp4)}${words ? `; the frames of the words check: ${path.relative(process.cwd(), words.folder)}` : ''})`);
   return results.every((r) => r.ok) ? 0 : 1;
 }
 

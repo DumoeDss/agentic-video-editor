@@ -210,8 +210,9 @@ export function draw({ w, h, seed = 1, pal = palette }) {
       wide: [0.1, 0.1, 0.8, 0.8],
       sky: [0.04, 0.02, 0.56, 0.56],
       light: [fx(sunP[0]) - 0.26, fy(sunP[1]) - 0.32, 0.5, 0.5],
-      subject: [fx(subj.x) - 0.2, fy(subj.feet) - 0.4, 0.38, 0.38],
-      close: [fx(subj.x) - 0.12, fy(subj.feet - subj.height) - 0.04, 0.24, 0.24],
+      // the subject low in the frame, the sky above them (headroom for the words: the town behind is busy)
+      subject: [fx(subj.x) - 0.24, fy(subj.feet - subj.height) - 0.3, 0.48, 0.48],
+      close: [fx(subj.x) - 0.16, fy(subj.feet - subj.height) - 0.2, 0.32, 0.32],
       town: [0.02, 0.5, 0.42, 0.42],
     },
   };

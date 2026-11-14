@@ -160,7 +160,8 @@ ave 之外的工具，做成可选步骤；**歌词层** = 歌词动效片段（
 | 能力 | 参考项目怎么用 | ave 现状 |
 |---|---|---|
 | 一部片里多套风格方案、按段落切换 | 4 套 plan（main / cf / noir / mono），每个镜头选一套 | 已有：几个 `lyricMotion` 片段首尾相接，各自 `"range": "clip"` + `offset` = 起点；一句只属于一个片段，不截断、不重复 |
-| 部件黑名单 | 精心维护的拒绝列表（不透明卡片、整屏色块、「SCENE/CUT」字牌……） | 已有：`deny`（部件 id、`类别:通配`、命名列表 `@opaque` `@slates` `@3d` `@ui` `@flashes`）；整首歌实测后补进了 `curtain`、`crossBands`、`ticker` 和 `@flashes` |
+| 部件黑名单 | 精心维护的拒绝列表（不透明卡片、整屏色块、「SCENE/CUT」字牌……） | 已有：`deny`（部件 id、`类别:通配`、命名列表 `@opaque` `@slates` `@3d` `@ui` `@flashes` `@still-mv`）；整首歌实测后补进了 `curtain`、`crossBands`、`ticker`、`@flashes`；第三轮把一次整首实做里逐个确认的 38 项（加自测看到的同类，共 57 个）收成 `@still-mv`，只给静止系用 |
+| 部件白名单 | 参考项目没有：它靠黑名单一点点排除 | 第三轮新增：`allow`（随机只从这些部件里挑）+ 命名列表 `@readable`（每一帧都一眼可读）；静止系的分镜默认用它，要更花必须明确放开 |
 | 配色方案子集（深色字 / 浅色字） | `schemes: 'dark'/'light'/[索引]` | 已有：`"schemes": "dark-text"` / `"light-text"` / `[索引]`；没有深色字方案的风格 validate 会提醒 |
 | 情绪标签过滤 | `MOODS` | 已有：`moods`（calm editorial emotional glitch graphic horror pop） |
 | 镜头检查器 | `jz_cuts_at` | 已有：`ave lyric show film.json --time t` |

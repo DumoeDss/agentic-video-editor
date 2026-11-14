@@ -53,7 +53,8 @@ const rel = (f) => path.relative(dir, path.resolve(path.dirname(film), f)).split
 const ids = (p.tracks ?? []).map((t) => t.id);
 // tracks with words on them (lyrics, titles: at any depth of groups) are left out of the band by default
 const hasText = (clips) => (clips ?? []).some((c) => c.type === 'text' || c.type === 'lyricMotion' || (c.type === 'group' && hasText(c.clips)));
-const textTracks = (p.tracks ?? []).filter((t) => t.type === 'visual' && hasText(t.clips)).map((t) => t.id);
+// (and the soft scrims storyboard.mjs puts under the words: they belong to the words, which move out of the band)
+const textTracks = (p.tracks ?? []).filter((t) => t.type === 'visual' && (hasText(t.clips) || t.id === 'scrims')).map((t) => t.id);
 const hide = (arg('hide') ?? textTracks.join(',')).split(',').filter(Boolean);
 for (const h of hide) if (!ids.includes(h)) (console.error(`--hide ${h}: the film has no track "${h}" (its tracks: ${ids.join(', ')})`), process.exit(2));
 // the ambience: the first image clip of the film (its sky), or the given picture
@@ -158,7 +159,7 @@ if (motion.length) {
       centerDir: 'tb',
       aspect: '9:16',
       lyricsFile: c.lyricsFile ? rel(c.lyricsFile) : undefined,
-      ...(dark ? { look: c.centerFree ? 'ocean' : 'sunset', schemes: 'light-text' } : {}),
+      ...(dark ? { look: c.look === 'paper' || (c.look !== 'sumi' && c.centerFree) ? 'ocean' : 'sunset', schemes: 'light-text' } : {}),
       filters: [{ type: 'dropShadow', color: '#000000a0', blur: 14, offsetY: 2 }],
     };
   });

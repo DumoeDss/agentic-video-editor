@@ -11,16 +11,20 @@
 // lyrics read best (lyricZones) and named compositions inside the picture (framings) for the storyboard.
 // With --palettes, the same drawing in several lights, one folder each (art/night/…, art/dawn/…): the film
 // can cross-fade between them (time passing). A palette file overrides a theme palette's colours (keys: --list).
+// scene.json also gets each palette's quiet map ("quiet": where words read — flat, of the right brightness),
+// measured on the drawing rendered small by ave (AVE_CMD="node <ave>/ave.mjs" when ave is not on PATH); the
+// storyboard puts every shot's lyrics into the biggest quiet box of that shot.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resetIds, svgDoc } from './scenery/lib.mjs';
+import { measurePicture } from './scenery/quiet.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const themesDir = path.join(here, 'scenery');
 const THEMES = fs
   .readdirSync(themesDir)
-  .filter((f) => f.endsWith('.mjs') && !['lib.mjs', 'figures.mjs'].includes(f))
+  .filter((f) => f.endsWith('.mjs') && !['lib.mjs', 'figures.mjs', 'quiet.mjs'].includes(f))
   .map((f) => f.replace(/\.mjs$/, ''));
 
 function arg(name, def) {
@@ -103,10 +107,21 @@ async function main() {
     framings: Object.fromEntries(Object.entries(res.framings).map(([k, v]) => [k, inside(v)])),
     key: m.info.key,
   };
+  // the quiet map of every palette (the same drawing in another light: other dark and light areas)
+  const quiet = {};
+  for (const f of folders) {
+    try {
+      quiet[f.name] = measurePicture(path.join(out, f.folder, 'preview.svg'), path.join(out, `.quiet-${f.name}.png`));
+    } catch (e) {
+      console.log(`note: quiet areas not measured (${String(e.message).split('\n')[0].slice(0, 160)}): the storyboard then lets the lyric engine place words anywhere. Set AVE_CMD="node <ave>/ave.mjs" if ave is not on PATH`);
+      break;
+    }
+  }
+  if (Object.keys(quiet).length === folders.length) scene.quiet = quiet;
   fs.writeFileSync(path.join(out, 'scene.json'), JSON.stringify(scene, null, 2) + '\n');
   console.log(`${path.resolve(out)}: ${folders.map((f) => (many ? `${f.name}/` : '')).join(' ')}${order.map((n) => `${n}.svg`).join(', ')}, preview.svg, scene.json (${w}×${h}, theme ${theme}, seed ${seed})`);
   console.log(`light at [${scene.light.x}, ${scene.light.y}]; subject at [${scene.subject.x}, ${scene.subject.y}]; lyrics: ${scene.lyricZones.map((z) => `${z.name} [${z.rect.join(', ')}]`).join(', ')}`);
-  console.log(`framings: ${Object.keys(scene.framings).join(', ')}`);
+  console.log(`framings: ${Object.keys(scene.framings).join(', ')}${scene.quiet ? '; quiet areas measured' : ''}`);
   return 0;
 }
 
