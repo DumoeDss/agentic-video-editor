@@ -45,6 +45,11 @@ const USAGE = {
   guide: 'ave guide [<topic> [<section>]] [--list] [--path] [--json]',
   beats: 'ave beats <audio or video file> [--accents <n>] [--json]\n       ave beats <audio or video file> --map [--json] [--write <analysis.json>] [--project <project.json> [--offset s]] [--click <out.wav>]',
   fonts: 'ave fonts [<text>] [--json] | ave fonts --project <project.json> [--json]',
+  lrc:
+    'ave lrc check <lyrics.lrc> [--project <project.json>] [--offset s] [--json]\n' +
+    '       ave lrc clean <lyrics.lrc> -o <clean.lrc> [--shift s]\n' +
+    '       ave lrc markers <lyrics.lrc> --project <project.json> [--prefix l] [--offset s]\n' +
+    '       ave lrc clips <lyrics.lrc> --project <project.json> [--track lyrics] [--layout bottom|center|left|right|top|vertical] [--lead 0.15] [--hold 6] [--from t] [--to t] [--offset s]',
   doctor: 'ave doctor [--json] [--no-browser]',
   version: 'ave --version [--json]',
   lut:
@@ -71,6 +76,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   check: { run: lazy('check', 'checkCmd'), usage: USAGE.check, about: 'determinism self-check: sample frames in two separate browsers (in order / shuffled); names the module/HTML clip that differs' },
   gpu: { run: lazy('gpu', 'gpuCmd'), usage: USAGE.gpu, about: 'which WebGL implementation (GPU or software) headless Chrome uses for module clips; AVE_GPU switches it' },
   beats: { run: lazy('beats', 'beatsCmd'), usage: USAGE.beats, about: 'tempo, first downbeat, bars, sections, hits and the ending of a piece of music; --map: every real beat (tempo drift), stops, impacts, sections that repeat; --project writes the beat map and markers into a project' },
+  lrc: { run: lazy('lrc', 'lrcCmd'), usage: USAGE.lrc, about: 'LRC lyrics: check (times, reading time, the beat of each line), clean (credit lines out, sorted), line times as markers, or a track of text clips (/ breaks, *emphasis*, ! hit lines)' },
   fonts: { run: lazy('fonts', 'fontsCmd'), usage: USAGE.fonts, about: 'font families installed on this machine with their files; the fonts of a project and where each comes from' },
   scope: { run: lazy('scope', 'scopeCmd'), usage: USAGE.scope, about: 'video scopes of frames (waveform, RGB parade, vectorscope, histogram) as an image and as numbers (levels, clipping, casts, skin tones)' },
   color: { run: lazy('color', 'colorCmd'), usage: USAGE.color, about: 'color grading helpers: trace a color through a clip\'s grade, copy grades, presets, default windows' },
