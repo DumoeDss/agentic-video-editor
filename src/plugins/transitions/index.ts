@@ -48,5 +48,6 @@ export { default as displaceMorph } from './gl/displaceMorph.ts';
 export { default as waveWarp } from './gl/waveWarp.ts';
 export { default as dollyZoom } from './gl/dollyZoom.ts';
 export { default as shakeCut } from './gl/shakeCut.ts';
+export { default as shatter } from './gl/shatter.ts';
 // a GLSL file from the project folder ("type": "shader")
 export { shaderTransition } from '../custom-shader.ts';

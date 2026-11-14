@@ -8,6 +8,7 @@ import { isKeyframed } from './anim.ts';
 import { REL_END_RE } from './schema-parts.ts';
 import { walkInputClips, type ClipMeta } from './validate.ts';
 import { evalTime, TimeExprError, type BeatGrid, type TimeRefs } from './timeexpr.ts';
+import { expandPulse, PulseError, type PulseSpec } from './pulse.ts';
 import type { AssetInfo, RAudioTrack, RClip, RFont, RMaster, RProject, RTrack, RTransition, RVisualTrack, TrackMix, Vec2 } from './types.ts';
 import { didYouMean } from './strings.ts';
 import { checkValue } from './shader-source.ts';
@@ -68,8 +69,29 @@ export function isGpuType(kind: 'transition' | 'effect', type: string | undefine
   return !!(d?.gpu || d?.custom);
 }
 
-/** Resolve "end"/"end-0.5" keyframe times and check ordering, in place. */
-function resolveKeyframes(value: any, duration: number, path: PropertyKey[], rep: Reporter): any {
+/** Where a clip's beat pulses are made: its place on the timeline and the beat grid. */
+interface PulseCtx {
+  absStart: number;
+  grid: BeatGrid;
+  position(v: number | string): number;
+}
+
+/** Resolve "end"/"end-0.5" keyframe times and check ordering, in place; beat pulses become keyframes. */
+function resolveKeyframes(value: any, duration: number, path: PropertyKey[], rep: Reporter, pctx?: PulseCtx): any {
+  if (isKeyframed(value) && (value as any).pulse) {
+    const spec = (value as any).pulse as PulseSpec;
+    if (!pctx || !Number.isFinite(duration)) {
+      if (pctx || Number.isFinite(duration)) rep.error([...path, 'pulse'], `a beat pulse is possible on the fields of clips (and their filters), not here; write keyframes instead`);
+      return { kf: [{ t: 0, v: spec.base, ease: 'linear' }] };
+    }
+    try {
+      return { kf: expandPulse(spec, { absStart: pctx.absStart, duration, grid: pctx.grid, position: pctx.position }) };
+    } catch (e) {
+      if (!(e instanceof PulseError) && !(e instanceof TimeExprError)) throw e;
+      rep.error([...path, 'pulse'], (e as Error).message);
+      return { kf: [{ t: 0, v: spec.base, ease: 'linear' }] };
+    }
+  }
   if (isKeyframed(value)) {
     const keys = value.kf.map((k: any, i: number) => {
       let t = k.t;
@@ -86,10 +108,10 @@ function resolveKeyframes(value: any, duration: number, path: PropertyKey[], rep
     }
     return { kf: keys.map(({ _i, ...k }: any) => k) };
   }
-  if (Array.isArray(value)) return value.map((v, i) => resolveKeyframes(v, duration, [...path, i], rep));
+  if (Array.isArray(value)) return value.map((v, i) => resolveKeyframes(v, duration, [...path, i], rep, pctx));
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[k] = resolveKeyframes(v, duration, [...path, k], rep);
+    for (const [k, v] of Object.entries(value)) out[k] = resolveKeyframes(v, duration, [...path, k], rep, pctx);
     return out;
   }
   return value;
@@ -561,7 +583,11 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
       // a GPU transition's keyframes are in transition-local time: resolved with its window (linkTransitions)
       const gpuTin = props.transitionIn && isGpuType('transition', props.transitionIn.type) ? props.transitionIn : undefined;
       if (gpuTin) delete props.transitionIn;
-      props = resolveKeyframes(props, durSnapped, path, rep);
+      props = resolveKeyframes(props, durSnapped, path, rep, {
+        absStart: startFrame / fps,
+        grid,
+        position: (v) => (typeof v === 'number' ? v : evalTime(v, 'position', grid, refs)),
+      });
       if (gpuTin) props.transitionIn = gpuTin;
       props = shaderRefs(props, path);
       if (props.grade?.length || props.colorSpace !== undefined) usesGpu = true; // color grading runs on the GPU (docs/color.md)

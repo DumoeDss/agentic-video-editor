@@ -614,6 +614,20 @@ function paramControl(meta: ParamMeta | undefined, value: unknown, onCommit: (v:
     s.onchange = () => onCommit(s.value);
     return s;
   }
+  if (meta?.kind === 'colors') {
+    // a ramp of colors (plain colors or [position, color] pairs): one color well per stop
+    const w = el('span', 'pair');
+    const list = (Array.isArray(value) ? value : (meta.default as unknown[])) as Array<string | [number, string]>;
+    list.forEach((s, k) => {
+      const c = Array.isArray(s) ? s[1] : s;
+      const i = el('input') as HTMLInputElement;
+      i.type = 'color';
+      i.value = /^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff';
+      i.onchange = () => onCommit(list.map((x, j) => (j !== k ? x : Array.isArray(x) ? [x[0], i.value] : i.value)));
+      w.append(i);
+    });
+    return w;
+  }
   if (meta?.kind === 'bool') {
     const i = el('input') as HTMLInputElement;
     i.type = 'checkbox';

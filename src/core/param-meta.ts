@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { anim, animNum, colorSchema, vec2 } from './schema-parts.ts';
 
 export interface ParamMeta {
-  kind: 'number' | 'int' | 'bool' | 'color' | 'enum' | 'vec2';
+  kind: 'number' | 'int' | 'bool' | 'color' | 'enum' | 'vec2' | 'colors';
   default: unknown;
   /** validation bounds */
   min?: number;
@@ -51,6 +51,10 @@ export const P = {
   pick<const O extends readonly [string, ...string[]]>(description: string, options: O, def: O[number]) {
     return tag(z.enum(options).default(def as any), { kind: 'enum', default: def, options, description, animatable: false });
   },
+  /** a list of colors (not animatable), e.g. the stops of a gradient map; `schema` checks the list */
+  colors<T extends z.ZodType>(description: string, schema: T, def: unknown) {
+    return tag(schema, { kind: 'colors', default: def, description, animatable: false });
+  },
   /** animatable [x, y]; positions are fractions of the frame (0..1, y down like the canvas) */
   vec2(description: string, def: [number, number]) {
     return tag(anim(vec2, description).default(def), { kind: 'vec2', default: def, description, animatable: true });
@@ -65,6 +69,6 @@ export function describeParam(m: ParamMeta): string {
     const range = m.min !== undefined || m.max !== undefined ? ` ${m.min ?? '…'}..${m.max ?? '…'}` : '';
     const typical = m.ui && (m.ui[0] !== m.min || m.ui[1] !== m.max) ? ` (typical ${m.ui[0]}..${m.ui[1]})` : '';
     t = `${m.kind === 'int' ? 'integer' : 'number'}${range}${m.unit ? ` ${m.unit}` : ''}${typical}`;
-  } else t = m.kind === 'vec2' ? '[x, y]' : m.kind === 'color' ? 'color' : 'boolean';
+  } else t = m.kind === 'vec2' ? '[x, y]' : m.kind === 'color' ? 'color' : m.kind === 'colors' ? 'list of colors' : 'boolean';
   return `${t} = ${JSON.stringify(m.default)}${m.animatable ? ' (animatable)' : ''} — ${m.description}`;
 }

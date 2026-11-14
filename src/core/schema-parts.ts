@@ -119,12 +119,37 @@ function looksLikeKeyframes(input: unknown): boolean {
 /**
  * Animatable value: either a static value, or an array of keyframes
  *   [{ "t": 0, "v": 0 }, { "t": 1.5, "v": 1, "ease": "easeOut" }]
+ * or a beat pulse { "pulse": { "on": "beats", "base": 1, "peak": 1.05, "decay": 0.3 } } (keyframes made at resolve)
  * Output: the static value, or { kf: Key[] } (t may still be "end-x" until resolve()).
  */
 export function anim<T extends z.ZodType>(value: T, what: string) {
   const key = obj({ t: keyTimeSchema, v: value, ease: easeSchema.optional() });
   const keys = z.array(key).min(1);
+  const pulse = obj({
+    on: z.union([z.enum(['beats', 'downbeats', 'bars', 'halfbeats']), z.array(z.union([z.number(), z.string().min(1)])).min(1)], {
+      error: () => `"on" must be "beats", "downbeats", "bars", "halfbeats" or a list of times ([12.5, "@drop", "16b"])`,
+    }),
+    from: z.union([z.number().min(0), z.string().min(1)]).optional(),
+    to: z.union([z.number().min(0), z.string().min(1)]).optional(),
+    every: z.number().int().min(1).optional(),
+    shift: z.number().optional(),
+    base: value,
+    peak: value,
+    attack: z.number().min(0).max(10).optional(),
+    decay: z.number().positive().max(60).optional(),
+    ease: easeSchema.optional(),
+    notes: z.string().optional(),
+  });
   return z.unknown().transform((input, ctx) => {
+    if (isPlainObject(input) && 'pulse' in (input as object) && Object.keys(input as object).length === 1) {
+      // a beat pulse: keyframes made from the beat grid when the project is resolved (src/core/pulse.ts)
+      const r = pulse.safeParse((input as any).pulse, { reportInput: true });
+      if (!r.success) {
+        forwardIssues(ctx, r.error.issues, ['pulse']);
+        return z.NEVER;
+      }
+      return { kf: [], pulse: r.data };
+    }
     if (looksLikeKeyframes(input)) {
       const r = keys.safeParse(input, { reportInput: true });
       if (!r.success) {

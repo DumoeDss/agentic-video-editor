@@ -28,5 +28,6 @@ export { softBlur, lensBlur, spinBlur, zoomBurst } from './gl/blurs.ts';
 export { anamorphicFlare, diffusion, leakOverlay, gateWeave } from './gl/light-film.ts';
 export { glitch, vhs, mosaic } from './gl/digital.ts';
 export { toon, neonEdges, waterRipple, lensDistortion, sharpen } from './gl/stylize-distort.ts';
+export { lineBoil, gradientMap } from './gl/drawn.ts';
 // a GLSL file from the project folder ("type": "shader")
 export { shaderEffect } from '../custom-shader.ts';

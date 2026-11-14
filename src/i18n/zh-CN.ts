@@ -350,6 +350,7 @@ export const zhCN: Record<MessageKey, string> = {
   'type.visual': '画面',
   'type.shader': '着色器',
   'type.lyricMotion': '歌词动效',
+  'type.particles': '粒子',
   'lib.textAnims': '文字动画',
   'lib.titles': '标题组件',
   'lib.secTextAnims': '文字动画（{n}）',

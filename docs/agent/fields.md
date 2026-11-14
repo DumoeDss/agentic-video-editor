@@ -9,7 +9,8 @@ animations, grade layers: `ave list effects|transitions|text-animations|grade` (
 `schemaVersion` (1) · `canvas` `{ width, height, fps, background }` · `tracks` (first = bottom layer) ·
 `duration` (default: end of the last picture) · `audio` `{ loudness, truePeak, limiter }` · `fonts`
 `[{ family, src, weight, style }]` · `fontMap` · `styles` · `constants` · `bpm`, `beatOffset`,
-`beatsPerBar` · `markers` · `motionBlur` · `network` · `name`, `notes`.
+`beatsPerBar` · `beats` (beat map: every beat's time, `ave beats <song> --project <file>` writes it) · `markers` ·
+`motionBlur` · `network` · `name`, `notes`.
 
 Track: `id`, `type` (`visual` / `audio`), `clips`, `sequence` (clips without `start` follow each other),
 `hidden`, `muted`, `volume`, `pan`, `eq`, `compressor`, `duck` `{ under, amount, threshold, attack, release }`.
@@ -34,10 +35,12 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
 | `comp` | `src` `in` `speed` `fit` `crop` `colorSpace` `volume` `muted` |
 | `html` | `src` `html` `css` `js` `driver` `vars` `raster` `allowRemote` `seed` `pixelRatio` `sequential` |
 | `module` | `src` `params` `pixelRatio` `canvas2d` `sequential` `gpu` |
+| `particles` | `kind` `count` `seed` `color` `color2` `size` `speed` `angle` `wind` `depth` `center` `inner` `drawRate` |
 | `lyricMotion` | `lyrics` `lyricsFile` `look` `seed` `offset` `mode` `aspect` `lang` `typeset` `unify` `title` `artist` `fx` `parts` `colors` `beatSync` |
 | `audio` | `src` `in` `speed` `volume` `pan` `eq` `crossfade` |
 
-(`text` has no `size`: its box is measured. `audio` clips go on audio tracks or inside groups.)
+(`text` has no `size`: its box is measured. `audio` clips go on audio tracks or inside groups. `particles`
+`kind`: embers, fireflies, snow, rain, dust, petals, bokeh, sparkles, stars, speedLines, focusLines, rays.)
 `crop` (video, image, comp), one of: `{ "left", "top", "right", "bottom" }` fractions cut away ·
 `{ "rect": [x, y, w, h] }` source pixels (`ave frame <media> --time t --grid` shows them) ·
 `{ "aspect": "box" | "9:16", "center": [x, y], "zoom": 1 }` the largest window of that aspect at that center
@@ -45,11 +48,14 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
 
 ## Values
 
-- **Times** — seconds; or `"75f"` (frames), `"8b"` / `"2bar"` (beat grid), `"@drop"` (marker),
-  `"@intro.end+0.2"` (another clip), `"end-0.5"` (inside a group: from the group's end).
+- **Times** — seconds; or `"75f"` (frames), `"8b"` / `"2bar"` (beat grid, or the real beats of a beat map), `"@drop"` (marker),
+  `"@intro.end+0.2"` (another clip), `"end-0.5"` (inside a group: from the group's end); a position may end in
+  `"~b"` / `"~bar"` / `"~8"` (snapped to the nearest beat, bar line, half beat): `"14.95~b"`.
 - **Keyframes** — any animatable field: `[{ "t": 0, "v": 0 }, { "t": 0.5, "v": 1, "ease": "easeOutCubic" }]`;
   `t` local to the clip, `"end"` / `"end-0.5"` from its end; `ease` shapes the segment arriving at the key.
-  Easings: `ave list easings`.
+  Easings: `ave list easings`. **Beat pulses** — `{ "pulse": { "on": "beats", "base": 1, "peak": 1.04, "decay": 0.3 } }`
+  instead of keyframes: `base`, `peak` on every beat (`"downbeats"`, `"bars"`, `"halfbeats"`, or a list of
+  times) between `from` and `to` (default: the whole clip), back to `base` over `decay` s (`attack`, `every`, `shift`, `ease`).
 - **Colors** — `"#rrggbb"`, `"#rrggbbaa"`, `"rgba(…)"`, CSS names; gradients
   `{ "type": "linear", "angle": 135, "stops": [{ "offset": 0, "color": "#111" }, { "offset": 1, "color": "#345" }] }`.
   `angle` is the direction the gradient runs, as in CSS: **0 = upwards, 90 = to the right, 180 = downwards
