@@ -894,9 +894,11 @@ await step('round-3 examples (groups/comp, paths, masks, effects, text, beats, r
  * blob storage). Three outcomes kept apart: a reading (`mb`, may be 0), no such process right now
  * (`none`: Chrome not started yet, or between batches), and a failed query (`failed`: PowerShell/WMI
  * errors, timeouts, output that is not a number) — retried twice before it counts as failed.
+ * "Ours": the browser's profile is inside this checkout (its temp folder; any folder name, a worktree too).
  */
 type MemSample = { kind: 'mb'; mb: number } | { kind: 'none' } | { kind: 'failed'; error: string };
 function browserProcessMB(): MemSample {
+  const ours = root.replace(/'/g, "''");
   let error = '';
   for (let attempt = 1; attempt <= 3; attempt++) {
     const r = spawnSync(
@@ -904,7 +906,7 @@ function browserProcessMB(): MemSample {
       [
         '-NoProfile',
         '-Command',
-        `$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'agent-video-editor' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { [int]($_.PrivatePageCount/1MB) }; 'end'`,
+        `$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape('${ours}') -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { [int]($_.PrivatePageCount/1MB) }; 'end'`,
       ],
       { encoding: 'utf8', windowsHide: true, timeout: 20000 },
     );
