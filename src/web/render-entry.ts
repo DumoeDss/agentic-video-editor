@@ -404,6 +404,53 @@ const api = {
   return out;
 };
 
+/**
+ * Flash safety (ave check): every asked frame rendered small, as a grid of cells — the relative luminance
+ * (linear) of each cell and its red share r / (r + g + b). Row-major, rounded to 4 decimals.
+ */
+(api as any).lumaGrid = async (opts: { frames: number[]; scale: number; cols: number; rows: number }) => {
+  const r = rendererFor(opts.scale);
+  const { width, height } = outputSize(project!, opts.scale);
+  const canvas = newCanvas(width, height);
+  const ctx = ctx2d(canvas);
+  media!.renderScale = opts.scale;
+  const lin = new Float32Array(256).map((_, v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : Math.pow((v / 255 + 0.055) / 1.055, 2.4)));
+  const luma: number[][] = [];
+  const red: number[][] = [];
+  for (const f of opts.frames) {
+    await media!.prepare(f);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    renderFrame(r, ctx, f);
+    const d = ctx.getImageData(0, 0, width, height).data;
+    const L: number[] = [];
+    const R: number[] = [];
+    for (let cy = 0; cy < opts.rows; cy++)
+      for (let cx = 0; cx < opts.cols; cx++) {
+        const x0 = Math.floor((cx * width) / opts.cols), x1 = Math.max(x0 + 1, Math.floor(((cx + 1) * width) / opts.cols));
+        const y0 = Math.floor((cy * height) / opts.rows), y1 = Math.max(y0 + 1, Math.floor(((cy + 1) * height) / opts.rows));
+        let sr = 0, sg = 0, sb = 0, n = 0;
+        for (let y = y0; y < y1; y++)
+          for (let x = x0; x < x1; x++) {
+            const i = (y * width + x) * 4;
+            const a = d[i + 3] / 255; // (over black, like the exported video)
+            sr += lin[d[i]] * a;
+            sg += lin[d[i + 1]] * a;
+            sb += lin[d[i + 2]] * a;
+            n++;
+          }
+        sr /= n;
+        sg /= n;
+        sb /= n;
+        L.push(Math.round((0.2126 * sr + 0.7152 * sg + 0.0722 * sb) * 1e4) / 1e4);
+        R.push(sr + sg + sb > 0.05 ? Math.round((sr / (sr + sg + sb)) * 1e4) / 1e4 : 0);
+      }
+    luma.push(L);
+    red.push(R);
+  }
+  return { luma, red };
+};
+
 /** Warnings module / HTML clips reported in this page (ctx.warn, determinism checks). */
 (api as any).clipWarnings = () => [...clipWarnings];
 
