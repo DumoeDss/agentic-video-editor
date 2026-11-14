@@ -77,8 +77,11 @@ export function projectFields(m: MusicMap, offset = 0) {
   const sh = (t: number) => r3(t + offset);
   const markers: Record<string, string | number> = {};
   m.sections.slice(1).forEach((s, i) => (markers[`section${i + 2}`] = `${s.bar}bar`));
-  m.impacts.filter((i) => i.kind === 'drop').forEach((d, i) => (markers[`drop${i + 1}`] = Math.abs(d.beat - Math.round(d.beat)) < 0.05 && d.beat >= 0 ? `${Math.round(d.beat)}b` : sh(d.time)));
-  m.stops.filter((s) => s.kind === 'stop').forEach((s, i) => (markers[`stop${i + 1}`] = sh(s.start)));
+  // the strongest drops and the deepest stops only (a dense song has many small ones: --map lists them all)
+  const drops = m.impacts.filter((i) => i.kind === 'drop').sort((a, b) => b.strength - a.strength).slice(0, 4).sort((a, b) => a.time - b.time);
+  drops.forEach((d, i) => (markers[`drop${i + 1}`] = Math.abs(d.beat - Math.round(d.beat)) < 0.05 && d.beat >= 0 ? `${Math.round(d.beat)}b` : sh(d.time)));
+  const stops = m.stops.filter((s) => s.kind === 'stop' && s.end - s.start >= 0.2).sort((a, b) => b.depth * (b.end - b.start) - a.depth * (a.end - a.start)).slice(0, 6).sort((a, b) => a.start - b.start);
+  stops.forEach((s, i) => (markers[`stop${i + 1}`] = sh(s.start)));
   const last = m.impacts.find((i) => i.kind === 'last_hit');
   if (last) markers.lastHit = sh(last.time);
   const end = m.impacts.find((i) => i.kind === 'end');

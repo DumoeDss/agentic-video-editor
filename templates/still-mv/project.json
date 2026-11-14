@@ -40,12 +40,12 @@
             "clips": [
               // parallax: far layers drift least, near ones most (same direction, different speeds)
               { "id": "sky", "style": "layer", "src": "art/sky.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [945, 534] }] },
-              { "id": "sun", "type": "gradient", "size": [900, 900], "position": [1224, 634], "blend": "add",
+              { "id": "sun", "type": "gradient", "decorative": true, "size": [900, 900], "position": [1224, 634], "blend": "add",
                 "gradient": { "type": "radial", "radius": 0.7, "stops": [{ "offset": 0, "color": "#ffd9a066" }, { "offset": 1, "color": "#ffd9a000" }] },
                 "opacity": { "pulse": { "on": "downbeats", "from": "@chorus", "to": "@chorusEnd", "base": 0.5, "peak": 1, "decay": 0.6 } } },
               { "id": "far", "style": "layer", "src": "art/far.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [930, 530] }] },
               // birds drawn on twos: the drawRate group changes 12 times a second, the camera stays smooth
-              { "id": "birds", "type": "group", "drawRate": 12, "clips": [
+              { "id": "birds", "type": "group", "drawRate": 12, "decorative": true, "clips": [
                 { "id": "bird-{n}", "type": "group", "size": [44, 24], "start": 2,
                   "position": [{ "t": 0, "v": [-60, 330] }, { "t": "end", "v": [1990, 230] }],
                   "repeat": { "count": 3, "stagger": 0.9, "offset": [-110, 46] },
@@ -81,8 +81,9 @@
         { "id": "title-name", "type": "text", "text": "夕焼けの街", "fontSize": 96, "fontWeight": 800, "color": "$paper", "align": "left",
           "anchor": [0, 0.5], "position": [150, 260], "letterSpacing": 8, "shadow": { "color": "#00000088", "blur": 18, "offsetY": 2 },
           "animIn": { "type": "chars", "duration": 0.9, "distance": 18 } },
-        { "id": "title-sub", "type": "text", "text": "Song Title · Artist", "start": 0.6, "fontSize": 30, "fontWeight": 600, "color": "#ffd9b0",
-          "align": "left", "anchor": [0, 0.5], "position": [156, 345], "letterSpacing": 5, "animIn": { "type": "fade", "duration": 0.5 } }
+        { "id": "title-sub", "type": "text", "text": "Song Title · Artist", "start": 0.6, "fontSize": 30, "fontWeight": 700, "color": "#fff0dc",
+          "align": "left", "anchor": [0, 0.5], "position": [156, 345], "letterSpacing": 5, "shadow": { "color": "#000000aa", "blur": 10, "offsetY": 2 },
+          "animIn": { "type": "fade", "duration": 0.5 } }
       ] }
     ] },
     // over everything (the lyrics too): a little grain and a soft vignette

@@ -189,7 +189,8 @@ export async function lrcCmd(argv: string[]): Promise<number> {
   sel.forEach(({ l, i }) => {
     if (l.interlude) return;
     const start = Math.max(0, r3(l.time + offset - lead));
-    const end = Math.max(start + 0.3, r3(E[i] - Math.min(lead, 0.1)));
+    // a line ends at the next one (at most --hold s), and never after --to: the range is all it covers
+    const end = Math.max(start + 0.3, r3(Math.min(E[i] - Math.min(lead, 0.1), to)));
     if (end - start < readingTime(l.text)) short.push(`${i + 1} "${l.text}" (${(end - start).toFixed(2)} s)`);
     const runs: Array<string | Record<string, unknown>> = [];
     l.rows.forEach((row, k) => {

@@ -4,9 +4,9 @@
 // over a quarter of the screen or more is a failure; a flash of saturated red counts on its own.
 //
 // Input: the picture as a grid of cells (relative luminance 0..1 and the red share of each cell), one
-// grid per frame. Each cell's luminance curve is cut into swings (zigzag: a swing ends where the curve
-// turns back by 10 % or more); a swing of 10 % or more is a transition, two transitions are a flash.
-// A second "flashes N times" when at least a quarter of the cells flash N times in it.
+// grid per frame. In each cell's luminance curve a transition is a change of 10 % or more within half a
+// second (a slow fade is not a flash), the next one the other way is the next transition; two transitions
+// are a flash. A second "flashes N times" when at least a quarter of the cells flash N times in it.
 
 export interface FlashInput {
   fps: number;
@@ -50,42 +50,30 @@ export function linear8(v: number): number {
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
 
-/** Transition frames (index into the curve) of one luminance curve, and whether each involves saturated red. */
-function transitions(L: number[], R: number[] | null): Array<{ at: number; red: boolean }> {
+/**
+ * Transition frames of one luminance curve, and whether each involves saturated red. A transition is a
+ * change of 10 % or more within half a second (slower fades are not flashes) with the darker side below 0.8;
+ * consecutive changes the same way are one transition, the next one the other way is the next transition.
+ */
+function transitions(L: number[], R: number[] | null, fps: number): Array<{ at: number; red: boolean }> {
   const out: Array<{ at: number; red: boolean }> = [];
-  if (!L.length) return out;
-  let prev = 0;
-  let prevAt = 0;
-  let cand = 0;
-  let candAt = 0;
-  let dir = 0;
-  // before the first swing: the lowest and highest values so far
-  let lo = L[0], loAt = 0, hi = L[0], hiAt = 0;
-  const swing = () => {
-    if (Math.abs(cand - prev) >= THRESH && Math.min(cand, prev) < DARK) out.push({ at: candAt, red: !!R && (R[prevAt] >= RED || R[candAt] >= RED) });
-  };
+  const k = Math.max(1, Math.round(fps * 0.5));
+  let last = 0;
   for (let i = 1; i < L.length; i++) {
+    let lo = Infinity, loAt = i, hi = -Infinity, hiAt = i;
+    for (let j = Math.max(0, i - k); j < i; j++) {
+      if (L[j] < lo) (lo = L[j]), (loAt = j);
+      if (L[j] > hi) (hi = L[j]), (hiAt = j);
+    }
     const x = L[i];
-    if (dir === 0) {
-      if (x - lo >= THRESH) [dir, prev, prevAt, cand, candAt] = [1, lo, loAt, x, i];
-      else if (hi - x >= THRESH) [dir, prev, prevAt, cand, candAt] = [-1, hi, hiAt, x, i];
-      if (x < lo) (lo = x), (loAt = i);
-      if (x > hi) (hi = x), (hiAt = i);
-      continue;
-    }
-    if ((dir > 0 && x >= cand) || (dir < 0 && x <= cand)) {
-      cand = x;
-      candAt = i;
-    } else if (Math.abs(x - cand) >= THRESH) {
-      swing();
-      prev = cand;
-      prevAt = candAt;
-      dir = -dir;
-      cand = x;
-      candAt = i;
-    }
+    const up = x - lo >= THRESH && Math.min(x, lo) < DARK ? x - lo : 0;
+    const down = hi - x >= THRESH && Math.min(x, hi) < DARK ? hi - x : 0;
+    const dir = up > down ? 1 : down > 0 ? -1 : 0;
+    if (dir === 0 || dir === last) continue;
+    last = dir;
+    const from = dir > 0 ? loAt : hiAt;
+    out.push({ at: i, red: !!R && (R[i] >= RED || R[from] >= RED) });
   }
-  if (dir !== 0) swing();
   return out;
 }
 
@@ -96,7 +84,7 @@ export function analyzeFlashes(inp: FlashInput, limit = 3): FlashReport {
   for (let c = 0; c < cells; c++) {
     const L = inp.luma.map((g) => g[c]);
     const R = inp.red ? inp.red.map((g) => g[c]) : null;
-    per.push(transitions(L, R));
+    per.push(transitions(L, R, inp.fps));
   }
   const win = Math.max(1, Math.round(inp.fps));
   const need = Math.max(1, Math.ceil(AREA * cells));
