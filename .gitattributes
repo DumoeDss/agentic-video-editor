@@ -1,0 +1,46 @@
+# Line endings: text files are stored and checked out with LF (test/line-endings.test.ts keeps it so).
+* text=auto eol=lf
+
+# binary files: never converted
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.mp4 binary
+*.mov binary
+*.webm binary
+*.mkv binary
+*.mp3 binary
+*.wav binary
+*.m4a binary
+*.aac binary
+*.ogg binary
+*.flac binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.pdf binary
+
+# Files that were committed with CRLF line endings before this file existed: left exactly as they are
+# (no conversion, so other branches that change them merge without whole-file conflicts). Converting
+# them to LF is a separate, deliberate commit; then remove them from this list.
+docs/cli.md -text
+package-lock.json -text
+package.json -text
+scripts/make-test-assets.mjs -text
+src/cli/commands/list.ts -text
+src/cli/daemon.ts -text
+src/cli/main.ts -text
+src/cli/session.ts -text
+src/core/plugin-types.ts -text
+src/core/schema-parts.ts -text
+src/render/renderer.ts -text
+src/server/browser.ts -text
+src/server/bundle.ts -text
+src/server/fingerprint.ts -text
+src/server/server.ts -text
+src/web/preview-entry.ts -text
