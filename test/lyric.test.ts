@@ -221,6 +221,22 @@ test('loader: a valid clip gets the engine module (CPU only), its parameters and
   assert.equal(plain.project!.lyricEngine, undefined);
 });
 
+test('loader: beatSync follows the beat map (every beat where it is) in lyric time; without one, the fixed grid; with neither, an error', { skip: !engine && 'no local JIZURA engine found' }, async () => {
+  const dir = tmpDir();
+  const clip = { type: 'lyricMotion', id: 'l', start: 2, duration: 3, offset: 2, lyrics: '[00:02.50]first\n[00:04.00]second', beatSync: true };
+  // a tempo that moves: the gaps grow from 0.5 to 0.62 s
+  const map = [0.3, 0.8, 1.31, 1.83, 2.36, 2.9, 3.45, 4.01, 4.58, 5.16, 5.75, 6.35, 6.97];
+  const r = await loadProject(write(dir, 'map.json', { ...base([clip]), beats: map, bpm: 120, beatOffset: 0.3 }));
+  assert.equal(r.ok, true, JSON.stringify(r.issues));
+  const beats = r.project!.tracks[0].clips[0].props.params.beats;
+  // from the beat before the clip (1.83) to the beat after it ends (5.16); lyric time = film time here (offset = start)
+  assert.deepEqual(beats, [1.83, 2.36, 2.9, 3.45, 4.01, 4.58, 5.16]);
+  const g = await loadProject(write(dir, 'grid.json', { ...base([clip]), bpm: 120, beatOffset: 0.3 }));
+  assert.deepEqual(g.project!.tracks[0].clips[0].props.params.beats.slice(0, 3), [1.8, 2.3, 2.8], 'the fixed grid as before');
+  const none = await loadProject(write(dir, 'none.json', base([clip])));
+  assert.match(none.issues.find((i) => i.path === 'tracks[0].clips[0].beatSync')!.message, /beat map "beats" \(ave beats <song> --project/);
+});
+
 test('loader: an LRC file of a music player — the engine gets no credit / JSON lines, lines in time order, one note for what was left out', { skip: !engine && 'no local JIZURA engine found' }, async () => {
   const dir = tmpDir();
   fs.writeFileSync(path.join(dir, 'player.lrc'), PLAYER_LRC);

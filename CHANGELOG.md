@@ -92,6 +92,8 @@ without installing).
   write the lines as markers, or as a track of text clips (`/` breaks, `*emphasis*` runs, `!` hit lines).
 - **`ave matte`**: a picture on a green / magenta screen or a white sheet → a transparent PNG with clean
   edges (un-mixed, no color spill), trimmed; a preview over black, white and orange.
+- **Lyric motion `beatSync` follows the beat map**: with `"beats"` in the project, beat-driven parts use
+  every beat where it really is (a song whose tempo moves stays on the beat); without it, the fixed grid as before.
 - **Template `still-mv`**: one layered illustration carries a lyric MV (`ave init film.json --template still-mv`).
 - **Recipes** `still-mv`, `text-behind`, `freeze-shatter` (`ave guide recipes …`).
 - `ave doctor` reports optional tools outside ave (Python with librosa / faster-whisper, Blender, an

@@ -183,7 +183,8 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     for (const [role, key] of Object.entries(c.fontRoles ?? {}) as Array<[string, string]>) {
       if (!J.FONTS[key]) rep.error([...at, 'fontRoles', role], `unknown font key "${key}"${didYouMean(key, Object.keys(J.FONTS))}; the engine's font keys: ${Object.keys(J.FONTS).join(', ')}`);
     }
-    if (c.beatSync && !(input.bpm > 0)) rep.error(P('beatSync'), `"beatSync" uses the project's beat grid: set the project's "bpm" (and "beatOffset")`);
+    if (c.beatSync && !(input.bpm > 0) && !Array.isArray(input.beats))
+      rep.error(P('beatSync'), `"beatSync" uses the project's beats: give the project a beat map "beats" (ave beats <song> --project <project.json>), or a fixed grid "bpm" (and "beatOffset")`);
     if (text === null || !styleOk) continue;
     // ---- the box and the design aspect
     const rc = resolved.get(pathToString(at));
@@ -301,7 +302,13 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     const c = rc.props;
     rc.asset = asset.id;
     let beats: number[] | undefined;
-    if (c.beatSync && project.timing?.bpm) {
+    const map = project.timing?.beats;
+    if (c.beatSync && map?.length) {
+      // the beat map: every beat where it really is (a song whose tempo moves stays on the beat); from the
+      // beat before the clip starts to the beat after it ends, in lyric time (clip time + offset)
+      const off = c.offset ?? 0;
+      beats = map.filter((t, i) => (map[i + 1] ?? Infinity) >= rc.start && (map[i - 1] ?? -Infinity) < rc.end).map((t) => +(t - rc.start + off).toFixed(4));
+    } else if (c.beatSync && project.timing?.bpm) {
       const step = 60 / project.timing.bpm;
       const off = c.offset ?? 0;
       beats = [];

@@ -303,7 +303,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     else {
       grid.map = bm;
       if (input.beatOffset !== undefined && Math.abs(input.beatOffset - bm[0]) > 1 / fps)
-        warn(['beatOffset'], `"beatOffset" (${input.beatOffset}) is not the first beat of "beats" (${bm[0]}): beat and bar times ("8b", "2bar") follow "beats"; "bpm"/"beatOffset" are only used where a fixed grid is needed (lyric motion "beatSync")`);
+        warn(['beatOffset'], `"beatOffset" (${input.beatOffset}) is not the first beat of "beats" (${bm[0]}): beat and bar times ("8b", "2bar") and lyric motion "beatSync" follow "beats"; "beatOffset" is not used for them`);
     }
   }
   const refs: TimeRefs = { markers: new Map(), clips: new Map() };

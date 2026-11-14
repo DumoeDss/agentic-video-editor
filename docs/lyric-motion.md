@@ -69,7 +69,7 @@ Besides the [common fields of visual clips](schema.md#common-fields-of-visual-cl
 | `parts` | `{ extra, extra2, wa, typo, kinetic, horror }` (bools) | engine defaults | part sets random picks may use |
 | `fx` | `{ motion, glitch, chroma, decor, density, texture, bgSwitch }` 0…1, `flash` bool, `koma` 0/6/8/12/24, `hud` `"auto"`/`"on"`/`"off"`, `hideNo`, `hideTime` | engine defaults (.7 .55 .7 .5 .55 .6 .35, 12) | amounts; `koma` = drawings per second of the motion (0 = every frame) |
 | `timing` | `{ lineScale, start }` | – | lines without a time stamp: length factor, and the first line's time |
-| `beatSync` | bool | `false` | beat-driven parts follow the project's beat grid (`bpm` / `beatOffset`) |
+| `beatSync` | bool | `false` | beat-driven parts follow the project's beats: its beat map `"beats"` (every beat where it really is — `ave beats <song> --project`), or else its fixed grid (`bpm` / `beatOffset`) |
 | `colors` | `{ bg, fg, sub, accent, ghostA, ghostB }` | – | colour overrides of the style |
 | `fontRoles` | `{ display, serif, body }` | – | replace a role's fonts with an engine font key (`mincho_black`, `round`, …; an unknown key lists them) |
 | `glyphRes` | 128…2048 | `768` | resolution limit of glyphs broken into pieces (shatter / assemble effects) |
