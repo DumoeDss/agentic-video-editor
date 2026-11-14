@@ -6,6 +6,7 @@
 // (measured on the whole program, so partial renders match) and a look-ahead limiter. Without an
 // "audio" field the limiter is a 0 dBFS sample-peak safety limiter that only touches samples that
 // would otherwise clip: audio that never exceeds 0 dBFS comes out bit-for-bit as before.
+import { compProject } from '../plugins/clip-types/comp.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FFMPEG, ffmpegLimiter, runOk } from './ffmpeg.ts';
@@ -106,7 +107,8 @@ function contributions(p: RProject): Contribution[] {
   for (const { clip: c, track: t } of allClips(p)) {
     if (c.type === 'comp') {
       // a nested composition's audio, placed at the comp clip and cut to its window (speed 1 only)
-      const np = p.comps?.[c.asset!];
+      const np0 = p.comps?.[c.asset!];
+      const np = np0 && compProject(np0, c);
       if (!np || c.props.muted || (t.type === 'visual' && t.hidden) || Math.abs((c.props.speed ?? 1) - 1) > 1e-9) continue;
       const off = c.start - (c.props.in ?? 0);
       for (const nc of contributions(np)) {

@@ -1,7 +1,7 @@
 // Timeline resolution: which clips/transitions are drawn at a frame, and what media they need.
 // Pure functions of (project, frame).
 import { reg } from './hub.ts';
-import { evalDeep, getEasing } from './anim.ts';
+import { evalAnim, evalDeep, getEasing } from './anim.ts';
 import type { MediaNeed, RClip, RProject, RTransition, RVisualTrack } from './types.ts';
 
 export type DrawItem =
@@ -51,11 +51,17 @@ export function trackItemsAt(track: RVisualTrack, frame: number, fps: number): D
 
 /**
  * The frame at which a group's children are evaluated when the group is drawn at group-local time
- * `local`. Outside the group's own range (while it takes part in a transition) the content holds its
- * first / last frame.
+ * `local` (after its `timeRemap` and `drawRate`). Outside the group's own range (while it takes part in
+ * a transition, or a remap reaching past it) the content holds its first / last frame.
  */
 export function groupContentFrame(group: RClip, local: number, fps: number): number {
-  const f = group.startFrame + Math.round(local * fps);
+  // time remap: the content's time at this moment (a freeze, a rewind, slow motion); draw rate: the
+  // content changes only drawRate times a second (12 = on twos) while the group itself moves smoothly
+  let t = local;
+  const p = group.props;
+  if (p.timeRemap !== undefined) t = evalAnim(p.timeRemap, local) as number;
+  if (p.drawRate) t = Math.floor(t * p.drawRate + 1e-6) / p.drawRate;
+  const f = group.startFrame + Math.round(t * fps);
   return Math.max(group.startFrame, Math.min(group.endFrame - 1, f));
 }
 

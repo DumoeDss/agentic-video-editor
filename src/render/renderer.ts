@@ -12,7 +12,7 @@ import { cropMoves } from '../core/crop.ts';
 import { outputSizeFor } from './size.ts';
 import { path2D, pathData } from './path-geom.ts';
 import { tiltLayer, type Tilt } from './warp3d.ts';
-import { compFrame } from '../plugins/clip-types/comp.ts';
+import { compFrame, compProject } from '../plugins/clip-types/comp.ts';
 import { clipKey } from '../core/types.ts';
 import { effectRun, fxSeed, isGpuEffect, isGpuTransition, transitionRun, withGpu } from './gpu/runs.ts';
 import { CSS_COLOR_FX, cssColorOps } from './gpu/css-color.ts';
@@ -105,9 +105,10 @@ export function createFrameRenderer(project: RProject, media: MediaAccess, scale
 
 /** Frame `local` of a comp clip's nested project, rendered at `scale` into a cached canvas. */
 function renderComp(r: FrameRenderer, clip: RClip, local: number, scale: number): HTMLCanvasElement | null {
-  const nested = r.project.comps?.[clip.asset!];
-  if (!nested) return null;
-  const key = `${clip.asset}@${scale}`;
+  const all = r.project.comps?.[clip.asset!];
+  if (!all) return null;
+  const nested = compProject(all, clip);
+  const key = `${clip.asset}@${scale}${clip.props.hideTracks?.length ? `-${[...clip.props.hideTracks].sort().join(',')}` : ''}`;
   let e = r.comps.get(key);
   if (!e) {
     const { width, height } = outputSizeFor(nested, scale);

@@ -6,6 +6,7 @@ import { parseJsonc, JsonParseError } from '../core/jsonc.ts';
 import { validateProject } from '../core/validate.ts';
 import type { Issue, JsonPath } from '../core/errors.ts';
 import { allClips, collectMediaRefs, resolveProject, type MediaLookup } from '../core/resolve.ts';
+import { didYouMean } from '../core/strings.ts';
 import { suggest } from '../core/strings.ts';
 import { assetFromProbe, probe, sha1 } from './probe.ts';
 import { getPtsIndex } from './vframes.ts';
@@ -179,6 +180,15 @@ export async function loadProject(file: string, stack: string[] = [], text?: str
   const res = resolveProject(input, v.rep, abs, media, { ...v, vendorStatus, vendorVersion, fontInstalled });
   if (res.project && nestedProjects.size) {
     attachComps(res.project, nestedProjects);
+    for (const { clip: c } of allClips(res.project)) {
+      const hide = c.type === 'comp' ? (c.props.hideTracks as string[] | undefined) : undefined;
+      const np = hide && res.project.comps?.[c.asset!];
+      if (!np) continue;
+      const ids = np.tracks.map((t) => t.id);
+      hide!.forEach((id, i) => {
+        if (!ids.includes(id)) v.rep.error([...c.jsonPath, 'hideTracks', i], `"${c.props.src}" has no track "${id}"${didYouMean(id, ids)}; its tracks: ${ids.join(', ')}`);
+      });
+    }
     for (const t of res.project.tracks)
       for (const c of t.clips)
         if (c.type === 'comp' && !c.props.muted && Math.abs((c.props.speed ?? 1) - 1) > 1e-9 && Object.values(res.project.comps?.[c.asset!]?.assets ?? {}).some((a) => a.hasAudio))
