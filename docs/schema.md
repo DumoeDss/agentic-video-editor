@@ -94,6 +94,7 @@ New fields at a glance (all optional; existing projects are unchanged):
 | `audio` | object | – | master audio: `loudness`, `truePeak`, `limiter`, see [master](#master-audio-loudness-normalization-and-limiter) |
 | `motionBlur` | `true` or `{ samples, shutter }` | off | sub-frame motion blur for every moving clip, see [motion blur](#motion-blur) |
 | `bpm`, `beatOffset`, `beatsPerBar` | number | –, `0`, `4` | beat grid for times like `"8b"` / `"2bar"`, see [time expressions](#time-expressions-beats-markers-references) |
+| `beats` | array of seconds | – | **beat map**: the time of every beat (beat 0 = the first downbeat), for music whose tempo moves; `"8b"`, `"2bar"`, `"@x+2b"` then follow the real beats. `ave beats <song> --project <file>` writes it, see [beat map](#beat-map-music-whose-tempo-moves) |
 | `markers` | `{ name: time }` | – | named times, used as `"@name"` |
 | `fontMap` | `{ family: file | {src, weight, style} | [...] }` | – | a family that HTML/module code asks for by name (e.g. a Google Font) served from a local file; see [modules.md](modules.md#options-for-third-party-engines) |
 | `browser.features` | `["html-in-canvas"]` | – | experimental Chrome capabilities to start headless Chrome with (HTML clips' `raster: "htmlInCanvas"`) |
@@ -175,6 +176,32 @@ Any field marked *animatable* takes either a plain value or a keyframe array:
 - Before the first key the first value holds; after the last key the last value holds. Keys must be in ascending `t`.
 - Easings: `linear hold easeIn easeOut easeInOut` (cubic), `ease{In,Out,InOut}{Sine,Quad,Cubic,Quart,Quint,Expo,Circ,Back,Elastic,Bounce}`, `spring`, or `"cubic-bezier(x1,y1,x2,y2)"`. `hold` jumps at the key. Back/Elastic/spring overshoot.
 
+### Beat pulses
+
+Instead of keyframes, any animatable field (also an effect's parameter) may be a **pulse**: keyframes made
+from the beat grid when the project is read — `base`, then `peak` on every beat, falling back to `base`.
+
+```jsonc
+"scale":   { "pulse": { "on": "downbeats", "from": "@chorus", "to": "@chorusEnd", "base": 1, "peak": 1.03, "decay": 0.35 } }
+"opacity": { "pulse": { "on": ["@drop", "@drop+4bar"], "base": 0, "peak": 0.8, "decay": 0.5 } }        // two flashes
+"filters": [{ "type": "chromaticAberration", "amount": { "pulse": { "on": "beats", "base": 0, "peak": 8, "decay": 0.25 } } }]
+```
+
+| field | default | meaning |
+|---|---|---|
+| `on` | **required** | `"beats"`, `"downbeats"` / `"bars"` (bar lines), `"halfbeats"`, or a list of times (seconds or [time expressions](#time-expressions-beats-markers-references)) |
+| `from`, `to` | the clip's start / end | the stretch of the song with hits (time expressions: `"@chorus"`, `"16bar"`); `to` itself is left out |
+| `base`, `peak` | **required** | the value between hits and on a hit (numbers, `[x, y]`, colors — what the field takes) |
+| `decay` | `0.25` | seconds back to `base` (cut short when the next hit comes sooner) |
+| `attack` | `0` | seconds of rise before the hit (`0`: the value jumps on the hit's frame) |
+| `ease` | `"easeOutCubic"` | easing of the fall |
+| `every` | `1` | every Nth hit only (`2`: every other beat) |
+| `shift` | `0` | beats added to the hits: `"on": "downbeats", "shift": 2` = beat 3 of every bar |
+
+The hits follow the [beat map](#beat-map-music-whose-tempo-moves) when there is one, else `bpm`/`beatOffset`;
+`ave info` shows the keyframes' clip and `--json` the keys. Mind the flashes: [`ave check`](cli.md#check--determinism-self-check)
+fails a film with more than three flashes a second over a quarter of the screen.
+
 ## Groups (scenes) and sequences
 
 A `group` is a clip that contains clips. Use one per scene: moving, stretching, fading or
@@ -220,6 +247,16 @@ Children's times:
 - Children are evaluated at the group's time: while a group takes part in a transition (before its start / after its end) its content holds its first / last frame.
 - Audio clips inside a group play at their place in the group (they are not cut at the group end and are not affected by the group's opacity). A hidden track also silences them.
 - Transitions between children work like on a track: a child's `transitionIn` blends from the sibling ending where it starts.
+
+**Time of the content.** Two group fields change *which moment* of the children is shown; the group's own
+transform, opacity and filters (a camera move around it) keep running in real time:
+
+| field | meaning |
+|---|---|
+| `timeRemap` | animatable seconds from the group start: the content time shown at each moment. A constant = a **freeze**; falling keys = a **rewind**; a slower slope = slow motion. `[{"t":0,"v":0},{"t":1.2,"v":1.2},{"t":2.4,"v":1.2}]` plays 1.2 s, then holds that frame. Past the group's own length the last frame holds |
+| `drawRate` | drawings per second: the content changes only this many times a second (`12` = "on twos", the cadence of hand-drawn animation; `8` = on threes). Put drawn things (a character, birds, a sign) in such a group and keep the camera group around it smooth |
+
+Both are pure functions of the frame (a freeze is the content's frame at that time, not a captured picture).
 
 Ids must be unique across the whole project. Issues name the enclosing groups: `[clip "title" (text) in group "scene2" on track "content"]`.
 
@@ -330,10 +367,37 @@ relative to its own file.
 { "type": "comp", "src": "screen.json", "start": 1, "size": [640, 360], "position": [960, 540], "radius": 16 }
 ```
 
+`hideTracks`: ids of the nested project's tracks to leave out (visual tracks hidden, audio tracks muted) —
+a vertical edit embeds the film without its lyrics track and sets the lyrics again for the tall frame:
+`{ "type": "comp", "src": "film.json", "hideTracks": ["lyrics", "titles"], "muted": true, … }`. An id the
+nested project does not have is an error (with its track ids).
+
 ### module (code)
 `src` = an ES module (`.js`/`.mjs`/`.ts`) in the project folder that draws each frame on its own 2D or
 WebGL canvas; `params` (any JSON, keyframe arrays are animated), `pixelRatio`, `canvas2d: "cpu"`,
 `sequential: true`, `gpu: false` (2D canvases only: no GPU needed). See [modules.md](modules.md) for the contract.
+
+### particles
+
+Deterministic particles in the box (default: the canvas), drawn on the CPU: `kind` = `embers` (rising sparks),
+`fireflies`, `snow`, `rain`, `dust` (motes in light), `petals` (tumbling), `bokeh` (soft discs), `sparkles`
+(four-point glints), `stars` (a twinkling field), `speedLines` (manga 流線), `focusLines` (集中線 toward
+`center`), `rays` (light shafts from `center`).
+
+| field | default | meaning |
+|---|---|---|
+| `count`, `seed` | per kind, `1` | how many; another arrangement |
+| `color`, `color2` | per kind | each particle somewhere between the two (`color` animatable) |
+| `particleSize` | per kind | px for dots, a factor for the others (animatable) |
+| `speed` | `1` | (animatable) |
+| `angle` | per kind | rain: degrees from vertical; speed lines: direction of travel (180 = to the left); rays: a turn |
+| `wind` | `0` | sideways drift, px per second (animatable) |
+| `depth` | `0.6` | 0 = all alike; 1 = near particles bigger, brighter and faster than far ones |
+| `center`, `inner` | `[0.5, 0.5]`, `0.35` | focus lines / rays: the point (fractions of the box); focus lines: the empty middle |
+| `drawRate` | `0` (focus lines `12`) | move N times a second (12 = on twos); 0 = every frame |
+
+Where every particle is follows from (clip time, its index, `seed`) alone — no simulation: any frame renders
+the same in any order. Particles are atmosphere: `ave layout` leaves them out (`"decorative": false` brings them back).
 
 ### lyricMotion (animated lyrics)
 Timed lyric lines — `lyrics` (`"[mm:ss.xx]line"` per line) or `lyricsFile` — animated by the user's local
@@ -578,9 +642,27 @@ next to what you wrote.
 | `@name` | marker time | – |
 | `@clip.start`, `@clip.end` | where that clip starts / ends (it must appear earlier in the file) | – |
 | `1.5`, `1.5s`, `45f` | seconds / frames | seconds / frames |
+| a final `~b`, `~bar`, `~8`, `~16` | snapped to the nearest beat / bar line / half beat / quarter beat | – |
 
 Terms are joined with `+` / `-`. Inside a group, positions are still project time (converted to the
 group's time). Errors name the expression: `unknown marker "@drp" in "@drp+1b"; markers: @drop, @outro`.
+
+**Snapping**: `"start": "14.95~b"` is the beat nearest to 14.95 s, `"@l12~bar"` the bar line nearest to marker
+`l12` (a lyric line: `ave lrc markers` writes them). Cut on the music without computing beats by hand.
+
+### Beat map: music whose tempo moves
+
+A fixed `bpm` drifts away from music whose tempo moves (a live band, an AI-generated song, a ritardando):
+1 % off is a whole beat after 100 beats. `"beats"` lists the time of every beat instead (beat 0 = the first
+downbeat; `ave beats <song> --project <project.json>` writes it with `bpm`, `beatOffset` and markers for
+sections, drops and stops). Then:
+
+- `"8b"` is the time of beat 8 (fractions in between), `"2bar"` of beat 2 × `beatsPerBar`; before the first
+  and after the last beat the tempo of the first / last four beats continues;
+- a beat length counts along the map from where it starts: `"@drop+2b"` is the second beat after the drop,
+  and `"duration": "2b"` on a clip lasts until the second beat after its start;
+- snapping (`~b`), [beat pulses](#beat-pulses) and markers use it too; `bpm` / `beatOffset` then only serve
+  what needs a fixed grid (lyric motion `beatSync`). `ave info` prints the tempo at the start and end.
 
 ## Repeat: copies with stagger
 
@@ -746,4 +828,5 @@ invalid or possibly misspelled (`durration`), so one typo does not cause a casca
 - `transitionIn` has an adjacent previous clip in the same track/group, fits inside both clips, does not overlap the previous transition, and a clip transitions out only once
 - clip types are on the right kind of track (groups on visual tracks; audio clips on audio tracks or in groups)
 - styles/constants exist (did-you-mean), have no cycles; style fields are valid for the clip type that uses them
+- the beat map rises; `beatOffset` that is not its first beat is a warning
 - warnings (validation still passes): media shorter than the clip needs, `fadeIn + fadeOut` longer than the clip, clips that start after the project ends, visual clips running past their group's end (cut), unused styles/constants, HDR video (tone-mapped to SDR), and the [audio level checks](#master-audio-loudness-normalization-and-limiter) (`--no-audio-check` skips them)

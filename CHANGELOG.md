@@ -8,6 +8,10 @@ without installing).
 
 ### ⚠ Behaves differently
 
+- **`ave check` checks flashes by default.** Besides determinism, every frame is checked for flashes
+  (photosensitive epilepsy: more than three a second over a quarter of the screen, or a saturated red
+  flash, fail with exit 1 and the times). A film that flashes on every beat now fails `ave check`;
+  `--no-flashes` skips the check. `ave check <video>` checks a rendered film (flashes only).
 - **Lyric motion: lines that are not lyrics are left out.** LRC files of music players (e.g. NetEase
   Cloud Music) start with their credits as JSON lines (`{"t":0,"c":[…]}`) — they were drawn as lyrics.
   JSON lines, credit lines (`作词 : …`, `Composer: …`, also with a time stamp) and header tags the engine
@@ -19,6 +23,36 @@ without installing).
 
 - Lyric motion: three-digit fractions in time stamps (`[00:03.516]`) are documented and tested; lines
   written out of time order are shown in time order (docs/lyric-motion.md, "Lyric syntax").
+
+### New
+
+- **Beat map**: `"beats"` in a project lists the time of every beat; `"8b"`, `"2bar"`, `"@drop+2b"`,
+  `"duration": "2b"` then follow the music when its tempo moves. `ave beats <song> --map` tracks every
+  beat (a steady song keeps its grid), finds sections (and which are alike), stops and impacts (drops,
+  breakdowns, returns after a stop, the last hit); `--project film.json` writes the beat map and markers,
+  `--write` a JSON with a 30 fps envelope, `--click` the song with clicks. docs/cli.md, docs/schema.md.
+- **Snapping**: a time may end in `~b`, `~bar`, `~8`, `~16` — the nearest beat, bar line, half / quarter
+  beat (`"start": "@l12~b"`).
+- **Beat pulses**: any animatable field may be `{ "pulse": { "on": "beats" | "downbeats" | … , "base",
+  "peak", "decay" } }` — keyframes on the beats (a zoom on every downbeat, aberration or a glow on the
+  beat, flashes on listed times). docs/schema.md "Beat pulses".
+- **Groups**: `timeRemap` (the content's time: freeze, rewind, slow motion) and `drawRate` (the content
+  changes N times a second — 12 = on twos — while the camera around it stays smooth).
+- **Comp clips**: `hideTracks` leaves tracks of the nested project out (a vertical edit of a film
+  without its lyrics).
+- **Clip type `particles`**: embers, fireflies, snow, rain, dust, petals, bokeh, sparkles, stars, speed
+  lines, focus lines (集中線), rays — closed form (a pure function of time), `drawRate` for a drawn cadence.
+- **Effects** `lineBoil` (the hand-drawn line boil, a new wobble `drawRate` times a second) and
+  `gradientMap` (brightness → a ramp of 2–8 colors in OKLab: one palette for the whole film); **transition**
+  `shatter` (A breaks into falling shards; over a transparent B an object shatters).
+- **`ave lrc`**: check LRC lyrics (times, reading time, the beat of each line), clean players' files,
+  write the lines as markers, or as a track of text clips (`/` breaks, `*emphasis*` runs, `!` hit lines).
+- **`ave matte`**: a picture on a green / magenta screen or a white sheet → a transparent PNG with clean
+  edges (un-mixed, no color spill), trimmed; a preview over black, white and orange.
+- **Template `still-mv`**: one layered illustration carries a lyric MV (`ave init film.json --template still-mv`).
+- **Recipes** `still-mv`, `text-behind`, `freeze-shatter` (`ave guide recipes …`).
+- `ave doctor` reports optional tools outside ave (Python with librosa / faster-whisper, Blender, an
+  image-generator CLI) — never required.
 
 ## 2.0.0 — the next tagged version (after the last color grading stage)
 

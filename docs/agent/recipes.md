@@ -6,7 +6,8 @@ the acceptance. One recipe: `ave guide recipes <id>`.
 
 Ids: `opening-title` · `lower-third` · `subtitles` · `beat-cut` · `picture-in-picture` · `split-screen` ·
 `ken-burns` · `vertical-crop` · `vertical-blur` · `vertical-stack` · `duck-music` · `music-edit` · `film-grade`
-· `film-look` · `grade-one-color` · `vignette-window` · `protect-skin` · `match-shots` · `data-chart` · `lyric-video` · `end-card`
+· `film-look` · `grade-one-color` · `vignette-window` · `protect-skin` · `match-shots` · `data-chart` · `lyric-video` · `still-mv`
+· `text-behind` · `freeze-shatter` · `end-card`
 
 ## opening-title — opening title over footage
 
@@ -620,6 +621,125 @@ Without the engine: one text clip per line, on the line's time, with a text anim
     "position": [960, 860], "animIn": { "type": "chars", "duration": 0.8 }, "animOut": { "type": "fade", "duration": 0.3 } }
 ]
 ```
+
+## still-mv — one picture carries a song
+
+A lyric MV without footage: one illustration in layers, a slow camera push, the layers drifting at
+different speeds (parallax), the hand-drawn `lineBoil`, dust, a palette `gradientMap` on the picture only
+(the adjustment sits below the lyrics), a beat zoom on the chorus downbeats (`pulse`). The beat map
+`"beats"` comes from `ave beats media/music.mp3 --project film.json`; the lyric lines from `ave lrc clips`.
+`ave init film.json --template still-mv` is the whole film, with drawn layers (`ave guide ref templates`).
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "beats": [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10],
+  "markers": { "chorus": "8b" },
+  "audio": { "loudness": -14 },
+  "styles": {
+    "lyric": { "fontSize": 60, "fontWeight": 700, "color": "#f4efe6", "position": [960, 1000], "anchor": [0.5, 1], "lineHeight": 1.3,
+               "shadow": { "color": "#000000aa", "blur": 16, "offsetY": 2 }, "animIn": { "type": "chars", "duration": 0.45 }, "animOut": { "type": "fade", "duration": 0.25 } },
+    "lyricEmph": { "color": "#ffb35c" }
+  },
+  "tracks": [
+    { "id": "scene", "type": "visual", "sequence": true, "clips": [
+      { "id": "still", "type": "group", "start": 0, "duration": 10, "fadeIn": 1,
+        "scale": [{ "t": 0, "v": 1 }, { "t": "end", "v": 1.08, "ease": "easeInOutSine" }],
+        "filters": [{ "type": "lineBoil", "amount": 1.5, "scale": 40 }],
+        "clips": [
+          { "id": "kick", "type": "group", "scale": { "pulse": { "on": "downbeats", "from": "@chorus", "base": 1, "peak": 1.03, "decay": 0.3 } },
+            "clips": [
+              { "id": "far", "type": "image", "src": "media/photo.jpg", "size": [2200, 1238], "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [925, 530] }] },
+              { "id": "dust", "type": "particles", "kind": "dust", "count": 60, "color": "#ffd9a6" },
+              { "id": "near", "type": "shape", "shape": "ellipse", "size": [2800, 520], "fill": "#120a1a",
+                "position": [{ "t": 0, "v": [960, 1160] }, { "t": "end", "v": [880, 1150] }] }
+            ] }
+        ] }
+    ] },
+    { "id": "grade", "type": "visual", "clips": [
+      { "id": "look", "type": "adjustment", "start": 0, "duration": 10,
+        "filters": [{ "type": "gradientMap", "stops": ["#120a22", "#3a2058", "#a2406a", "#f08a5a", "#ffe2b0"], "amount": 0.45 }] }
+    ] },
+    { "id": "lyrics", "type": "visual", "clips": [
+      { "id": "line1", "type": "text", "style": "lyric", "start": "1.9~b", "end": "4.9~b", "text": "一枚の絵が\n歌を最後まで運ぶ" },
+      { "id": "line2", "type": "text", "style": "lyric", "start": "@line1.end", "end": 9.6, "text": ["サビで", { "text": "光", "style": "lyricEmph" }, "が脈を打つ"] }
+    ] },
+    { "id": "music", "type": "audio", "clips": [
+      { "id": "song", "type": "audio", "src": "media/music.mp3", "start": 0, "duration": 10, "fadeOut": 1 }
+    ] }
+  ]
+}
+```
+
+`"start": "1.9~b"` is the beat nearest to 1.9 s. Layers: the farther, the less it moves (here 35 px for the
+picture, 80 px for the near hill over 10 s); keep moves slow — one picture is on screen for minutes.
+
+## text-behind — the lyric passes behind the singer
+
+Three tracks, bottom to top: the picture, the lyric, the subject cut out (a PNG with transparency, e.g. made
+with `ave matte`). The subject gets the same filters as the picture (a style), so it boils and grades the same.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "audio": { "loudness": -14 },
+  "styles": { "drawn": { "filters": [{ "type": "lineBoil", "amount": 1.4 }] } },
+  "tracks": [
+    { "id": "scene", "type": "visual", "sequence": true, "clips": [
+      { "id": "bg", "type": "image", "src": "media/photo.jpg", "style": "drawn", "start": 0, "duration": 4,
+        "scale": [{ "t": 0, "v": 1.04 }, { "t": "end", "v": 1.1 }] }
+    ] },
+    { "id": "lyrics", "type": "visual", "clips": [
+      { "id": "big", "type": "text", "text": "わたしは行くよ", "start": 0.3, "end": 3.8, "fontSize": 230, "fontWeight": 900,
+        "color": "#fff3dc", "position": [{ "t": 0, "v": [1180, 560] }, { "t": "end", "v": [760, 560] }],
+        "animIn": { "type": "chars", "duration": 0.5 }, "animOut": { "type": "fade", "duration": 0.3 } }
+    ] },
+    { "id": "front", "type": "visual", "clips": [
+      { "id": "singer", "type": "image", "src": "media/logo.png", "style": "drawn", "start": 0, "duration": 4,
+        "size": [620, "auto"], "position": [960, 560] }
+    ] },
+    { "id": "music", "type": "audio", "clips": [
+      { "id": "song", "type": "audio", "src": "media/music.mp3", "start": 0, "duration": 4, "fadeOut": 0.5 }
+    ] }
+  ]
+}
+```
+
+The text is big and moves: whole words stay readable around the subject. A transition on the picture
+track does not move the front track: give the subject its own `transitionIn` or a `fadeIn`.
+
+## freeze-shatter — the picture stops, then breaks
+
+On a stop in the song (`ave beats --map` lists them) the shot freezes (`timeRemap` holds its content), the
+color drains, and the next shot comes in through `shatter`.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "audio": { "loudness": -14 },
+  "tracks": [
+    { "id": "shots", "type": "visual", "sequence": true, "clips": [
+      { "id": "run", "type": "group", "start": 0, "duration": 3,
+        "timeRemap": [{ "t": 0, "v": 0 }, { "t": 1.5, "v": 1.5 }, { "t": 3, "v": 1.5 }],
+        "filters": [{ "type": "saturation", "value": [{ "t": 1.5, "v": 1 }, { "t": 1.9, "v": 0.15 }] }],
+        "clips": [{ "type": "video", "src": "media/clip.mp4", "end": "end", "muted": true }] },
+      { "id": "after", "type": "group", "duration": 3,
+        "transitionIn": { "type": "shatter", "duration": 0.8, "center": [0.5, 0.45] },
+        "clips": [{ "type": "video", "src": "media/clip2.mp4", "in": 1, "end": "end", "muted": true }] }
+    ] },
+    { "id": "music", "type": "audio", "clips": [
+      { "id": "song", "type": "audio", "src": "media/music.mp3", "start": 0, "duration": 6, "fadeOut": 1 }
+    ] }
+  ]
+}
+```
+
+A freeze is the content's frame at that time — the camera around it (the group's own `scale`, `position`,
+filters) keeps moving, so a slow push during the freeze keeps the moment alive. Rewind: falling keys
+(`{ "t": 3, "v": 0 }`); slow motion: a gentler slope.
 
 ## end-card — closing card
 

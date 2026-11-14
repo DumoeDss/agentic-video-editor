@@ -28,7 +28,10 @@ starts a headless Chrome/Edge (version, start time) and reads its WebGL renderer
 the free space where the cache and the temp files go and on the system drive (`FAIL` below 0.5 GB, `WARN`
 below 5 GB for the cache / 2 GB for temp / 3 GB on the system drive — with what to do: free space,
 `AVE_CACHE_DIR`, `AVE_TMP_DIR`, `ave cache limit`), the optional parts (GSAP driver on/off, the lyric
-motion engine and its version, the default CJK fonts), whether the example media are generated, the
+motion engine and its version, the default CJK fonts), the **optional tools outside ave** some workflows
+can use (Python with librosa / faster-whisper for rough lyric timing, Blender for 3D image sequences, an
+image-generator CLI on PATH — reported as `optional:`, never a failure; ave never runs an image generator),
+whether the example media are generated, the
 preview port 4870 and the render daemon. Then **works here**: which commands and features this machine
 can run (`validate…`, `probe/audio/beats`, `frame/layout/preview`, `render`, fast GPU effects, HTML clips
 with GSAP, lyric motion clips). Exit 1 when something required is missing. `--no-browser` skips starting
@@ -339,6 +342,82 @@ A fixed grid (ave's beat grid is one tempo): music that speeds up or slows down 
 4/4 guess from the low end and harmonic changes; a low `confidence` (speech, free time, noise) means:
 check by ear or on `ave frame <song> --sheet 8 --waveform`. `--json` adds every beat and downbeat time.
 
+### beats --map: every real beat, sections, stops, impacts
+
+```
+ave beats <song> --map [--json] [--write analysis.json] [--project <project.json> [--offset s]] [--click clicks.wav]
+```
+```
+tempo    134.97 BPM, steady (134–136 over the song): the beats are the fixed grid, each moved onto its attack
+beats    547 beats from the first downbeat at 1.302 s, 137 bars of 4 (pickup: 1 beat before it) · confidence 0.87
+music    sound from 0:00.80, last loud sound 4:04.20, silent from 4:05.23
+sections (bar lines where the music changes; the same letter = alike; energy against the loudest section)
+  #0  bar 0    0:01.30–0:26.22   14 bars   -1.9 dB  A
+  #2  bar 22   0:40.45–1:05.34   14 bars   -1.3 dB  C  (like #4)
+stops (the music drops out ≥ 13 dB: hold, freeze, black, a held breath) — and 21 shorter gaps (--json)
+  2:10.40–2:10.70  0.30 s  49.9 dB down
+impacts (where something big happens: cut, flash, slam here)
+  0:40.45  drop        0.68  beat 88 (downbeat)
+  2:10.70  return      1.00  beat 291.09
+```
+- **beats**: tracked through the song in windows of 8 beats (each beat lands on its attack; the period may
+  change a little from window to window, so a tempo that drifts is followed; a beat never jumps half a beat
+  to an off-beat accent). When the tempo stays within ±1.5 % and the tracked beats sit on the fixed grid, the
+  grid is kept (each beat moved onto its attack) — "steady"; otherwise "drifts N %", with how far a fixed
+  `bpm` would be off.
+- **sections**: bar lines where the music changes (self-similarity of chroma, timbre and loudness over
+  bars); the same letter = sections that are clearly alike (a chorus and its repeat); energy in dB against
+  the loudest. Name them yourself (intro / verse / chorus …) from the lyrics and these numbers.
+- **stops**: where the level drops ≥ 13 dB (or for ≥ 0.3 s) under its surroundings inside the music; the
+  shorter "gaps" are in `--json`. **impacts**: `first_sound`, `drop` (the low end comes in), `breakdown`
+  (it goes out), `hit` (the strongest attacks), `return` (the music comes back after a stop), `section`,
+  `last_hit`, `end` — with their beat and whether it is a downbeat.
+- `--write analysis.json`: everything above plus a 30 fps **envelope** (`rms`, `low`, `mid`, `high`, `onset`,
+  0..1 per video frame) for module clips or scripts. `--project film.json`: writes `"beats"` (the beat map),
+  `"beatsPerBar"`, `"bpm"`, `"beatOffset"` and markers `section2…`, `drop1…`, `stop1…`, `lastHit`, `musicEnd`
+  into the project (comments kept; other markers kept); `--offset s` when the song starts at s seconds of
+  the film. `--click clicks.wav`: the song with clicks on the beats (1 kHz) and bar lines (1.6 kHz) — listen.
+
+## lrc — LRC lyrics: check, clean, markers, text clips
+
+```
+ave lrc check <lyrics.lrc> [--project <project.json>] [--offset s] [--json]
+ave lrc clean <lyrics.lrc> -o <clean.lrc> [--shift s]
+ave lrc markers <lyrics.lrc> --project <project.json> [--prefix l] [--offset s]
+ave lrc clips <lyrics.lrc> --project <project.json> [--track lyrics] [--layout bottom|top|center|left|right|vertical] [--lead 0.15] [--hold 6] [--from t] [--to t] [--offset s]
+```
+LRC as music players write it (`[mm:ss.xx]line`, also `[mm:ss.xxx]`; several stamps = sung several times),
+with the markup of lyric motion clips: `/` a break, `*word*` emphasis, a final `!` a hit line (決め),
+`line|note`, `[interlude]`. Lines that are not lyrics — players' JSON credit lines, `作词 : …` credits, header
+tags, bare time stamps — are left out (the same rules as lyric motion clips).
+- `check`: every line with its time, how long it is on screen (until the next line, or the bare stamp a
+  player put to end it, at most 6 s) against how long it takes to read (max(0.7 s, 0.09 s a character):
+  `← short` otherwise), and with `--project` the beat it falls on (`bar.beat` and how far off). Problems
+  carry the line number; exit 1 on an error.
+- `clean`: only the lyric lines, in time order, stamps `[mm:ss.xx]`, markup kept, credits as a `#` comment,
+  `--shift` moves every time.
+- `markers`: the lines' times as markers `l1`, `l2` … (`--prefix`): `"start": "@l12~b"` = line 12, on its beat.
+- `clips`: writes a visual track (`--track`, default `lyrics`; replaced in place, or added above the other
+  pictures) with one text clip per line: `/` → a new line in the clip, `*…*` → a run with style
+  `lyricEmph`, `!` → style `lyricKime` too; each line from its time minus `--lead` (s) to the next line.
+  The styles `lyric`, `lyricEmph`, `lyricKime` are added only when the project has none of those names —
+  the look of every line is one style. `--layout` places them (default: `bottom`, `vertical` on a portrait
+  canvas). Lines too short to read are listed.
+
+## matte — a picture on a flat background → transparent PNG
+
+```
+ave matte <picture> -o <out.png> [--key auto|#rrggbb] [--tolerance 0.16] [--softness 0.14] [--connected] [--trim px] [--preview sheet.png] [--json]
+```
+For pictures made on a green / magenta screen (image generators) or a white sheet. The background color is
+the median of the picture's border (`--key` gives it). Pixels within `--tolerance` of it (a share of the RGB
+range) are transparent; the 3 px around them are a mix of subject and background: their alpha is how far
+the pixel is from the background towards the subject's own color further inside, and that color is
+un-mixed (`C = a·F + (1 − a)·K`), the background's tint taken out (spill) — no green or magenta fringe.
+`--connected`: only background reachable from the border goes (white sheets: the whites of eyes stay).
+`--trim px`: crop to the subject plus a margin. Notes: the subject touching the picture's edge (cut off by
+the frame?), kept pixels that still look like the key. `--preview`: the result over black, white and orange.
+
 ## render — mp4
 
 ```
@@ -634,10 +713,10 @@ files and the clips; text clips without a `fontFamily` get the system's UI font 
 Windows, PingFang SC on macOS, Noto Sans on Linux). For a project that renders the same on every machine,
 list a font file in `"fonts"` — one whose license allows that (open fonts do; most system fonts do not).
 
-## check — determinism self-check
+## check — determinism self-check and flash safety
 
 ```
-ave check <project.json> [--frames N] [--scale s] [--json]
+ave check <project.json | video> [--frames N] [--scale s] [--no-flashes] [--json]
 ```
 Renders `N` (default 24) frames spread over the film plus the first, second, middle and last frame of
 every module and HTML clip, in **two separate Chrome processes** — one in time order, one shuffled —
@@ -647,6 +726,19 @@ deterministic` with the clip(s) and frames that differ (exit 1). Warnings of the
 HTML determinism checks, network requests) are printed too. Use it after writing a module or an HTML
 clip — differences of this kind are usually invisible and appear only in another worker or order.
 See [html-clips.md](html-clips.md#determinism-rules) and [modules.md](modules.md#options-for-third-party-engines).
+
+**Flash safety** (on by default; `--no-flashes` skips it): every frame is rendered small (about 192 px wide)
+as a grid of 16 × 9 cells, and each cell's relative luminance is followed. A flash is a pair of opposite
+changes of 10 % of full brightness or more where the darker state is below 80 % (WCAG 2.x general flash,
+ITU-R BT.1702); more than **three flashes within one second over a quarter of the screen**, or any flash of
+saturated red there, fails the check (exit 1, the times and the count on stderr):
+```
+FLASHES: too many for viewers with photosensitive epilepsy (more than 3 a second over a quarter of the screen, or a saturated red flash):
+  0:01.00–0:02.97  up to 4 flashes a second
+```
+`ave check out/film.mp4` checks a rendered film the same way (decoded by ffmpeg; no project needed).
+`--json`: `flashes: { frames, maxPerSecond, windows: [{ from, to, flashes, red }], limit, ok }` and
+`deterministic` beside `ok`.
 
 ## import — hyperframes components as HTML-clip presets
 
