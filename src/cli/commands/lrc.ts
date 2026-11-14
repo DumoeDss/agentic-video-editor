@@ -16,7 +16,7 @@ export const usage =
   '       ave lrc clean <lyrics.lrc> -o <clean.lrc> [--shift s] [--json]\n' +
   '       ave lrc markers <lyrics.lrc> --project <project.json> [--prefix l] [--offset s] [--json]\n' +
   '       ave lrc clips <lyrics.lrc> --project <project.json> [--track lyrics] [--layout bottom|center|left|right|top|vertical]\n' +
-  '                     [--lead 0.15] [--hold 6] [--from t] [--to t] [--offset s] [--json]';
+  '                     [--style lyric] [--lead 0.15] [--hold 6] [--from t] [--to t] [--offset s] [--json]';
 
 const mmss = (t: number) => `${Math.floor(t / 60)}:${(t - 60 * Math.floor(t / 60)).toFixed(2).padStart(5, '0')}`;
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -63,6 +63,7 @@ export async function lrcCmd(argv: string[]): Promise<number> {
       o: { type: 'string', short: 'o' },
       prefix: { type: 'string' },
       track: { type: 'string' },
+      style: { type: 'string' },
       layout: { type: 'string' },
       lead: { type: 'string' },
       hold: { type: 'string' },
@@ -175,6 +176,10 @@ export async function lrcCmd(argv: string[]): Promise<number> {
   };
   if (!LAYOUTS[layout]) throw new UsageError(`--layout ${layout}: one of ${Object.keys(LAYOUTS).join(', ')}`);
   const trackId = values.track ?? 'lyrics';
+  // the look of these lines: a style of the project (default "lyric"); another name for a part of the song
+  // (e.g. "lyricChorus" for the chorus) is created as "lyric" + nothing else, for you to change
+  const baseStyle = values.style ?? 'lyric';
+  if (!/^[A-Za-z_][\w-]*$/.test(baseStyle)) throw new UsageError('--style: a style name (letters, digits, _ and -)');
   if (!/^[A-Za-z_][\w-]*$/.test(trackId)) throw new UsageError('--track: an id (letters, digits, _ and -)');
   const lead = num(values.lead, 'lead', 0.15);
   const hold = num(values.hold, 'hold', 6);
@@ -199,7 +204,7 @@ export async function lrcCmd(argv: string[]): Promise<number> {
       if (typeof x === 'string' && typeof last === 'string') merged[merged.length - 1] = last + x;
       else merged.push(x);
     }
-    clips.push({ id: `${trackId}-${i + 1}`, type: 'text', style: l.kime ? ['lyric', 'lyricKime'] : 'lyric', start, end, text: plain ?? merged });
+    clips.push({ id: `${trackId}-${i + 1}`, type: 'text', style: l.kime ? [baseStyle, 'lyricKime'] : baseStyle, start, end, text: plain ?? merged });
   });
   if (!clips.length) throw new UsageError('no timed lyric lines in that range');
   // the styles the clips use (written only when the project has none of that name: yours stay)
@@ -219,6 +224,7 @@ export async function lrcCmd(argv: string[]): Promise<number> {
     lyricEmph: { color: '#ffb35c' },
     lyricKime: { fontSize: Math.round(fontSize * 1.45), fontWeight: 900, animIn: { type: 'pop', duration: 0.3 } },
   };
+  if (baseStyle !== 'lyric') want[baseStyle] = { style: 'lyric' };
   const added: string[] = [];
   for (const [k, v] of Object.entries(want))
     if (!(k in styles)) {

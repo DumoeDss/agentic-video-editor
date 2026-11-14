@@ -384,7 +384,7 @@ impacts (where something big happens: cut, flash, slam here)
 ave lrc check <lyrics.lrc> [--project <project.json>] [--offset s] [--json]
 ave lrc clean <lyrics.lrc> -o <clean.lrc> [--shift s]
 ave lrc markers <lyrics.lrc> --project <project.json> [--prefix l] [--offset s]
-ave lrc clips <lyrics.lrc> --project <project.json> [--track lyrics] [--layout bottom|top|center|left|right|vertical] [--lead 0.15] [--hold 6] [--from t] [--to t] [--offset s]
+ave lrc clips <lyrics.lrc> --project <project.json> [--track lyrics] [--layout bottom|top|center|left|right|vertical] [--style lyric] [--lead 0.15] [--hold 6] [--from t] [--to t] [--offset s]
 ```
 LRC as music players write it (`[mm:ss.xx]line`, also `[mm:ss.xxx]`; several stamps = sung several times),
 with the markup of lyric motion clips: `/` a break, `*word*` emphasis, a final `!` a hit line (決め),
@@ -401,7 +401,9 @@ tags, bare time stamps — are left out (the same rules as lyric motion clips).
   pictures) with one text clip per line: `/` → a new line in the clip, `*…*` → a run with style
   `lyricEmph`, `!` → style `lyricKime` too; each line from its time minus `--lead` (s) to the next line.
   The styles `lyric`, `lyricEmph`, `lyricKime` are added only when the project has none of those names —
-  the look of every line is one style. `--layout` places them (default: `bottom`, `vertical` on a portrait
+  the look of every line is one style. `--style lyricChorus` gives the lines another style (made as an
+  extension of `lyric` when missing) — e.g. the chorus on its own track (`--from`, `--to`, `--track`) with a
+  bigger look. `--layout` places them (default: `bottom`, `vertical` on a portrait
   canvas). Lines too short to read are listed.
 
 ## matte — a picture on a flat background → transparent PNG

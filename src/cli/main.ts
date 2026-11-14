@@ -50,7 +50,7 @@ const USAGE = {
     'ave lrc check <lyrics.lrc> [--project <project.json>] [--offset s] [--json]\n' +
     '       ave lrc clean <lyrics.lrc> -o <clean.lrc> [--shift s]\n' +
     '       ave lrc markers <lyrics.lrc> --project <project.json> [--prefix l] [--offset s]\n' +
-    '       ave lrc clips <lyrics.lrc> --project <project.json> [--track lyrics] [--layout bottom|center|left|right|top|vertical] [--lead 0.15] [--hold 6] [--from t] [--to t] [--offset s]',
+    '       ave lrc clips <lyrics.lrc> --project <project.json> [--track lyrics] [--layout bottom|center|left|right|top|vertical] [--style lyric] [--lead 0.15] [--hold 6] [--from t] [--to t] [--offset s]',
   doctor: 'ave doctor [--json] [--no-browser]',
   version: 'ave --version [--json]',
   lut:
