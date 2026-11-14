@@ -223,7 +223,8 @@ export async function lrcCmd(argv: string[]): Promise<number> {
       animOut: { type: 'fade', duration: 0.25 },
     },
     lyricEmph: { color: '#ffb35c' },
-    lyricKime: { fontSize: Math.round(fontSize * 1.45), fontWeight: 900, animIn: { type: 'pop', duration: 0.3 } },
+    // a hit line is bigger — less so on a narrow (portrait) canvas, where long lines would wrap
+    lyricKime: { fontSize: Math.round(fontSize * (layout === 'vertical' ? 1.2 : 1.45)), fontWeight: 900, animIn: { type: 'pop', duration: 0.3 } },
   };
   if (baseStyle !== 'lyric') want[baseStyle] = { style: 'lyric' };
   const added: string[] = [];
