@@ -614,7 +614,8 @@ entrance — id, the engine's names (Japanese; English and Chinese when the engi
 Chinese editions), the switches random picks need (`[extra2+typo, not picked by default]`), mood tags.
 `--search <text>` (ids, names, sets, tags), `--set <set>` (base extra extra2 wa typo kinetic horror), a part
 id (`ave list lyric-parts slideL`), `--names`, `--json` (`category`, `set`, `switches`, `byDefault`, `name`,
-`en`, `zh`, `tags`). Cached per engine version in `.cache/lyric-parts/`. See
+`en`, `zh`, `tags`). Cached per engine version in `.cache/lyric-parts/`. `ave list lyric-parts @opaque`: the
+parts a named list of `"deny"` holds in this engine (`@opaque @slates @3d @ui`). See
 [lyric-motion.md](lyric-motion.md#parts-of-a-line).
 
 All registered plugins with descriptions and parameters (type, range, default) — generated from the
