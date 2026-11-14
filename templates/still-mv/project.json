@@ -1,0 +1,97 @@
+{
+  // 静止系 MV · Still MV (ave init --template still-mv)
+  // One layered illustration carries the whole song: a slow camera push and parallax over its layers, a
+  // hand-drawn line boil, drifting dust, the sun breathing and a beat zoom in the chorus, lyrics as text clips.
+  //   - your song: media/song.mp3; then `ave beats media/song.mp3 --project <this file>` (the real beats
+  //     and markers) and set the markers "chorus" / "chorusEnd" / "filmEnd" (the film's last second)
+  //   - your lyrics: lyrics/song.lrc; then `ave lrc clips lyrics/song.lrc --project <this file>` (the
+  //     "lyrics" track is rewritten; the styles "lyric", "lyricEmph", "lyricKime" below are the look)
+  //   - your picture: art/*.svg (layers drawn by a script, or your own images: same names, or change src)
+  "schemaVersion": 1,
+  "name": "still-mv",
+  "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#0b0712" },
+  "bpm": 120,
+  "beatOffset": 0,
+  "markers": { "chorus": "16b", "chorusEnd": "32b", "filmEnd": 24 },
+  "audio": { "loudness": -14 },
+  "constants": { "paper": "#f4efe6", "accent": "#ffb35c" },
+  "styles": {
+    // a layer of the illustration: 2400×1350 on a 1920×1080 canvas leaves room for the camera
+    "layer": { "type": "image", "size": [2400, 1350], "end": "end" },
+    // the lyrics: change the look here, not in the clips (fontFamily: ave fonts lists what is installed)
+    "lyric": {
+      "position": [960, 1005], "anchor": [0.5, 1], "align": "center", "maxWidth": 1540, "fontSize": 60, "fontWeight": 700,
+      "color": "$paper", "lineHeight": 1.3, "letterSpacing": 2, "shadow": { "color": "#000000aa", "blur": 16, "offsetY": 2 },
+      "animIn": { "type": "chars", "duration": 0.45, "distance": 12 }, "animOut": { "type": "fade", "duration": 0.25 }
+    },
+    "lyricEmph": { "color": "$accent" },
+    "lyricKime": { "fontSize": 86, "fontWeight": 900, "animIn": { "type": "pop", "duration": 0.3 } }
+  },
+  "tracks": [
+    { "id": "scene", "type": "visual", "sequence": true, "clips": [
+      { "id": "still", "type": "group", "start": 0, "end": "@filmEnd", "fadeIn": 1.5,
+        // the camera: a slow push over the whole song; the hand-drawn boil on the whole picture
+        "scale": [{ "t": 0, "v": 1 }, { "t": "end", "v": 1.06, "ease": "easeInOutSine" }],
+        "filters": [{ "type": "lineBoil", "amount": 1.2, "scale": 40, "drawRate": 12 }],
+        "clips": [
+          // a kick on every downbeat of the chorus (inside the camera, so both add up)
+          { "id": "kick", "type": "group",
+            "scale": { "pulse": { "on": "downbeats", "from": "@chorus", "to": "@chorusEnd", "base": 1, "peak": 1.025, "decay": 0.35 } },
+            "clips": [
+              // parallax: far layers drift least, near ones most (same direction, different speeds)
+              { "id": "sky", "style": "layer", "src": "art/sky.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [945, 534] }] },
+              { "id": "sun", "type": "gradient", "size": [900, 900], "position": [1224, 634], "blend": "add",
+                "gradient": { "type": "radial", "radius": 0.7, "stops": [{ "offset": 0, "color": "#ffd9a066" }, { "offset": 1, "color": "#ffd9a000" }] },
+                "opacity": { "pulse": { "on": "downbeats", "from": "@chorus", "to": "@chorusEnd", "base": 0.5, "peak": 1, "decay": 0.6 } } },
+              { "id": "far", "style": "layer", "src": "art/far.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [930, 530] }] },
+              // birds drawn on twos: the drawRate group changes 12 times a second, the camera stays smooth
+              { "id": "birds", "type": "group", "drawRate": 12, "clips": [
+                { "id": "bird-{n}", "type": "group", "size": [44, 24], "start": 2,
+                  "position": [{ "t": 0, "v": [-60, 330] }, { "t": "end", "v": [1990, 230] }],
+                  "repeat": { "count": 3, "stagger": 0.9, "offset": [-110, 46] },
+                  "clips": [{ "type": "path", "d": "M 4 14 Q 14 4 22 16 Q 30 4 40 14", "stroke": { "color": "#2b1838", "width": 3.5, "cap": "round" },
+                    "scale": [{ "t": 0, "v": [1, 1] }, { "t": 0.3, "v": [1, -0.5] }, { "t": 0.6, "v": [1, 1] }, { "t": 0.9, "v": [1, -0.5] }, { "t": 1.2, "v": [1, 1] }, { "t": 1.5, "v": [1, -0.5] }, { "t": 1.8, "v": [1, 1] }] }] }
+              ] },
+              { "id": "mid", "style": "layer", "src": "art/mid.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [905, 526] }] },
+              { "id": "dust", "type": "particles", "kind": "dust", "count": 70, "color": "#ffd9a6", "particleSize": 2, "seed": 4 },
+              { "id": "near", "style": "layer", "src": "art/near.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [870, 520] }] }
+            ] }
+        ] }
+    ] },
+    // the look of the picture only (below the lyrics): the palette, a soft bloom, aberration on the chorus beats
+    { "id": "grade", "type": "visual", "clips": [
+      { "id": "look", "type": "adjustment", "start": 0, "end": "@filmEnd",
+        "filters": [
+          { "type": "gradientMap", "stops": ["#120a22", "#3a2058", "#a2406a", "#f08a5a", "#ffe2b0"], "amount": 0.2 },
+          { "type": "bloom", "threshold": 0.78, "intensity": 0.45, "radius": 60 },
+          { "type": "chromaticAberration", "amount": { "pulse": { "on": "beats", "from": "@chorus", "to": "@chorusEnd", "base": 0, "peak": 7, "decay": 0.25 } } }
+        ] }
+    ] },
+    // the lyrics: written by `ave lrc clips lyrics/song.lrc --project <this file>` (one text clip per line)
+    { "id": "lyrics", "type": "visual", "label": "lyrics (ave lrc clips)", "clips": [
+      { "id": "lyrics-1", "type": "text", "style": "lyric", "start": 1.85, "end": 5.9, "text": "夕焼けが\n街を染めていく" },
+      { "id": "lyrics-2", "type": "text", "style": "lyric", "start": 5.85, "end": 9.9, "text": ["電線の向こうに\n", { "text": "ひかり", "style": "lyricEmph" }, "が残る"] },
+      { "id": "lyrics-3", "type": "text", "style": "lyric", "start": 9.85, "end": 13.9, "text": "まだ帰らない\nふたりの影" },
+      { "id": "lyrics-4", "type": "text", "style": ["lyric", "lyricKime"], "start": 13.85, "end": 17.9, "text": ["この空を\n", { "text": "覚えていて", "style": "lyricEmph" }] },
+      { "id": "lyrics-5", "type": "text", "style": "lyric", "start": 17.85, "end": 22.5, "text": "明日も\n同じ色でありますように" }
+    ] },
+    // the title card, in the open sky at the upper left
+    { "id": "titles", "type": "visual", "clips": [
+      { "id": "title", "type": "group", "start": 0.4, "duration": 3.2, "fadeOut": 0.6, "clips": [
+        { "id": "title-name", "type": "text", "text": "夕焼けの街", "fontSize": 96, "fontWeight": 800, "color": "$paper", "align": "left",
+          "anchor": [0, 0.5], "position": [150, 260], "letterSpacing": 8, "shadow": { "color": "#00000088", "blur": 18, "offsetY": 2 },
+          "animIn": { "type": "chars", "duration": 0.9, "distance": 18 } },
+        { "id": "title-sub", "type": "text", "text": "Song Title · Artist", "start": 0.6, "fontSize": 30, "fontWeight": 600, "color": "#ffd9b0",
+          "align": "left", "anchor": [0, 0.5], "position": [156, 345], "letterSpacing": 5, "animIn": { "type": "fade", "duration": 0.5 } }
+      ] }
+    ] },
+    // over everything (the lyrics too): a little grain and a soft vignette
+    { "id": "finish", "type": "visual", "clips": [
+      { "id": "film", "type": "adjustment", "start": 0, "end": "@filmEnd",
+        "filters": [{ "type": "filmGrain", "amount": 0.12, "size": 1.4 }, { "type": "lensVignette", "amount": 0.3 }] }
+    ] },
+    { "id": "music", "type": "audio", "clips": [
+      { "id": "song", "type": "audio", "src": "media/song.mp3", "start": 0, "end": "@filmEnd", "fadeOut": 1 }
+    ] }
+  ]
+}

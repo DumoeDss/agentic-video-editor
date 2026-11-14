@@ -35,7 +35,7 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
 | `comp` | `src` `in` `speed` `fit` `crop` `colorSpace` `volume` `muted` |
 | `html` | `src` `html` `css` `js` `driver` `vars` `raster` `allowRemote` `seed` `pixelRatio` `sequential` |
 | `module` | `src` `params` `pixelRatio` `canvas2d` `sequential` `gpu` |
-| `particles` | `kind` `count` `seed` `color` `color2` `size` `speed` `angle` `wind` `depth` `center` `inner` `drawRate` |
+| `particles` | `kind` `count` `seed` `color` `color2` `particleSize` `speed` `angle` `wind` `depth` `center` `inner` `drawRate` |
 | `lyricMotion` | `lyrics` `lyricsFile` `look` `seed` `offset` `mode` `aspect` `lang` `typeset` `unify` `title` `artist` `fx` `parts` `colors` `beatSync` |
 | `audio` | `src` `in` `speed` `volume` `pan` `eq` `crossfade` |
 

@@ -30,7 +30,7 @@ export function fakeAsset(src: string): AssetInfo {
     if (text === undefined) throw new Error('missing');
     return { id, path: '/abs/' + src, url: `/html/${id}/index.html?v=1`, kind: 'html', version: '1', html: scanHtmlDoc(text), deps: ['/abs/' + src] };
   }
-  if (/\.(jpe?g|webp)$/.test(src)) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'image', version: '1', width: 1600, height: 1000 };
+  if (/\.(jpe?g|webp|svg)$/.test(src)) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'image', version: '1', width: 1600, height: 1000 };
   if (/\.(mp3|m4a)$/.test(src)) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'audio', version: '1', duration: fakeDuration.get(src) ?? 120, hasAudio: true };
   if (src.endsWith('.png')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'image', version: '1', width: 800, height: 400 };
   if (src.endsWith('.wav')) return { id, path: '/abs/' + src, url: '/media/' + id, kind: 'audio', version: '1', duration: fakeDuration.get(src) ?? 4, hasAudio: true };

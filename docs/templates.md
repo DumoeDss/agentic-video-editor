@@ -15,6 +15,7 @@ ave init film.json --template promo                 # film.json + media/ (placeh
 | `vertical` | 竖屏短视频 | a hook at the top, four shots cut on the beat with two whip pans, big outlined captions over a dark band, a call to action | 1080×1920, 15 s, 128 BPM |
 | `data` | 数据短片 | a title, a bar chart that grows with counting values (`repeat`), a big number (`card-data`), a before/after comparison (`card-compare`) over a slowly moving background, scenes in beats with push transitions | 1920×1080, 20 s, 110 BPM |
 | `lyric-mv` | 歌词 MV | animated lyrics from `lyrics/song.lrc` drawn by your local lyric-motion engine (it must be set up: [lyric-motion.md](lyric-motion.md)) over darkened footage, on the song's beat grid, a title card | 1920×1080, 18 s, 120 BPM |
+| `still-mv` | 静止系 MV | one layered illustration (vector layers in `art/`, wider than the film) carries the song: a slow camera push and parallax over the layers, `lineBoil` on the picture, birds on twos (`drawRate`), dust `particles`, the sun breathing and a beat zoom on the chorus downbeats (`pulse`), a palette `gradientMap` under the lyrics, lyrics as text clips (`ave lrc clips` rewrites them from `lyrics/song.lrc`), a title card in the open sky | 1920×1080, 24 s, 120 BPM |
 
 Every template starts with a comment that says what to change; the parts have their own comments. They
 use what makes a project easy to change: one group per scene on a `"sequence": true` track (a longer

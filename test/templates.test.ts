@@ -20,9 +20,9 @@ const srcs = (v: unknown, out: string[] = []): string[] => {
   return out;
 };
 
-test('templates: five, described in English and Chinese, in a fixed order', () => {
+test('templates: six, described in English and Chinese, in a fixed order', () => {
   const t = listTemplates();
-  assert.deepEqual(t.map((x) => x.id), ['promo', 'interview', 'vertical', 'data', 'lyric-mv']);
+  assert.deepEqual(t.map((x) => x.id), ['promo', 'interview', 'vertical', 'data', 'lyric-mv', 'still-mv']);
   for (const x of t) assert.ok(x.title && x.titleZh && x.description && x.descriptionZh && x.placeholders.length, x.id);
   assert.deepEqual([t.find((x) => x.id === 'vertical')!.canvas.width, t.find((x) => x.id === 'vertical')!.canvas.height], [1080, 1920]);
 });

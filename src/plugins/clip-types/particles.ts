@@ -312,7 +312,7 @@ const particles: ClipTypeDef = {
   name: 'particles',
   description:
     'deterministic particles in the box (default: the canvas): `kind` embers | fireflies | snow | rain | dust | petals | bokeh | sparkles | stars | speedLines | focusLines (集中線) | rays; ' +
-    '`count`, `seed`, `color` / `color2`, `size`, `speed`, `angle` (rain, speed lines, rays), `wind` (px/s sideways), `depth` (0 flat … 1 near and far), `center` + `inner` (focus lines, rays), ' +
+    '`count`, `seed`, `color` / `color2`, `particleSize`, `speed`, `angle` (rain, speed lines, rays), `wind` (px/s sideways), `depth` (0 flat … 1 near and far), `center` + `inner` (focus lines, rays), ' +
     '`drawRate` (drawings per second: 12 = on twos; focus lines default 12). Positions are a pure function of time (no simulation); left out of `ave layout`',
   track: 'visual',
   defaultSize: 'canvas',
@@ -326,7 +326,7 @@ const particles: ClipTypeDef = {
     seed: z.number().int().optional().describe('another arrangement'),
     color: animColor().optional(),
     color2: colorSchema.optional().describe('a second color: each particle is somewhere between the two'),
-    size: animNum('size factor (px for dots)', 0).optional(),
+    particleSize: animNum('size of the particles (px for dots, a factor for the others)', 0).optional(),
     speed: animNum('speed factor (1 = natural)', 0).optional(),
     angle: animNum('direction in degrees (rain: from vertical; speed lines: of travel, 180 = to the left)').optional(),
     wind: animNum('sideways drift in px per second').optional(),
@@ -351,7 +351,7 @@ const particles: ClipTypeDef = {
       seed: c.seed ?? 1,
       color: c.color === undefined ? def.color : (evalAnim(c.color, local) as string),
       color2: c.color2 ?? def.color2 ?? (c.color === undefined ? def.color : (evalAnim(c.color, local) as string)),
-      size: c.size === undefined ? def.size : (evalAnim(c.size, local) as number),
+      size: c.particleSize === undefined ? def.size : (evalAnim(c.particleSize, local) as number),
       speed: c.speed === undefined ? 1 : Math.max(0, evalAnim(c.speed, local) as number),
       angle: c.angle === undefined ? (def.angle ?? 0) : (evalAnim(c.angle, local) as number),
       wind: c.wind === undefined ? 0 : (evalAnim(c.wind, local) as number),

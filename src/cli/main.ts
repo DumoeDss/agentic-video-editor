@@ -70,7 +70,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   render: { run: lazy('render', 'renderCmd'), usage: USAGE.render, about: 'export an mp4 (use --preview for a fast low-res draft)' },
   preview: { run: lazy('preview', 'previewCmd'), usage: USAGE.preview, about: 'open the editor in the browser: timeline, mixer, inspector, effects library, color page (edits are written to the file)' },
   list: { run: lazy('list', 'listCmd'), usage: USAGE.list, about: 'list registered transitions, effects, text animations, easings, clip types' },
-  init: { run: lazy('init', 'initCmd'), usage: USAGE.init, about: 'write a starter project: minimal, or from a template (promo, interview, lyric-mv, data, vertical) with placeholder media' },
+  init: { run: lazy('init', 'initCmd'), usage: USAGE.init, about: 'write a starter project: minimal, or from a template (promo, interview, lyric-mv, still-mv, data, vertical) with placeholder media' },
   import: { run: lazy('import', 'importCmd'), usage: USAGE.import, about: "turn a hyperframes registry component (or a local one) into an HTML-clip preset of a project or of this machine's library" },
   daemon: { run: lazy('daemon', 'daemonCmd'), usage: USAGE.daemon, about: 'status / stop of the warm render daemon that `frame` keeps for 10 idle minutes' },
   cache: { run: lazy('cache', 'cacheCmd'), usage: USAGE.cache, about: 'cache size per kind, clear it, or set the size limit of extracted video frames (LRU eviction)' },

@@ -2740,7 +2740,7 @@ await step('templates: ave init --template for each (placeholder media made with
   const lines: string[] = [];
   const engine = !!locateEngine().engine;
   const ids = listTemplates().map((t) => t.id);
-  assert(ids.join() === 'promo,interview,vertical,data,lyric-mv', `templates: ${ids}`);
+  assert(ids.join() === 'promo,interview,vertical,data,lyric-mv,still-mv', `templates: ${ids}`);
   const listed = JSON.parse(ave('list', 'templates', '--json').stdout).templates.map((t: any) => t.name);
   assert(listed.join() === ids.join(), `ave list templates: ${listed}`);
   for (const id of ids) {

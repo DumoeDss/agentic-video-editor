@@ -1,0 +1,59 @@
+{
+  "theme": "dusk-city",
+  "seed": 3,
+  "size": [
+    2400,
+    1350
+  ],
+  "layers": [
+    {
+      "name": "sky",
+      "file": "sky.svg",
+      "depth": 0
+    },
+    {
+      "name": "far",
+      "file": "far.svg",
+      "depth": 0.25
+    },
+    {
+      "name": "mid",
+      "file": "mid.svg",
+      "depth": 0.55
+    },
+    {
+      "name": "near",
+      "file": "near.svg",
+      "depth": 1
+    }
+  ],
+  "light": {
+    "x": 0.6065147375641391,
+    "y": 0.5738128056563436,
+    "color": "#ffb46a"
+  },
+  "lyricZone": "upper left (open sky: light text with a soft dark shadow) or the dark band at the bottom",
+  "key": "low",
+  "palette": {
+    "sky": [
+      "#16143d",
+      "#33215c",
+      "#652c6f",
+      "#ad416c",
+      "#e36a5c",
+      "#f6a15f",
+      "#ffd798"
+    ],
+    "sun": "#fff4d6",
+    "glow": "#ffb46a",
+    "cloud": "#5b2c62",
+    "cloudLit": "#e9876b",
+    "cloudRim": "#ffc58a",
+    "far": "#7c4b78",
+    "mid": "#3a2047",
+    "near": "#150c20",
+    "window": "#ffd27c",
+    "ink": "#120918",
+    "star": "#fff3e0"
+  }
+}
