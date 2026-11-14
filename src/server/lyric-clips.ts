@@ -9,7 +9,7 @@ import type { Reporter, JsonPath } from '../core/errors.ts';
 import { pathToString } from '../core/errors.ts';
 import { walkInputClips } from '../core/validate.ts';
 import { allClips } from '../core/resolve.ts';
-import { checkLyrics, fmtStamp } from '../core/lyrics.ts';
+import { checkLyrics, cleanLyrics, fmtStamp, skippedNote } from '../core/lyrics.ts';
 import { didYouMean, suggest } from '../core/strings.ts';
 import { fmtSec } from '../core/time.ts';
 import type { AssetInfo, RClip, RProject } from '../core/types.ts';
@@ -111,6 +111,11 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
   const resolved = new Map<string, RClip>();
   if (project) for (const { clip } of allClips(project)) if (clip.type === LYRIC_TYPE && !clip.scope) resolved.set(clip.path, clip);
   const prepared: Prepared[] = [];
+  // not problems: printed by validate as notes (a valid project only)
+  const projectNotes: Array<{ path: string; message: string }> = [];
+  const flushNotes = () => {
+    if (project && projectNotes.length) project.notes = [...(project.notes ?? []), ...projectNotes.splice(0)];
+  };
 
   for (const { clip: c, path: at } of found) {
     const P = (k: string): JsonPath => [...at, k];
@@ -146,6 +151,10 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
       for (const i of chk.issues) (i.severity === 'error' ? rep.error : rep.warn).call(rep, lyricsAt, i.row ? `${where}line ${i.row}: ${i.message}` : `${where}${i.message}`);
       if (chk.lines.length && !chk.lines.some((l) => l.times.length) && !chk.issues.some((i) => i.severity === 'error'))
         rep.warn(lyricsAt, `${where}no line has a time stamp: the engine estimates the times (about 1–5 s per line from its length); write "[mm:ss.xx]" at the start of each line to time them`);
+      // lines that are not lyrics (credits as JSON or "作词 : …", header tags, bare time stamps): left out, one note
+      if (chk.skipped.length) projectNotes.push({ path: pathToString(lyricsAt), message: `${where}${skippedNote(chk.skipped)}` });
+      // the engine gets the text without them (same line numbers; unchanged when there are none)
+      text = cleanLyrics(text).text;
     }
     if (!meta) continue;
     const J = meta.J;
@@ -228,6 +237,7 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
       );
     prepared.push({ path: at, lyrics: text, project: project0, lines, cuts: Array.from(plan.cuts as ArrayLike<any>, (x) => [x.start - offset, x.end - offset] as [number, number]), file: fileRel, missingFonts: missing });
   }
+  flushNotes();
 
   if (!project || !engine || !meta || rep.errorCount > 0) return;
   // ---- attach: the engine module (one asset for every lyric clip; each clip runs its own instance)

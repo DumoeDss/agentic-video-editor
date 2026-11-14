@@ -25,15 +25,114 @@ export interface LyricIssue {
   message: string;
 }
 
+/** A line that is not lyrics: left out (see skippedLine). */
+export interface SkippedLine {
+  /** 1-based line number in the text */
+  row: number;
+  /**
+   * json    a JSON object on a line of its own (music players' LRC files, e.g. NetEase Cloud Music, start
+   *         with credits as `{"t":0,"c":[{"tx":"作词: "},…]}`)
+   * credit  a credit line ("作词 : …", "作曲：…", "Composer: …"), with or without a time stamp
+   * tag     an LRC header tag the engine does not read ([length:…], [re:…], [ve:…], [au:…], [tool:…], …)
+   * empty   a time stamp without text (players mark the end of a line that way); the engine ignores it
+   */
+  kind: 'json' | 'credit' | 'tag' | 'empty';
+  raw: string;
+}
+
 export interface LyricCheck {
   lines: LyricLine[];
   meta: Record<string, string>;
   issues: LyricIssue[];
+  /** lines that are not lyrics, left out (validate names them in one note) */
+  skipped: SkippedLine[];
 }
 
+/** a time stamp: [mm:ss], [mm:ss.x], [mm:ss.xx], [mm:ss.xxx] (or ":" before the fraction) */
 const STAMP = /^\[(\d+):(\d+(?:[.:]\d+)?)\]/;
-const META = /^\[(ti|ar|al|by|offset|length|re|ve|au):(.*)\]$/i;
+/** header tags the engine reads (title, artist, album, by, offset) */
+const META = /^\[(ti|ar|al|by|offset):(.*)\]$/i;
+/** header tags of LRC files the engine does NOT read: it would show them as lyric text, so they are left out */
+const OTHER_TAG = /^\[(length|re|ve|au|tool|hash|total|sign|qq|kana|language|lang|id|#)\s*:[^\]]*\]$/i;
+/** credits (music players put them before the lyrics, also with a time stamp) */
+const CREDIT = /^(作词|作詞|作曲|编曲|編曲|填词|填詞|作詞作曲|词曲|詞曲|制作人|製作人|监制|監製|制作|製作|混音|母带|母帶|和声|和聲|演唱|原唱|歌手|吉他|贝斯|貝斯|鼓|弦乐|弦樂|录音|錄音|出品|发行|發行|lyricist|lyrics by|lyrics|composer|composed by|music by|written by|arranger|arranged by|arrangement|producer|produced by|mixed by|mixing|mastered by|mastering|vocals?)\s*[:：]/i;
 const INTERLUDE = /^\[\s*(間奏|间奏|interlude|instrumental|inst|간주)(?:\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:s|sec|秒|초)?)?\s*\]$/i;
+
+/** Is this (trimmed) line not lyrics? Its kind, or null for a lyric / comment / tag / interlude line. */
+export function skippedKind(s0: string): SkippedLine['kind'] | null {
+  if (!s0 || s0.startsWith('#')) return null;
+  if (s0.startsWith('{') && s0.endsWith('}')) {
+    try {
+      const v = JSON.parse(s0);
+      if (v && typeof v === 'object') return 'json';
+    } catch {
+      /* lyric text in braces */
+    }
+  }
+  if (OTHER_TAG.test(s0)) return 'tag';
+  let s = s0;
+  let stamped = false;
+  for (let m = STAMP.exec(s); m; m = STAMP.exec(s)) {
+    s = s.slice(m[0].length);
+    stamped = true;
+  }
+  s = s.trim();
+  if (CREDIT.test(s)) return 'credit';
+  if (stamped && !s) return 'empty';
+  return null;
+}
+
+/**
+ * The lyric text the engine is given: lines that are not lyrics (JSON credits of music players' LRC
+ * files, credit lines, header tags the engine would show as text) become comments ("#"), so every other
+ * line keeps its line number. Text without such lines is returned unchanged (the same string).
+ */
+export function cleanLyrics(text: string): { text: string; skipped: SkippedLine[] } {
+  const rows = String(text ?? '').split('\n');
+  const skipped: SkippedLine[] = [];
+  let changed = false;
+  rows.forEach((r, i) => {
+    const s0 = r.replace(/\r$/, '').trim();
+    const kind = skippedKind(s0);
+    if (!kind) return;
+    skipped.push({ row: i + 1, kind, raw: s0 });
+    if (kind === 'empty') return; // the engine ignores these itself
+    rows[i] = r.endsWith('\r') ? '#\r' : '#';
+    changed = true;
+  });
+  return { text: changed ? rows.join('\n') : text, skipped };
+}
+
+/** One sentence about the lines left out ("" when none), e.g. for a note of validate. */
+export function skippedNote(skipped: SkippedLine[]): string {
+  if (!skipped.length) return '';
+  const rowsOf = (k: SkippedLine['kind']) => {
+    const r = skipped.filter((x) => x.kind === k).map((x) => x.row);
+    const runs: string[] = [];
+    for (let i = 0; i < r.length; i++) {
+      let j = i;
+      while (j + 1 < r.length && r[j + 1] === r[j] + 1) j++;
+      runs.push(j > i ? `${r[i]}–${r[j]}` : String(r[i]));
+      i = j;
+    }
+    return { n: r.length, rows: runs.length > 8 ? `${runs.slice(0, 8).join(', ')}, …` : runs.join(', ') };
+  };
+  const what: Record<SkippedLine['kind'], [string, string]> = {
+    json: ['JSON line', 'JSON lines'],
+    credit: ['credit line', 'credit lines'],
+    tag: ['header tag the engine does not read', 'header tags the engine does not read'],
+    empty: ['bare time stamp', 'bare time stamps'],
+  };
+  const parts = (['json', 'credit', 'tag', 'empty'] as const)
+    .map((k) => ({ k, ...rowsOf(k) }))
+    .filter((x) => x.n)
+    .map((x) => `${x.n} ${what[x.k][x.n === 1 ? 0 : 1]} (line${x.n > 1 ? 's' : ''} ${x.rows})`);
+  const why = [
+    skipped.some((x) => x.kind === 'json') ? 'JSON lines are the credits of music players’ LRC files' : '',
+    skipped.some((x) => x.kind === 'empty') ? 'the engine ignores time stamps without text (an instrumental part is written [interlude 8])' : '',
+  ].filter(Boolean);
+  return `left out, not lyrics: ${parts.join('; ')}${why.length ? ` — ${why.join('; ')}` : ''}`;
+}
 
 export function fmtStamp(sec: number): string {
   const s = Math.max(0, sec);
@@ -53,6 +152,7 @@ export function checkLyrics(text: string): LyricCheck {
   const lines: LyricLine[] = [];
   const meta: Record<string, string> = {};
   const issues: LyricIssue[] = [];
+  const skipped: SkippedLine[] = [];
   const rows = String(text ?? '')
     .replace(/\r/g, '')
     .split('\n');
@@ -64,6 +164,11 @@ export function checkLyrics(text: string): LyricCheck {
     const row = i + 1;
     const s0 = r0.trim();
     if (!s0 || s0.startsWith('#')) return;
+    const kind = skippedKind(s0);
+    if (kind) {
+      skipped.push({ row, kind, raw: s0 });
+      return;
+    }
     const mm = META.exec(s0);
     if (mm) {
       meta[mm[1].toLowerCase()] = mm[2].trim();
@@ -108,6 +213,7 @@ export function checkLyrics(text: string): LyricCheck {
       body = parts.filter(Boolean).join(latin ? ' ' : '');
     }
     if (!body) {
+      // markup only (e.g. "**" or "/"): the engine drops the line; a bare time stamp is a skipped line (above)
       if (times.length) warn(row, `a time stamp without lyric text is ignored by the engine; for an instrumental part write [interlude] or [interlude 8] (seconds)`);
       return;
     }
@@ -125,7 +231,7 @@ export function checkLyrics(text: string): LyricCheck {
     }
   }
   if (!lines.length) err(0, 'no lyric lines (every line is empty, a comment or a tag)');
-  return { lines, meta, issues };
+  return { lines, meta, issues, skipped };
 }
 
 /**
