@@ -104,6 +104,17 @@ without installing).
 - **Lyric motion deny lists**: `@flashes` (new: screen flashes and blocks of colour swept across the frame — they can
   fail `ave check`'s flash safety); `@opaque` adds the layouts `curtain` and `crossBands`, `@slates` the news
   `ticker` (found covering an illustration in a whole-song test).
+- **Lyric motion `"allow"`**: the other way round from `deny` — random picks only from the listed parts, in the
+  categories an entry names (ids, `"category:pattern"`, `"*:pattern"`, named lists); `deny` and `moods` still apply on
+  top. Named list `@readable`: words readable at once in every frame (plain horizontal settings, whole-word fades,
+  blurs, wipes and slides, quiet holds, slow camera moves; no effects, backgrounds or transitions) — what a still MV
+  starts from. New deny list `@still-mv`: 57 parts that look cheap or break the words apart over an illustration
+  (plates, tapes, split / stacked / rotated text, giant glyphs, counters, flashing or burning effects, shattering
+  entrances and exits), checked one by one in whole-song still MVs. The other lists mean what they meant.
+- **`ave lrc check`** never shows a negative time on screen: when the project is shorter than the song, the
+  lines after its end are counted to their own length and a note says to give the project the song's length
+  first (`ave beats … --project`); the JSON has `projectEnd` and `linesAfterProjectEnd`. Lines out of time order
+  are named in a warning (`time [00:30.00] is earlier than line 2`).
 - **Lyric motion `beatSync` follows the beat map**: with `"beats"` in the project, beat-driven parts use
   every beat where it really is (a song whose tempo moves stays on the beat); without it, the fixed grid as before.
 - **Template `still-mv`**: one layered illustration carries a lyric MV (`ave init film.json --template still-mv`).

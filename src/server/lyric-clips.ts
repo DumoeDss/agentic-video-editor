@@ -203,7 +203,7 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
       }
     };
     // ---- what random picks may use ("deny", "moods"): the engine's own "enabled" map (src/server/lyric-select.ts)
-    const sel = partSelection(J, { ...J.defaultProject(), ...project0 }, c.deny, c.moods);
+    const sel = partSelection(J, { ...J.defaultProject(), ...project0 }, c.deny, c.moods, c.allow);
     report(sel.issues);
     if (sel.enabled) project0.enabled = sel.enabled;
     // ---- plan in Node (the page computes the same one): line times for the editor and checks, the fonts

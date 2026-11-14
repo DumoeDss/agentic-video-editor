@@ -19,21 +19,22 @@ export async function lyricPartsList(args: string[], o: { json: boolean; names: 
   // a named list for "deny" (@opaque …): its parts in this engine
   const named = args.filter((a) => a.startsWith('@'));
   if (named.length) {
-    const { DENY_LISTS } = await import('../core/lyric-deny-lists.ts');
-    const { denyTargets } = await import('../server/lyric-select.ts');
+    const { DENY_LISTS, ALLOW_LISTS } = await import('../core/lyric-deny-lists.ts');
+    const { denyTargets, allowTargets } = await import('../server/lyric-select.ts');
     const { engineMeta } = await import('../server/lyric-engine.ts');
     const J = engineMeta(engine).J;
     const res: Record<string, unknown> = {};
     for (const n of named) {
-      const r = denyTargets(J, n);
+      const isAllow = !!ALLOW_LISTS[n.slice(1)];
+      const r = isAllow ? allowTargets(J, n) : denyTargets(J, n);
       if (r.error) {
         err(`error: ${r.error}`);
         return EXIT.INVALID;
       }
-      const L = DENY_LISTS[n.slice(1)];
-      res[n] = { description: L.en, parts: r.parts };
+      const L = (isAllow ? ALLOW_LISTS : DENY_LISTS)[n.slice(1)];
+      res[n] = { description: L.en, field: isAllow ? 'allow' : 'deny', parts: r.parts };
       if (!o.json) {
-        out(`${n} — ${L.en} (${L.zh}): ${r.parts.length} parts in this engine, for "deny": ["${n}"]`);
+        out(`${n} — ${L.en} (${L.zh}): ${r.parts.length} parts in this engine, for "${isAllow ? 'allow' : 'deny'}": ["${n}"]`);
         for (const c of PART_CATEGORIES) {
           const ps = r.parts.filter((p) => p.startsWith(`${c.key}:`)).map((p) => p.slice(c.key.length + 1));
           if (ps.length) out(`  ${c.key} (${ps.length}): ${ps.join(' ')}`);

@@ -137,6 +137,11 @@ const lyricMotion: ClipTypeDef = {
     lines: z.array(lyricLineSchema).optional(),
     /** parts random picks must not use: part ids, "category:pattern" (* = anything; "*:pattern" any category), named lists "@opaque" "@slates" "@3d" "@ui" */
     deny: z.array(z.string().min(1)).optional(),
+    /**
+     * random picks only from these parts, in the categories they name (the other categories stay as they are):
+     * part ids, "category:pattern", named lists "@readable" (deny still applies on top)
+     */
+    allow: z.array(z.string().min(1)).optional(),
     /** random picks only from parts tagged with one of these moods (the engine's tags; ave list lyric-parts shows them) */
     moods: z.array(z.string().min(1)).min(1).optional(),
     /** the colour schemes of the style the clip may use: "dark-text", "light-text", or their indices */

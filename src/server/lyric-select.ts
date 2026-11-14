@@ -1,13 +1,14 @@
 // What the engine may pick for a lyric motion clip, and which of its lines it shows (docs/lyric-motion.md,
 // "Choosing what the engine picks" and "Several lyric clips in a row"):
 //   deny     parts random picks must not use: ids, "category:pattern" (* = anything), named lists (@opaque …)
+//   allow    random picks only from these parts, in the categories they name: ids, patterns, named lists (@readable)
 //   moods    random picks only from parts the engine tags with one of these moods
 //   schemes  only the colour schemes with dark text / light text, or given indices of the style
 //   range    only the lines that start in the clip's own time ("clip"), a time span, or a span of lines
 // deny / moods go to the engine as its own "enabled" map (what its random picks may use); schemes and
 // range are ave's own step on the engine's plan (src/core/lyric-parts.ts applyPlanPatch).
 import { CAT_KEYS, catOf, type CatKey } from '../core/lyric-parts.ts';
-import { DENY_LISTS } from '../core/lyric-deny-lists.ts';
+import { ALLOW_LISTS, DENY_LISTS } from '../core/lyric-deny-lists.ts';
 import { didYouMean } from '../core/strings.ts';
 import { fmtStamp } from '../core/lyrics.ts';
 import type { PinIssue } from './lyric-pins.ts';
@@ -24,11 +25,15 @@ export function moodsOf(J: any): string[] {
 }
 
 /** The parts a "deny" entry stands for ("category:id" each), or an error message. */
-export function denyTargets(J: any, item: string): { parts: string[]; error?: string } {
+export function denyTargets(J: any, item: string, lists: typeof DENY_LISTS = DENY_LISTS, field = 'deny'): { parts: string[]; error?: string } {
   const out: string[] = [];
   if (item.startsWith('@')) {
-    const L = DENY_LISTS[item.slice(1)];
-    if (!L) return { parts: [], error: `unknown list "${item}"${didYouMean(item.slice(1), Object.keys(DENY_LISTS))}; the lists: ${Object.keys(DENY_LISTS).map((n) => `@${n}`).join(', ')} (ave list lyric-parts @opaque shows one)` };
+    const L = lists[item.slice(1)];
+    if (!L) {
+      const other = lists === DENY_LISTS ? ALLOW_LISTS : DENY_LISTS;
+      const hint = other[item.slice(1)] ? ` ("${item}" is a list for "${field === 'deny' ? 'allow' : 'deny'}")` : didYouMean(item.slice(1), Object.keys(lists));
+      return { parts: [], error: `unknown list "${item}"${field === 'allow' ? ' for "allow"' : ''}${hint}; the lists: ${Object.keys(lists).map((n) => `@${n}`).join(', ')} (ave list lyric-parts @${Object.keys(lists)[0]} shows one)` };
+    }
     for (const [k, ids] of Object.entries(L.ids) as Array<[CatKey, string[]]>) for (const id of ids) if (regOf(J, k)[id]) out.push(`${k}:${id}`);
     return { parts: out };
   }
@@ -49,10 +54,47 @@ export interface Selection {
   issues: PinIssue[];
 }
 
-/** The parts random picks may not use, from "deny" and "moods". */
-export function partSelection(J: any, project: any, deny: string[] | undefined, moods: string[] | undefined): Selection {
+/** The parts a named allow list (or an entry of "allow") stands for. */
+export const allowTargets = (J: any, item: string) => denyTargets(J, item, ALLOW_LISTS, 'allow');
+
+/** The plain part of each category: what the engine uses when nothing else is left (an allow list may name it). */
+const PLAIN: Partial<Record<CatKey, string>> = { layout: 'center', enter: 'cut', hold: 'still', exit: 'cut', decor: 'none', treatment: 'none', background: 'none', camera: 'push', effect: 'none', transition: 'none' };
+
+/** The parts random picks may not use, from "deny", "moods" and "allow". */
+export function partSelection(J: any, project: any, deny: string[] | undefined, moods: string[] | undefined, allow?: string[]): Selection {
   const issues: PinIssue[] = [];
   const off = new Set<string>();
+  // allow: in every category an entry names, only the named parts stay (the plain part of a category may be
+  // named: "decor:none" = no decorations at random)
+  const plainOnly = new Set<CatKey>();
+  if (allow?.length) {
+    const keep = new Map<CatKey, Set<string>>();
+    allow.forEach((item, i) => {
+      const r = allowTargets(J, item);
+      const plain = /^(\w+):(\w+)$/.exec(item);
+      if (plain && PLAIN[plain[1] as CatKey] === plain[2]) {
+        keep.set(plain[1] as CatKey, keep.get(plain[1] as CatKey) ?? new Set());
+        return;
+      }
+      if (item.startsWith('@') && !r.error) {
+        const L = ALLOW_LISTS[item.slice(1)];
+        for (const [k, ids] of Object.entries(L.ids) as Array<[CatKey, string[]]>) {
+          keep.set(k, keep.get(k) ?? new Set());
+          if (ids.includes(PLAIN[k]!)) plainOnly.add(k);
+        }
+      }
+      if (r.error) return issues.push({ path: ['allow', i], severity: 'error', message: r.error });
+      if (!r.parts.length && !item.startsWith('@')) return issues.push({ path: ['allow', i], severity: 'warning', message: `"${item}" matches no part (ave list lyric-parts --search …)` });
+      for (const p of r.parts) {
+        const [k, id] = p.split(':') as [CatKey, string];
+        (keep.get(k) ?? keep.set(k, new Set()).get(k)!).add(id);
+      }
+    });
+    for (const [k, ids] of keep) {
+      if (!ids.size) plainOnly.add(k);
+      for (const id of idsOf(J, k)) if (!ids.has(id)) off.add(`${k}:${id}`);
+    }
+  }
   (deny ?? []).forEach((item, i) => {
     const r = denyTargets(J, item);
     if (r.error) return issues.push({ path: ['deny', i], severity: 'error', message: r.error });
@@ -80,12 +122,12 @@ export function partSelection(J: any, project: any, deny: string[] | undefined, 
     const [k, id] = p.split(':') as [CatKey, string];
     (enabled[catOf(k)!.group] ??= {})[id] = false;
   }
-  // a category with nothing left for random picks: the engine falls back to its plain part
-  const FALLBACK: Partial<Record<CatKey, string>> = { layout: 'center', enter: 'cut', hold: 'still', exit: 'cut', decor: 'none', treatment: 'none', background: 'none', camera: 'push', effect: 'none', transition: 'none' };
+  // a category with nothing left for random picks: the engine falls back to its plain part (on purpose when an
+  // allow list names only the plain part)
   for (const k of CAT_KEYS) {
     const g = catOf(k)!.group;
     const left = idsOf(J, k).filter((id) => !off.has(`${k}:${id}`) && (!J.randomOk || J.randomOk(project, g, id)) && !(k === 'treatment' && id === 'none') && !(k === 'background' && id === 'none'));
-    if (!left.length) issues.push({ path: [deny?.length ? 'deny' : 'moods'], severity: 'warning', message: `no ${catOf(k)!.en} is left for random picks (with the "parts" switches of this clip): the engine uses "${FALLBACK[k]}" for every shot` });
+    if (!left.length && !plainOnly.has(k)) issues.push({ path: [deny?.length ? 'deny' : allow?.length ? 'allow' : 'moods'], severity: 'warning', message: `no ${catOf(k)!.en} is left for random picks (with the "parts" switches of this clip): the engine uses "${PLAIN[k]}" for every shot` });
   }
   return { enabled, off, issues };
 }

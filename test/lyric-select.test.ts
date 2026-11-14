@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { base, check } from './helpers.ts';
 import { locateEngine, engineMeta } from '../src/server/lyric-engine.ts';
-import { denyTargets, moodsOf, partSelection, schemeSubset } from '../src/server/lyric-select.ts';
+import { allowTargets, denyTargets, moodsOf, partSelection, schemeSubset } from '../src/server/lyric-select.ts';
 import { resolvePins } from '../src/server/lyric-pins.ts';
 import { enginePlanProject, engineProject } from '../src/server/lyric-clips.ts';
 import { applyPlanPatch, CAT_KEYS, catOf, type LineParts } from '../src/core/lyric-parts.ts';
@@ -80,6 +80,33 @@ test('deny: ids, category:pattern, *:pattern, named lists — random picks never
   const r = resolvePins(J, full(sel.enabled), [{ text: '言えなかったことは', layout: 'cube' }], 0, sel.off);
   assert.equal(r.parts.find((x) => x.text === '言えなかったことは')!.shots[0].layout, 'cube');
   assert.match(r.issues.find((i) => i.severity === 'note' && /deny/.test(i.message))!.message, /"cube" .* is in "deny" .* pinned, it is used anyway/);
+});
+
+test('allow: random picks only from the listed parts, in the categories the list names (40 plans); @readable and @still-mv resolve; a list of one kind is not taken for the other', { skip }, () => {
+  const allowed = new Set(allowTargets(J, '@readable').parts);
+  assert.ok(allowed.has('layout:center') && allowed.has('enter:fadeStagger') && !allowed.has('layout:vcols'));
+  assert.ok(denyTargets(J, '@still-mv').parts.includes('layout:pill') && denyTargets(J, '@still-mv').parts.includes('exit:spinOut'));
+  assert.match(denyTargets(J, '@readable').error!, /unknown list "@readable" \("@readable" is a list for "allow"\)/);
+  assert.match(allowTargets(J, '@still-mv').error!, /"@still-mv" is a list for "deny"/);
+  const sel = partSelection(J, J.defaultProject(), ['@still-mv'], undefined, ['@readable']);
+  assert.deepEqual(sel.issues.filter((i) => i.severity !== 'note'), [], 'decor / effect / transition reduced to their plain part on purpose: no warning');
+  const cats = new Set([...allowed].map((p) => p.split(':')[0]));
+  let cuts = 0;
+  for (const look of ['ocean', 'sunset', 'sumi', 'paper']) for (const seed of [1, 2, 3, 4, 5]) for (const unify of [false, true]) {
+    const p0 = engineProject({ look, seed, unify }, 30, '16:9');
+    const plan = planOf(enginePlanProject(J, { ...p0, enabled: sel.enabled }, JA));
+    for (const c of plan.cuts) {
+      if (c.line < 0 || c.utext == null) continue;
+      cuts++;
+      for (const [k, v] of [['layout', c.layout], ['enter', c.enter], ['exit', c.exit], ['hold', c.hold], ['camera', c.cam]] as Array<[string, string]>)
+        if (v && v !== 'cut' && cats.has(k)) assert.ok(allowed.has(`${k}:${v}`), `${look}/${seed}: ${k} ${v} is not in @readable`);
+      for (const d of c.decor) assert.ok(allowed.has(`decor:${d.id}`), `decor ${d.id} is not in @readable`);
+    }
+  }
+  assert.ok(cuts > 300, `${cuts} cuts`);
+  // the field validates and reaches the engine; a part not in the engine is named
+  const ok = check(base([{ type: 'lyricMotion', start: 0, duration: 5, lyrics: '[00:01.00]a', allow: ['@readable', 'layout:nosuch*'] }]));
+  assert.deepEqual(ok.errors, []);
 });
 
 test('moods: random picks only from parts with one of those mood tags (parts without tags stay)', { skip }, () => {

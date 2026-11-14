@@ -35,7 +35,11 @@ async function gridOf(project: string | undefined): Promise<{ grid: BeatGrid | n
   return { grid, duration: l.project.duration, canvas: { width: l.project.width, height: l.project.height } };
 }
 
-/** when each line ends: the next line (or a bare stamp the player put there to end it), at most `hold` s */
+/**
+ * when each line ends: the next line in time (the lines are sorted), or a bare stamp the player put there to end
+ * it, at most `hold` s. The last line ends at `lastEnd` (the project's end, --to) — unless that is not after the
+ * line (a project shorter than the song, e.g. still the template): then it gets `hold`, never a negative time.
+ */
 function ends(f: LrcFile, offset: number, hold: number, lastEnd: number | undefined): number[] {
   const marks = f.skipped
     .filter((s) => s.kind === 'empty' || s.kind === 'mark')
@@ -44,7 +48,8 @@ function ends(f: LrcFile, offset: number, hold: number, lastEnd: number | undefi
     .map((m) => +m![1] * 60 + parseFloat(m![2].replace(':', '.')) + offset);
   return f.lines.map((l, i) => {
     const start = l.time + offset;
-    const next = i + 1 < f.lines.length ? f.lines[i + 1].time + offset : (lastEnd ?? start + hold);
+    let next = i + 1 < f.lines.length ? f.lines[i + 1].time + offset : (lastEnd ?? start + hold);
+    if (!(next > start) && i + 1 >= f.lines.length) next = start + hold;
     let e = Math.min(next, start + hold);
     const m = marks.find((x) => x > start + 0.5 && x < next - 0.05);
     if (m !== undefined) e = Math.min(e, m + 0.3);
@@ -102,6 +107,8 @@ export async function lrcCmd(argv: string[]): Promise<number> {
   if (sub === 'check') {
     const { grid, duration } = await gridOf(values.project);
     const E = ends(f, offset, 6, duration);
+    // lines after the project's end: the project is shorter than the song (still the template's length?)
+    const after = duration !== undefined ? f.lines.filter((l) => l.time + offset >= duration) : [];
     const rows = f.lines.map((l, i) => {
       const start = l.time + offset;
       const shown = E[i] - start;
@@ -116,7 +123,7 @@ export async function lrcCmd(argv: string[]): Promise<number> {
     });
     const issues = f.issues;
     if (values.json) {
-      printJson({ ok: !issues.some((i) => i.severity === 'error'), file: path.resolve(file), lines: rows, untimed: f.untimed, skipped: f.skipped, issues });
+      printJson({ ok: !issues.some((i) => i.severity === 'error'), file: path.resolve(file), lines: rows, untimed: f.untimed, skipped: f.skipped, issues, ...(after.length ? { projectEnd: r3(duration!), linesAfterProjectEnd: after.length } : {}) });
       return issues.some((i) => i.severity === 'error') ? EXIT.INVALID : EXIT.OK;
     }
     out(`lrc      ${path.resolve(file)}: ${rows.length} timed lines${f.untimed.length ? `, ${f.untimed.length} without a time (rows ${f.untimed.join(', ')}: give them one)` : ''}`);
@@ -129,6 +136,11 @@ export async function lrcCmd(argv: string[]): Promise<number> {
     for (const i of issues) (i.severity === 'error' ? err : out)(`${i.severity}: line ${i.row}: ${i.message}`);
     const short = rows.filter((r) => r.short).length;
     if (short) out(`${short} line(s) are on screen for less than they take to read (max(0.7 s, 0.09 s per character)): show two short lines together, or let a line stay over the next one's start`);
+    if (after.length)
+      out(
+        `note: the project ends at ${r3(duration!)}s, before ${after.length === f.lines.length ? 'every line' : `${after.length} line(s) (from #${f.lines.indexOf(after[0]) + 1} at ${mmss(after[0].time + offset)})`}: ` +
+          `the last line is counted to its own length. Give the project the song's length first (ave beats <song> --project ${values.project} writes "musicEnd"; the film's end comes from its markers)`,
+      );
     if (!grid && values.project) out(`(the project has no beat grid: ave beats <song> --project ${values.project} writes one, then the beat of each line is shown)`);
     return issues.some((i) => i.severity === 'error') ? EXIT.INVALID : EXIT.OK;
   }

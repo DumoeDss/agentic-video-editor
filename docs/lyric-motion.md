@@ -74,7 +74,8 @@ Besides the [common fields of visual clips](schema.md#common-fields-of-visual-cl
 | `fontRoles` | `{ display, serif, body }` | – | replace a role's fonts with an engine font key (`mincho_black`, `round`, …; an unknown key lists them) |
 | `glyphRes` | 128…2048 | `768` | resolution limit of glyphs broken into pieces (shatter / assemble effects) |
 | `lines` | array | – | parts pinned on lyric lines: `[{ "text": "<the line>", "enter": "slideL", "layout": "vcols", … }]` — the rest stays random ([Parts of a line](#parts-of-a-line)) |
-| `deny` | array of strings | – | parts random picks must not use: ids, `"layout:kn*"`, `"*:hr*"`, named lists `"@opaque"` `"@slates"` `"@3d"` `"@ui"` `"@flashes"` ([Choosing what the engine picks](#choosing-what-the-engine-picks)) |
+| `deny` | array of strings | – | parts random picks must not use: ids, `"layout:kn*"`, `"*:hr*"`, named lists `"@opaque"` `"@slates"` `"@3d"` `"@ui"` `"@flashes"` `"@still-mv"` ([Choosing what the engine picks](#choosing-what-the-engine-picks)) |
+| `allow` | array of strings | – | random picks only from these parts, in the categories named: ids, `"enter:blur*"`, named list `"@readable"`; `deny` still applies on top |
 | `moods` | array of strings | – | random picks only from parts tagged with one of these moods (`calm` `editorial` `emotional` `glitch` `graphic` `horror` `pop`) |
 | `schemes` | `"dark-text"`, `"light-text"`, or `[indices]` | – | the colour schemes of the style the clip may use |
 | `range` | `"clip"`, `{ "from", "to" }` (lyric seconds), `{ "fromLine", "toLine" }` | – | the lines this clip shows: those that **start** in the range ([Several lyric clips in a row](#several-lyric-clips-in-a-row)) |
@@ -272,7 +273,7 @@ pause) it names the line and says so.
 
 ## Choosing what the engine picks
 
-Over an illustration, a light picture or a calm song, some parts do not fit. Three clip fields narrow the
+Over an illustration, a light picture or a calm song, some parts do not fit. Four clip fields narrow the
 engine's random picks; pinned parts (`lines`) are used whatever they say.
 
 ```jsonc
@@ -294,9 +295,23 @@ a part id (in every category that has it: `"cut"` is an entrance and an exit), `
 | `@3d` | faux-3D objects: cubes, cylinders, isometric stacks, a perspective wall, the cube transition | 9 |
 | `@ui` | app / web interface gimmicks: search bar, chat, notifications, browser windows, dialogs, progress bars, cursors, like counters | 25 |
 | `@flashes` | screen effects that flash the frame, and entrances / exits / transitions that sweep it with a block of the style's colour — they can fail the flash-safety check of `ave check` (in a whole-song test the diagonal wipe's orange block was a saturated red flash) | 6 effects, 1 entrance, 1 exit, 1 transition |
+| `@still-mv` | for still MVs (one illustration, the lyrics over it): parts that look cheap or break the words apart there — plates, tapes, tags and capsules; text cut, split, stacked, repeated, rotated or flown along a path; giant glyphs over the subject; counters, dates, QR codes, lower thirds; effects that flash, burn, posterize or shift the hue; entrances and exits that shatter, spin, fall or assemble glyphs, or leave trailing copies. Found making whole songs that way and checked one by one, each pinned on a line over a picture. Not a judgement of the parts in other films | 26 layouts, 1 entrance, 5 exits, 11 decorations, 4 backgrounds, 10 effects |
 
 `ave list lyric-parts @opaque` lists what a list holds in your engine (ids another version lacks are left out).
 The lists are curated for JIZURA 0.13.0: parts a later version adds are not in them.
+
+**`allow`** — the other way round: random picks only from these parts, in each category an entry names
+(the categories it does not name stay as they are). Same entries as `deny` (ids, `"<category>:<pattern>"`,
+`"*:<pattern>"`) and one named list. `deny` and `moods` still apply on top, and a category left with
+nothing falls back to its plain part (`validate` warns — unless the plain part is the only one you allowed:
+`"effect:none"` is how to say "no effects").
+
+| list | what | in 0.13.0 |
+|---|---|---|
+| `@readable` | words you can read at once in every frame: plain horizontal settings (`center`, and `quote`: the line between corner brackets), entrances and exits that fade, blur, wipe or slide whole words, quiet holds, slow camera moves, a few thin rules; no effects, backgrounds or transitions. What a still MV starts from (its storyboard puts it on every lyric clip); open more on purpose, by adding ids to `allow` or pinning a part on a line. Left out on purpose: the vertical setting `vcols` (it repeats the line in faded columns), `tyBaseline` and `justified` (small, or under a texture of repeated lines), `tyFullTrack` (a long line spread thin across the frame, every glyph with its own block or bar when it types in or wipes out), the decoration `tyTextRule` (a rule of tiny copies of the line) | 2 layouts, 9 entrances, 5 exits, 6 holds, 2 decorations, 3 treatments, 6 camera moves (34 parts; and "none" for decoration, background, effect, transition) |
+
+A list name is for one field: `"allow": ["@still-mv"]` is an error (it names a `deny` list), and the other way
+round.
 
 **`moods`** — the engine tags most parts with moods (`calm` `editorial` `emotional` `glitch` `graphic`
 `horror` `pop`; `ave list lyric-parts` shows them per part). With `moods`, random picks use only parts with

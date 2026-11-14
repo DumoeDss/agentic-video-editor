@@ -393,7 +393,10 @@ tags, bare time stamps — are left out (the same rules as lyric motion clips).
 - `check`: every line with its time, how long it is on screen (until the next line, or the bare stamp a
   player put to end it, at most 6 s) against how long it takes to read (max(0.7 s, 0.09 s a character):
   `← short` otherwise), and with `--project` the beat it falls on (`bar.beat` and how far off). Problems
-  carry the line number; exit 1 on an error.
+  carry the line number; exit 1 on an error. A time on screen is never negative: the last line, and lines
+  after the project's end (a project shorter than the song — a note names them and says to give the
+  project the song's length first, `ave beats <song> --project`), are counted to their own length; a line
+  stamped earlier than the line before is named in a warning.
 - `clean`: only the lyric lines, in time order, stamps `[mm:ss.xx]`, markup kept, credits as a `#` comment,
   `--shift` moves every time.
 - `markers`: the lines' times as markers `l1`, `l2` … (`--prefix`): `"start": "@l12~b"` = line 12, on its beat.
@@ -696,7 +699,8 @@ Chinese editions), the switches random picks need (`[extra2+typo, not picked by 
 `--search <text>` (ids, names, sets, tags), `--set <set>` (base extra extra2 wa typo kinetic horror), a part
 id (`ave list lyric-parts slideL`), `--names`, `--json` (`category`, `set`, `switches`, `byDefault`, `name`,
 `en`, `zh`, `tags`). Cached per engine version in `.cache/lyric-parts/`. `ave list lyric-parts @opaque`: the
-parts a named list of `"deny"` holds in this engine (`@opaque @slates @3d @ui @flashes`). See
+parts a named list holds in this engine (for `"deny"`: `@opaque @slates @3d @ui @flashes @still-mv`; for
+`"allow"`: `@readable`). See
 [lyric-motion.md](lyric-motion.md#parts-of-a-line).
 
 All registered plugins with descriptions and parameters (type, range, default) — generated from the

@@ -93,3 +93,20 @@ test('lrc markers / clips write into the project: markers l1…, a text track wi
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /--layout diagonal: one of bottom, top, center/);
 });
+
+test('lrc check: a project shorter than the song never gives a negative time on screen; lines out of order are named', () => {
+  const dir = (fs.mkdirSync(TMP_DIR, { recursive: true }), fs.mkdtempSync(path.join(TMP_DIR, 'lrc-')));
+  // a project of 24 s (still the template's length) and a song whose lines go on after it, one written out of order
+  fs.writeFileSync(path.join(dir, 'song.lrc'), ['[00:10.00]one', '[00:40.00]three', '[00:30.00]two', '[04:00.00]last'].join('\n'));
+  const proj = path.join(dir, 'film.json');
+  fs.writeFileSync(proj, JSON.stringify({ schemaVersion: 1, canvas: { width: 640, height: 360, fps: 30 }, duration: 24, tracks: [{ id: 'bg', type: 'visual', clips: [{ type: 'color', color: '#000', start: 0, duration: 24 }] }] }));
+  const ave = (...a: string[]) => spawnSync(process.execPath, [path.resolve('ave.mjs'), ...a], { encoding: 'utf8', windowsHide: true });
+  const r = ave('lrc', 'check', path.join(dir, 'song.lrc'), '--project', proj, '--json');
+  const j = JSON.parse(r.stdout);
+  assert.deepEqual(j.lines.map((l: any) => [l.time, l.shown]), [[10, 6], [30, 6], [40, 6], [240, 6]], 'sorted by time; the last line its own length, not 24 − 240');
+  assert.ok(j.lines.every((l: any) => l.shown >= 0));
+  assert.equal(j.linesAfterProjectEnd, 3);
+  assert.match(j.issues.find((i: any) => i.severity === 'warning').message, /time \[00:30\.00\] is earlier than line 2/);
+  const t = ave('lrc', 'check', path.join(dir, 'song.lrc'), '--project', proj);
+  assert.match(t.stdout, /note: the project ends at 24s, before 3 line\(s\) \(from #2 at 0:30\.00\)/);
+});
