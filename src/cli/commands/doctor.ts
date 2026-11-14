@@ -203,9 +203,8 @@ export async function doctorCmd(argv: string[]): Promise<number> {
           id: 'python',
           status: 'info',
           detail: `optional: Python ${py.version} (${py.exe}) — librosa ${py.modules.librosa ? 'yes' : 'no'}, faster-whisper ${py.modules.faster_whisper ? 'yes' : 'no'}`,
-          fix: py.modules.faster_whisper ? undefined : 'lyrics without times can be roughly timed with faster-whisper (pip install faster-whisper); ave beats needs no Python',
         }
-      : { id: 'python', status: 'info', detail: 'optional: no Python 3 found (AVE_PYTHON, or python on PATH)', fix: 'only needed for optional helpers (rough lyric timing with faster-whisper); ave beats and ave lrc need no Python' },
+      : { id: 'python', status: 'info', detail: 'optional: no Python 3 found (AVE_PYTHON, or python on PATH)', fix: 'only for scripts of your own (no ave command runs Python: ave beats and ave lrc need none)' },
   );
   const blender = ext.findBlender();
   add(
@@ -247,7 +246,7 @@ export async function doctorCmd(argv: string[]): Promise<number> {
     'GPU effects, transitions, module clips (fast)': gpuHardware,
     'HTML clips with GSAP': base && !gsapWhy,
     'lyric motion clips': !!le.engine,
-    'optional: rough lyric timing (Python + faster-whisper)': !!py?.modules.faster_whisper,
+    'optional: Python + faster-whisper (speech-to-text for scripts of your own; no ave command uses it)': !!py?.modules.faster_whisper,
     'optional: 3D image sequences (Blender)': !!blender,
   };
   const fails = checks.filter((c) => c.status === 'fail').length;

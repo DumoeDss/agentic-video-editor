@@ -29,7 +29,7 @@ the free space where the cache and the temp files go and on the system drive (`F
 below 5 GB for the cache / 2 GB for temp / 3 GB on the system drive — with what to do: free space,
 `AVE_CACHE_DIR`, `AVE_TMP_DIR`, `ave cache limit`), the optional parts (GSAP driver on/off, the lyric
 motion engine and its version, the default CJK fonts), the **optional tools outside ave** some workflows
-can use (Python with librosa / faster-whisper for rough lyric timing, Blender for 3D image sequences, an
+can use (Python with librosa / faster-whisper, which no ave command runs, Blender for 3D image sequences, an
 image-generator CLI on PATH — reported as `optional:`, never a failure; ave never runs an image generator),
 whether the example media are generated, the
 preview port 4870 and the render daemon. Then **works here**: which commands and features this machine

@@ -17,5 +17,5 @@ test('doctor: Python, Blender and an image-generator CLI are optional (info, nev
     assert.match(c.detail, /^optional: /);
   }
   assert.ok('optional: 3D image sequences (Blender)' in j.features);
-  assert.ok('optional: rough lyric timing (Python + faster-whisper)' in j.features);
+  assert.ok('optional: Python + faster-whisper (speech-to-text for scripts of your own; no ave command uses it)' in j.features);
 });
