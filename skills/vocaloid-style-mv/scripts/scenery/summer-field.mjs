@@ -1,148 +1,215 @@
-// Theme "summer-field": high-key daylight — a deep blue sky paling toward the horizon, towering cumulus
-// with cool shadows, the sun's glare in a corner, far blue hills with a wind turbine, a green hill with a
-// country road and utility poles going into the distance, tall grass and flowers framing the bottom
-// corners. Bright: lyrics in DARK text on the sky (upper middle) read best.
-import { f1, glow, mix, ramp, ridge, rng, smooth, wobble } from './lib.mjs';
+// Theme "summer-field": a summer day in the country — a tall thundercloud, blue mountains far off, rice fields
+// in perspective, a road with its utility poles running to the horizon, a small bus shelter, and someone in a
+// straw hat walking away down the road. High key: the lyrics are dark, in the open sky at the right.
+//
+// Palettes: "day" (noon), "evening" (golden hour, long light), "twilight" (blue hour, the shelter lit).
+// Same seed = same drawing.
+import { aerial, cloud, f1, glow, haze, mix, ridge, rng, skyGradient, smooth, sun, wobble } from './lib.mjs';
+import { walker } from './figures.mjs';
 
-export const palette = {
-  sky: ['#1f6fc4', '#3b8fd8', '#6db2e6', '#a9d6f2', '#dff1fb'],
-  sun: '#fffbe8',
-  cloud: '#ffffff',
-  cloudShade: '#c4d6ee',
-  cloudInk: '#7d97bd',
-  far: '#8fb2d6',
-  far2: '#6f97c4',
-  hill: '#62b05a',
-  hillShade: '#3f8a45',
-  road: '#e9dcc0',
-  near: '#2f7a3d',
-  grass: '#4f9e48',
-  flower: ['#ffd23f', '#ff7a5c', '#ffffff'],
-  ink: '#1d3b2a',
+export const palettes = {
+  day: {
+    sky: [[0, '#1f63c4'], [0.4, '#3f8ae0'], [0.75, '#86bdf0'], [0.92, '#cfe6fa'], [1, '#eef7ff']],
+    sunDisc: '#ffffff', sunGlow: '#fff8e0', sunHalo: '#d8ecff', sunStrength: 0.9, sunSize: 1,
+    cloudShadow: '#8aa6cf', cloudBody: '#d5e3f4', cloudLit: '#ffffff', cloudRim: '#ffffff',
+    haze: '#ffffff', hazeOpacity: 0.35, air: '#bcd8f2',
+    mountain: '#4f7fb8', field: ['#9fd36a', '#5aa83e', '#2f7a30'], ridgeLine: '#e8f6c8', road: '#cdbb98', roadEdge: '#9a8a6c',
+    tree: '#2e6b34', treeLit: '#5fa24a', pole: '#4a4a52', wire: '#3c3c46', shelter: '#b8564a', shelterRoof: '#5c6670', lamp: '#fff2c0', lampOn: 0,
+    grass: '#3f8a34', grassLit: '#8ccc5a', flower: '#ffffff', ink: '#28402a',
+    skin: '#f3c9a8', dress: '#ffffff', hair: '#2a2228', hat: '#e8cf8a', ribbon: '#3f6fb8', shadow: '#1f4a2a',
+    text: 'dark',
+  },
+  evening: {
+    sky: [[0, '#2d4f9a'], [0.4, '#6a7fc0'], [0.7, '#e3a28a'], [0.9, '#ffd29a'], [1, '#fff0c8']],
+    sunDisc: '#fff6dc', sunGlow: '#ffcf8a', sunHalo: '#ffb070', sunStrength: 1, sunSize: 1.05,
+    cloudShadow: '#7f6c9e', cloudBody: '#d8a0a0', cloudLit: '#ffe0b0', cloudRim: '#fff4dc',
+    haze: '#ffe2b8', hazeOpacity: 0.35, air: '#f0c8a8',
+    mountain: '#7a6aa0', field: ['#d6c868', '#8aa040', '#4a6a2c'], ridgeLine: '#fff0b8', road: '#e0b888', roadEdge: '#a88060',
+    tree: '#3f5a2c', treeLit: '#a8a048', pole: '#4a3c44', wire: '#3e3038', shelter: '#c25a40', shelterRoof: '#5a4a50', lamp: '#fff0c0', lampOn: 0.3,
+    grass: '#5a7a2c', grassLit: '#d8c060', flower: '#fff4dc', ink: '#3a3020',
+    skin: '#f0b890', dress: '#fff2e0', hair: '#2a2024', hat: '#f0cc80', ribbon: '#c04a3a', shadow: '#4a3a3a',
+    text: 'dark',
+  },
+  twilight: {
+    sky: [[0, '#0f1c48'], [0.4, '#243a78'], [0.72, '#5a6aa8'], [0.9, '#c89aa8'], [1, '#f2c4a8']],
+    sunDisc: '#fff0d8', sunGlow: '#ffc8a0', sunHalo: '#c88aa8', sunStrength: 0.45, sunSize: 0.9,
+    cloudShadow: '#2c3260', cloudBody: '#4e5288', cloudLit: '#d89aa0', cloudRim: '#ffd6c0',
+    haze: '#c8a8c8', hazeOpacity: 0.22, air: '#7a7cae',
+    mountain: '#2e3a6a', field: ['#4a6a6a', '#2c4a4a', '#16302e'], ridgeLine: '#8aa0a8', road: '#6a6880', roadEdge: '#4a4860',
+    tree: '#142a28', treeLit: '#2c4a40', pole: '#141824', wire: '#141824', shelter: '#5a2c34', shelterRoof: '#1c2030', lamp: '#ffe2a0', lampOn: 1,
+    grass: '#1c3430', grassLit: '#3c5a48', flower: '#c8d0e8', ink: '#0c1418',
+    skin: '#9a7a78', dress: '#c8cce0', hair: '#141018', hat: '#8a7a68', ribbon: '#3a4a7a', shadow: '#0c1418',
+    text: 'light',
+  },
 };
+export const palette = palettes.day;
 
 export const info = {
-  title: 'summer field — high-key daylight, towering clouds, a road over a green hill',
-  lyricZone: 'upper middle sky in DARK text (navy / ink), or a light band; avoid white text here',
+  title: 'summer field — a thundercloud over rice fields, a country road with poles, a bus shelter, a walker in a straw hat',
+  subject: 'someone in a straw hat walking away down the road (small, in colour)',
   key: 'high',
 };
 
-/** a towering cumulus: stacked puffs, outline first then fill, a flat shaded base */
-function cumulus(cx, base, width, height, pal, seed) {
-  const r = rng(seed);
-  const puffs = [];
-  const rows = 4;
-  for (let j = 0; j < rows; j++) {
-    const t = j / (rows - 1);
-    const rowW = width * (1 - t * 0.55);
-    const n = Math.max(2, Math.round(5 - t * 3));
-    for (let i = 0; i < n; i++) {
-      const x = cx - rowW / 2 + (rowW * (i + 0.5)) / n + r.range(-0.06, 0.06) * width;
-      const y = base - t * height * 0.78 - r.range(0, 0.05) * height;
-      puffs.push([x, y, (rowW / n) * r.range(0.7, 0.9)]);
-    }
-  }
-  const circles = puffs.map(([x, y, rr]) => `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}"/>`).join('');
-  const baseRect = `<rect x="${f1(cx - width / 2)}" y="${f1(base - height * 0.12)}" width="${f1(width)}" height="${f1(height * 0.14)}" rx="${f1(height * 0.07)}"/>`;
-  let s = `<g fill="${pal.cloudInk}" stroke="${pal.cloudInk}" stroke-width="5">${baseRect}${circles}</g>`;
-  s += `<g fill="${pal.cloud}">${baseRect}${circles}</g>`;
-  // cool shadow in the lower half, clipped to the cloud
-  const id = `cu${seed}`;
-  s += `<clipPath id="${id}">${baseRect}${circles}</clipPath>`;
-  // the shadowed side and base: one soft gradient over the lower right of the whole cloud
-  s += `<defs><linearGradient id="${id}g" x1="0.2" y1="0" x2="0.55" y2="1"><stop offset="0.45" stop-color="${pal.cloudShade}" stop-opacity="0"/><stop offset="0.75" stop-color="${pal.cloudShade}" stop-opacity="0.75"/><stop offset="1" stop-color="${pal.cloudShade}" stop-opacity="1"/></linearGradient></defs>`;
-  s += `<g clip-path="url(#${id})"><rect x="${f1(cx - width / 2 - 10)}" y="${f1(base - height)}" width="${f1(width + 20)}" height="${f1(height * 1.05)}" fill="url(#${id}g)"/></g>`;
-  return s;
-}
-
 export function draw({ w, h, seed = 1, pal = palette }) {
   const r = rng(seed);
-  const horizon = h * 0.62;
   const layers = {};
+  const S = Math.min(w / 2400, h / 1350);
+  const horizon = h * 0.6;
+  const sunP = [w * r.range(0.86, 0.92), h * r.range(0.07, 0.11)];
+  const vp = [w * r.range(0.5, 0.56), horizon + h * 0.005]; // where the road meets the horizon
+  const walk = { x: 0, foot: h * 0.885, height: h * 0.17 };
 
-  // ---- sky: a smooth daylight gradient (no bands: daylight is even), glare top right, cumulus
-  let sky = `<defs><linearGradient id="dsky" x1="0" y1="0" x2="0" y2="1">${pal.sky.map((c, i) => `<stop offset="${f1(i / (pal.sky.length - 1))}" stop-color="${c}"/>`).join('')}</linearGradient></defs>`;
-  sky += `<rect x="0" y="0" width="${w}" height="${f1(horizon + h * 0.05)}" fill="url(#dsky)"/>`;
-  sky += `<rect x="0" y="${f1(horizon + h * 0.05)}" width="${w}" height="${f1(h)}" fill="${pal.sky[pal.sky.length - 1]}"/>`;
-  sky += glow('glare', w * 0.94, h * 0.02, h * 0.7, pal.sun, 0.75);
-  sky += glow('glare2', w * 0.94, h * 0.02, h * 0.18, pal.sun, 1);
-  // two big cumulus at the sides, small ones low near the horizon; the middle of the sky stays open
-  sky += cumulus(w * r.range(0.12, 0.2), horizon - h * 0.02, w * 0.3, h * 0.5, pal, seed * 3 + 1);
-  sky += cumulus(w * r.range(0.8, 0.88), horizon - h * 0.04, w * 0.26, h * 0.42, pal, seed * 3 + 2);
-  for (let i = 0; i < 4; i++) sky += cumulus(w * r.range(0.35, 0.7), horizon - h * r.range(0.0, 0.04), w * r.range(0.07, 0.12), h * r.range(0.06, 0.1), pal, seed * 3 + 10 + i);
+  // ---- sky: a deep blue top to a pale horizon, the sun's glare, the thundercloud, small fair-weather clouds
+  let sky = skyGradient(w, horizon + 10, pal.sky);
+  sky += sun(sunP[0], sunP[1], h * 0.04 * pal.sunSize, { disc: pal.sunDisc, glow: pal.sunGlow, halo: pal.sunHalo, strength: pal.sunStrength, flare: true });
+  const cl = { shadow: pal.cloudShadow, body: pal.cloudBody, lit: pal.cloudLit, rim: pal.cloudRim };
+  const tower = [w * r.range(0.24, 0.32), horizon - h * 0.01];
+  sky += cloud(tower[0], tower[1], w * 0.34, h * 0.56, sunP, cl, { seed: seed * 10, kind: 'tower' }).svg;
+  sky += cloud(tower[0] + w * 0.16, horizon - h * 0.005, w * 0.2, h * 0.16, sunP, cl, { seed: seed * 10 + 1, kind: 'cumulus' }).svg;
+  for (let i = 0; i < 4; i++) {
+    const cx = w * r.range(0.52, 0.98);
+    const cy = h * r.range(0.4, 0.55);
+    sky += cloud(cx, cy, w * r.range(0.05, 0.09), h * r.range(0.04, 0.07), sunP, cl, { seed: seed * 10 + 5 + i, kind: i % 2 ? 'bank' : 'cumulus' }).svg;
+  }
+  sky += haze(w, horizon - h * 0.02, h * 0.02, pal.haze, { n: 6, seed: seed + 11, opacity: pal.hazeOpacity, width: [0.4, 0.9], thick: [0.01, 0.025], h });
   layers.sky = sky;
 
-  // ---- far: two ranges of blue hills, a wind turbine
+  // ---- far: two ridges of blue mountains (the farther paler), a windbreak of trees at the field's far edge
   let far = '';
-  const r1 = ridge(w, horizon - h * 0.05, { amp: h * 0.05, seed: seed + 4, step: 24 });
-  far += `<path d="${smooth([[-40, h], ...r1, [w + 40, h]])}" fill="${pal.far}"/>`;
-  const r2 = ridge(w, horizon - h * 0.01, { amp: h * 0.03, seed: seed + 5, step: 24 });
-  far += `<path d="${smooth([[-40, h], ...r2, [w + 40, h]])}" fill="${pal.far2}"/>`;
-  const tx = w * r.range(0.62, 0.74);
-  const tyBase = horizon - h * 0.01;
-  far += `<path d="M${f1(tx)} ${f1(tyBase)} L${f1(tx)} ${f1(tyBase - h * 0.13)}" stroke="#f4f8ff" stroke-width="5"/>`;
-  for (const a of [0, 120, 240]) {
-    const rad = ((a + 15) * Math.PI) / 180;
-    far += `<path d="M${f1(tx)} ${f1(tyBase - h * 0.13)} l${f1(Math.cos(rad) * h * 0.07)} ${f1(Math.sin(rad) * h * 0.07)}" stroke="#f4f8ff" stroke-width="4" stroke-linecap="round"/>`;
+  const m1 = ridge(w, horizon - h * 0.06, { amp: h * 0.05, seed: seed + 3, step: 30 });
+  const m2 = ridge(w, horizon - h * 0.025, { amp: h * 0.03, seed: seed + 4, step: 30 });
+  far += `<path d="M-40 ${f1(horizon + 10)} L${m1.map(([x, y]) => `${f1(x)} ${f1(y)}`).join(' L')} L${w + 40} ${f1(horizon + 10)} Z" fill="${aerial(pal.mountain, pal.air, 0.15, 0.85)}"/>`;
+  far += `<path d="M-40 ${f1(horizon + 10)} L${m2.map(([x, y]) => `${f1(x)} ${f1(y)}`).join(' L')} L${w + 40} ${f1(horizon + 10)} Z" fill="${aerial(pal.mountain, pal.air, 0.35, 0.7)}"/>`;
+  let x = -20;
+  while (x < w + 20) {
+    const tw = r.range(30, 90) * S;
+    const th = r.range(14, 34) * S;
+    far += `<ellipse cx="${f1(x)}" cy="${f1(horizon - th * 0.3)}" rx="${f1(tw / 2)}" ry="${f1(th)}" fill="${aerial(pal.tree, pal.air, 0.4, 0.7)}"/>`;
+    x += tw * r.range(0.5, 1.2);
   }
+  far += haze(w, horizon, h * 0.006, pal.air, { n: 5, seed: seed + 31, opacity: 0.45, width: [0.4, 0.9], thick: [0.006, 0.014], h });
   layers.far = far;
 
-  // ---- mid: the green hill with a road curving into the distance and poles along it
+  // ---- mid: the fields in perspective, the road to the horizon, poles along it, a tree, the bus shelter
   let mid = '';
-  const hillTop = ridge(w, horizon + h * 0.05, { amp: h * 0.035, seed: seed + 6, step: 30 });
-  mid += `<path d="${smooth([[-40, h + 20], ...hillTop, [w + 40, h + 20]])}" fill="${pal.hill}" stroke="${pal.ink}" stroke-width="3"/>`;
-  // light and shade bands on the hill
-  const shade = hillTop.map(([x, y]) => [x, y + h * 0.09 + Math.sin(x / 300) * h * 0.02]);
-  mid += `<path d="${smooth([[-40, h + 20], ...shade, [w + 40, h + 20]])}" fill="${pal.hillShade}" opacity="0.35"/>`;
-  // the road: wide at the bottom center, curving to a point on the horizon
-  const vx = w * r.range(0.4, 0.5);
-  const vy = horizon + h * 0.07;
-  const left = [[w * 0.33, h + 20], [w * 0.42, h * 0.86], [vx - 30, h * 0.76], [vx - 4, vy]];
-  const right = [[vx + 4, vy], [vx + 40, h * 0.76], [w * 0.56, h * 0.86], [w * 0.62, h + 20]];
-  mid += `<path d="${smooth([...left, ...right])} Z" fill="${pal.road}" stroke="${pal.ink}" stroke-width="2.5"/>`;
-  // utility poles along the road, smaller with distance
-  for (let i = 0; i < 6; i++) {
-    const t = i / 5;
-    const s = Math.pow(1 - t, 1.6);
-    const px = vx + 60 + (w * 0.36) * s;
-    const base = vy + (h * 1.0 - vy) * s;
-    const ph = h * 0.04 + h * 0.5 * s;
-    mid += `<path d="M${f1(px)} ${f1(base)} L${f1(px)} ${f1(base - ph)} M${f1(px - ph * 0.12)} ${f1(base - ph * 0.92)} L${f1(px + ph * 0.12)} ${f1(base - ph * 0.92)}" stroke="#4a4136" stroke-width="${f1(2 + 9 * s)}" stroke-linecap="round"/>`;
+  const fid = `field${seed}`;
+  mid += `<defs><linearGradient id="${fid}" x1="0" y1="${f1(horizon)}" x2="0" y2="${f1(h)}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${aerial(pal.field[0], pal.air, 0.3, 0.5)}"/><stop offset="0.4" stop-color="${pal.field[1]}"/><stop offset="1" stop-color="${pal.field[2]}"/></linearGradient></defs>`;
+  mid += `<rect x="-10" y="${f1(horizon)}" width="${w + 20}" height="${f1(h - horizon + 10)}" fill="url(#${fid})"/>`;
+  // paddies: patches of slightly different greens between ridges that run toward the vanishing point
+  // (perspective), irregular widths; the ridges themselves faint
+  const xs = [-0.9];
+  while (xs[xs.length - 1] < 1.9) xs.push(xs[xs.length - 1] + r.range(0.12, 0.3));
+  const ys = [0];
+  while (ys[ys.length - 1] < 1) ys.push(Math.min(1, ys[ys.length - 1] + r.range(0.06, 0.16)));
+  const at = (u, v) => {
+    const t = Math.pow(v, 1.9);
+    const y = horizon + t * (h - horizon);
+    const xb = u * w; // where this ridge meets the bottom edge
+    return [vp[0] + (xb - vp[0]) * t, y];
+  };
+  let patches = '';
+  for (let i = 0; i < xs.length - 1; i++)
+    for (let j = 0; j < ys.length - 1; j++) {
+      const tone = r();
+      if (tone < 0.45) continue;
+      const q = [at(xs[i], ys[j]), at(xs[i + 1], ys[j]), at(xs[i + 1], ys[j + 1]), at(xs[i], ys[j + 1])];
+      const c = mix(pal.field[1], tone < 0.75 ? pal.field[0] : pal.field[2], 0.35);
+      patches += `<path d="M${q.map(([px, py]) => `${f1(px)} ${f1(py)}`).join(' L')} Z" fill="${c}" opacity="0.55"/>`;
+    }
+  mid += patches;
+  let lines = '';
+  for (const u of xs) {
+    const [x0, y0] = at(u, 0.004);
+    const [x1, y1] = at(u, 1);
+    lines += `M${f1(x0)} ${f1(y0)} L${f1(x1)} ${f1(y1)} `;
   }
+  mid += `<path d="${lines}" fill="none" stroke="${pal.ridgeLine}" stroke-opacity="0.18" stroke-width="${f1(2 * S)}"/>`;
+  // the road: wide at the bottom, a point at the horizon, a gentle bend
+  const road = [[vp[0] - 3 * S, vp[1]], [vp[0] + 3 * S, vp[1]], [w * 0.62, h * 0.8], [w * 0.7, h + 20], [w * 0.36, h + 20], [w * 0.5, h * 0.8]];
+  mid += `<path d="${smooth(road, true)}" fill="${pal.road}"/>`;
+  mid += `<path d="${smooth([road[1], road[2], road[3]])}" fill="none" stroke="${pal.roadEdge}" stroke-width="${f1(3 * S)}"/>`;
+  mid += `<path d="${smooth([road[0], road[5], road[4]])}" fill="none" stroke="${pal.roadEdge}" stroke-width="${f1(3 * S)}"/>`;
+  // poles along the right of the road, smaller toward the horizon, wires between them
+  const poles = [];
+  for (let i = 0; i < 7; i++) {
+    const t = Math.pow(i / 6, 1.8);
+    const px = w * 0.78 + (vp[0] + w * 0.03 - w * 0.78) * (1 - Math.pow(1 - t, 1)) ;
+    const base = h * 1.02 + (vp[1] - h * 1.02) * t;
+    const ph = h * 0.62 * (1 - t * 0.93);
+    poles.push([px, base, ph]);
+    mid += `<rect x="${f1(px - ph * 0.012)}" y="${f1(base - ph)}" width="${f1(ph * 0.024)}" height="${f1(ph)}" fill="${pal.pole}"/>`;
+    mid += `<rect x="${f1(px - ph * 0.09)}" y="${f1(base - ph * 0.95)}" width="${f1(ph * 0.18)}" height="${f1(ph * 0.012)}" fill="${pal.pole}"/>`;
+  }
+  for (let k = 0; k < 3; k++) {
+    let d = '';
+    for (let i = 0; i < poles.length - 1; i++) {
+      const [ax, ab, ah] = poles[i];
+      const [bx, bb, bh] = poles[i + 1];
+      const ay = ab - ah * 0.95 + k * ah * 0.012;
+      const by = bb - bh * 0.95 + k * bh * 0.012;
+      const ox = (k - 1) * ah * 0.07;
+      d += `M${f1(ax + ox)} ${f1(ay)} Q${f1((ax + bx) / 2)} ${f1((ay + by) / 2 + ah * 0.03)} ${f1(bx + (k - 1) * bh * 0.07)} ${f1(by)} `;
+    }
+    mid += `<path d="${d}" fill="none" stroke="${pal.wire}" stroke-width="${f1(1.6 * S)}"/>`;
+  }
+  // a big tree at the left of the road
+  const tr = [w * r.range(0.12, 0.2), h * 0.78];
+  mid += `<path d="M${f1(tr[0] - 12 * S)} ${f1(tr[1])} L${f1(tr[0] - 6 * S)} ${f1(tr[1] - h * 0.12)} L${f1(tr[0] + 6 * S)} ${f1(tr[1] - h * 0.12)} L${f1(tr[0] + 12 * S)} ${f1(tr[1])} Z" fill="${pal.ink}"/>`;
+  mid += glow(tr[0] + 20 * S, tr[1], w * 0.05, h * 0.012, pal.shadow, [[0, 0.5], [1, 0]]);
+  const crown = cloud(tr[0], tr[1] - h * 0.09, w * 0.11, h * 0.2, sunP, { shadow: mix(pal.tree, pal.ink, 0.4), body: pal.tree, lit: pal.treeLit, rim: mix(pal.treeLit, '#ffffff', 0.25) }, { seed: seed + 91, kind: 'cumulus', base: false });
+  mid += crown.svg.replace(/<ellipse [^>]*fill="url\(#g\d+\)"\/>/, '');
+  // the bus shelter beside the road
+  const sh = [w * r.range(0.62, 0.66), h * 0.76];
+  const sw = w * 0.07;
+  const shh = h * 0.1;
+  mid += `<path d="${wobble([[sh[0] - sw / 2, sh[1]], [sh[0] - sw / 2, sh[1] - shh], [sh[0] + sw / 2, sh[1] - shh], [sh[0] + sw / 2, sh[1]]], { amp: 1, seed: seed + 71 })}" fill="${pal.shelter}" stroke="${pal.ink}" stroke-width="${f1(2 * S)}"/>`;
+  mid += `<rect x="${f1(sh[0] - sw * 0.38)}" y="${f1(sh[1] - shh * 0.78)}" width="${f1(sw * 0.76)}" height="${f1(shh * 0.6)}" fill="${mix(pal.shelter, pal.ink, 0.55)}"/>`;
+  mid += `<rect x="${f1(sh[0] - sw * 0.3)}" y="${f1(sh[1] - shh * 0.32)}" width="${f1(sw * 0.6)}" height="${f1(shh * 0.08)}" fill="${pal.roadEdge}"/>`;
+  mid += `<path d="M${f1(sh[0] - sw * 0.62)} ${f1(sh[1] - shh)} L${f1(sh[0])} ${f1(sh[1] - shh * 1.35)} L${f1(sh[0] + sw * 0.62)} ${f1(sh[1] - shh)} Z" fill="${pal.shelterRoof}" stroke="${pal.ink}" stroke-width="${f1(2 * S)}"/>`;
+  if (pal.lampOn > 0) mid += glow(sh[0], sh[1] - shh * 0.6, sw * 0.9, shh * 0.9, pal.lamp, [[0, 0.7 * pal.lampOn], [0.4, 0.25 * pal.lampOn], [1, 0]]);
+  const sign = [sh[0] + sw * 0.75, sh[1]];
+  mid += `<rect x="${f1(sign[0] - 2 * S)}" y="${f1(sign[1] - shh * 1.1)}" width="${f1(4 * S)}" height="${f1(shh * 1.1)}" fill="${pal.pole}"/>`;
+  mid += `<circle cx="${f1(sign[0])}" cy="${f1(sign[1] - shh * 1.1)}" r="${f1(14 * S)}" fill="#f2f2f2" stroke="${pal.ribbon}" stroke-width="${f1(4 * S)}"/>`;
   layers.mid = mid;
 
-  // ---- near: tall grass and flowers framing the two bottom corners
+  // ---- near: tall grass and flowers at the corners (frames the picture)
   let near = '';
-  const tuft = (x0, x1, yBase, hMax, n, sd) => {
-    const rr = rng(sd);
-    let s = '';
-    for (let i = 0; i < n; i++) {
-      const x = rr.range(x0, x1);
-      const edge = Math.min(1, Math.min(x - x0, x1 - x) / ((x1 - x0) * 0.5) + 0.2);
-      const hh = hMax * rr.range(0.4, 1) * (1.25 - edge * 0.5);
-      const bend = rr.range(-0.25, 0.25) * hh;
-      const col = mix(pal.near, pal.grass, rr());
-      s += `<path d="M${f1(x - 7)} ${f1(yBase)} Q${f1(x + bend * 0.4)} ${f1(yBase - hh * 0.6)} ${f1(x + bend)} ${f1(yBase - hh)} Q${f1(x + bend * 0.4 + 4)} ${f1(yBase - hh * 0.6)} ${f1(x + 7)} ${f1(yBase)} Z" fill="${col}" stroke="${pal.ink}" stroke-width="1.6" stroke-linejoin="round"/>`;
+  for (const [x0, x1] of [[-20, w * 0.3], [w * 0.74, w + 20]]) {
+    for (let i = 0; i < 70; i++) {
+      const gx = r.range(x0, x1);
+      const gy = h + 10;
+      const edge = Math.min(Math.abs(gx - x0), Math.abs(x1 - gx)) / (x1 - x0);
+      const len = h * r.range(0.06, 0.2) * (x0 < 0 ? 1 - (gx / x1) * 0.6 : 0.4 + ((gx - x0) / (x1 - x0)) * 0.6) * (0.6 + edge);
+      const bend = r.range(-1, 1) * 30 * S;
+      const lit = r() < 0.35;
+      near += `<path d="M${f1(gx - 4 * S)} ${f1(gy)} Q${f1(gx + bend * 0.4)} ${f1(gy - len * 0.6)} ${f1(gx + bend)} ${f1(gy - len)} Q${f1(gx + bend * 0.3 + 3 * S)} ${f1(gy - len * 0.5)} ${f1(gx + 5 * S)} ${f1(gy)} Z" fill="${lit ? pal.grassLit : pal.grass}"/>`;
+      if (r() < 0.12) near += `<circle cx="${f1(gx + bend)}" cy="${f1(gy - len)}" r="${f1(r.range(5, 9) * S)}" fill="${pal.flower}"/>`;
     }
-    for (let i = 0; i < n / 5; i++) {
-      const x = rr.range(x0, x1);
-      const y = yBase - hMax * rr.range(0.25, 0.85);
-      const c = rr.pick(pal.flower);
-      const fr = rr.range(9, 17);
-      for (let p = 0; p < 5; p++) {
-        const a = (p / 5) * Math.PI * 2;
-        s += `<ellipse cx="${f1(x + Math.cos(a) * fr * 0.6)}" cy="${f1(y + Math.sin(a) * fr * 0.6)}" rx="${f1(fr * 0.5)}" ry="${f1(fr * 0.32)}" transform="rotate(${f1((a * 180) / Math.PI)} ${f1(x + Math.cos(a) * fr * 0.6)} ${f1(y + Math.sin(a) * fr * 0.6)})" fill="${c}" stroke="${pal.ink}" stroke-width="1.2"/>`;
-      }
-      s += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(fr * 0.32)}" fill="#e8a33a" stroke="${pal.ink}" stroke-width="1.2"/>`;
-    }
-    return s;
-  };
-  near += `<path d="${wobble([[-40, h + 20], [-40, h * 0.9], [w * 0.3, h * 0.97], [w * 0.36, h + 20]], { amp: 2, seed: seed + 11 })}" fill="${pal.near}"/>`;
-  near += `<path d="${wobble([[w * 0.66, h + 20], [w * 0.72, h * 0.95], [w + 40, h * 0.86], [w + 40, h + 20]], { amp: 2, seed: seed + 12 })}" fill="${pal.near}"/>`;
-  near += tuft(-30, w * 0.3, h + 10, h * 0.34, 150, seed + 20);
-  near += tuft(w * 0.7, w + 30, h + 10, h * 0.4, 150, seed + 21);
+  }
   layers.near = near;
-  return { layers, light: { x: 0.94, y: 0.02, color: pal.sun } };
-}
 
-export { ramp };
+  // ---- subject: walking away down the road, the sun behind and to the right
+  walk.x = w * 0.52 + (walk.foot - h * 0.8) * 0.0; // on the road
+  layers.subject = walker(walk.x, walk.foot, walk.height, { skin: pal.skin, dress: pal.dress, hair: pal.hair, hat: pal.hat, ribbon: pal.ribbon, shadow: pal.shadow, light: [0.7, -0.7], seed: seed + 7 });
+
+  const fx = (v) => v / w;
+  const fy = (v) => v / h;
+  return {
+    layers,
+    light: { x: fx(sunP[0]), y: fy(sunP[1]), color: pal.sunGlow },
+    subject: { x: fx(walk.x), y: fy(walk.foot - walk.height * 0.6), top: fy(walk.foot - walk.height), bottom: fy(walk.foot), width: (walk.height * 0.3) / w },
+    lyricZones: [
+      { name: 'sky-right', rect: [0.5, 0.14, 0.38, 0.26], text: pal.text },
+      { name: 'sky-top', rect: [0.42, 0.04, 0.44, 0.12], text: pal.text },
+    ],
+    framings: {
+      full: [0.03, 0.03, 0.94, 0.94],
+      wide: [0.1, 0.1, 0.8, 0.8],
+      sky: [0.36, 0.02, 0.56, 0.56],
+      light: [0.06, 0.04, 0.5, 0.5],
+      subject: [fx(walk.x) - 0.18, fy(walk.foot) - 0.34, 0.36, 0.36],
+      close: [fx(walk.x) - 0.1, fy(walk.foot - walk.height) - 0.03, 0.2, 0.2],
+      road: [fx(vp[0]) - 0.22, fy(vp[1]) - 0.2, 0.44, 0.44],
+    },
+  };
+}

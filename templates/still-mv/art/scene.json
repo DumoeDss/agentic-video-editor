@@ -14,46 +14,107 @@
     {
       "name": "far",
       "file": "far.svg",
-      "depth": 0.25
+      "depth": 0.2
     },
     {
       "name": "mid",
       "file": "mid.svg",
-      "depth": 0.55
+      "depth": 0.5
     },
     {
       "name": "near",
       "file": "near.svg",
-      "depth": 1
+      "depth": 0.9
+    },
+    {
+      "name": "subject",
+      "file": "subject.svg",
+      "depth": 0.9
+    }
+  ],
+  "palettes": [
+    {
+      "name": "dusk",
+      "folder": ".",
+      "text": "light"
     }
   ],
   "light": {
-    "x": 0.6065147375641391,
-    "y": 0.5738128056563436,
-    "color": "#ffb46a"
+    "x": 0.671,
+    "y": 0.564
   },
-  "lyricZone": "upper left (open sky: light text with a soft dark shadow) or the dark band at the bottom",
-  "key": "low",
-  "palette": {
-    "sky": [
-      "#16143d",
-      "#33215c",
-      "#652c6f",
-      "#ad416c",
-      "#e36a5c",
-      "#f6a15f",
-      "#ffd798"
+  "subject": {
+    "x": 0.584,
+    "y": 0.75,
+    "top": 0.63,
+    "bottom": 0.93,
+    "width": 0.051
+  },
+  "lyricZones": [
+    {
+      "name": "sky-left",
+      "rect": [
+        0.05,
+        0.08,
+        0.42,
+        0.34
+      ],
+      "text": "light"
+    },
+    {
+      "name": "sky-top",
+      "rect": [
+        0.08,
+        0.04,
+        0.62,
+        0.16
+      ],
+      "text": "light"
+    }
+  ],
+  "framings": {
+    "full": [
+      0.03,
+      0.03,
+      0.94,
+      0.94
     ],
-    "sun": "#fff4d6",
-    "glow": "#ffb46a",
-    "cloud": "#5b2c62",
-    "cloudLit": "#e9876b",
-    "cloudRim": "#ffc58a",
-    "far": "#7c4b78",
-    "mid": "#3a2047",
-    "near": "#150c20",
-    "window": "#ffd27c",
-    "ink": "#120918",
-    "star": "#fff3e0"
-  }
+    "wide": [
+      0.1,
+      0.1,
+      0.8,
+      0.8
+    ],
+    "sky": [
+      0.04,
+      0.02,
+      0.56,
+      0.56
+    ],
+    "light": [
+      0.411,
+      0.244,
+      0.5,
+      0.5
+    ],
+    "subject": [
+      0.384,
+      0.53,
+      0.38,
+      0.38
+    ],
+    "close": [
+      0.464,
+      0.59,
+      0.24,
+      0.24
+    ],
+    "town": [
+      0.02,
+      0.5,
+      0.42,
+      0.42
+    ]
+  },
+  "key": "low"
 }

@@ -40,7 +40,7 @@
             "clips": [
               // parallax: far layers drift least, near ones most (same direction, different speeds)
               { "id": "sky", "style": "layer", "src": "art/sky.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [945, 534] }] },
-              { "id": "sun", "type": "gradient", "decorative": true, "size": [900, 900], "position": [1224, 634], "blend": "add",
+              { "id": "sun", "type": "gradient", "decorative": true, "size": [900, 900], "position": [1370, 626], "blend": "add",
                 "gradient": { "type": "radial", "radius": 0.7, "stops": [{ "offset": 0, "color": "#ffd9a066" }, { "offset": 1, "color": "#ffd9a000" }] },
                 "opacity": { "pulse": { "on": "downbeats", "from": "@chorus", "to": "@chorusEnd", "base": 0.5, "peak": 1, "decay": 0.6 } } },
               { "id": "far", "style": "layer", "src": "art/far.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [930, 530] }] },
@@ -54,7 +54,11 @@
               ] },
               { "id": "mid", "style": "layer", "src": "art/mid.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [905, 526] }] },
               { "id": "dust", "type": "particles", "kind": "dust", "count": 70, "color": "#ffd9a6", "particleSize": 2, "seed": 4 },
-              { "id": "near", "style": "layer", "src": "art/near.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [870, 520] }] }
+              { "id": "near", "style": "layer", "src": "art/near.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [870, 520] }] },
+              // the subject (someone at the railing) on twos, moving with the rooftop
+              { "id": "subject", "type": "group", "drawRate": 12, "clips": [
+                { "id": "figure", "style": "layer", "src": "art/subject.svg", "position": [{ "t": 0, "v": [960, 540] }, { "t": "end", "v": [870, 520] }] }
+              ] }
             ] }
         ] }
     ] },

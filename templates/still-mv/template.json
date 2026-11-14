@@ -4,6 +4,6 @@
   "titleZh": "静止系 MV（一张插画）",
   "description": "a lyric MV made of one layered illustration: camera drift and parallax over the layers, line boil, particles, beat pulses in the chorus, lyrics as text clips from an LRC (ave lrc clips), a title card (24 s, 1920×1080)",
   "descriptionZh": "一张分层插画撑起的歌词 MV：镜头缓推与图层视差、线条抖动、粒子、副歌按拍的脉冲、由 LRC 生成的歌词文字（ave lrc clips）、片头标题（24 秒，1920×1080）",
-  "files": ["art/sky.svg", "art/far.svg", "art/mid.svg", "art/near.svg", "art/scene.json", "lyrics/song.lrc"],
+  "files": ["art/sky.svg", "art/far.svg", "art/mid.svg", "art/near.svg", "art/subject.svg", "art/scene.json", "lyrics/song.lrc"],
   "placeholders": [{ "file": "media/song.mp3", "kind": "music", "duration": 24, "bpm": 120, "hitAt": 12 }]
 }

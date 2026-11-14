@@ -1,120 +1,203 @@
-// Theme "night-sea": a calm sea at night — a deep starry sky, a big moon with its halo and thin clouds lit
-// at the edges, a far coast with a lighthouse, the sea in painted bands with the moon's glittering path,
-// and a wooden pier with a lamp coming in from the right. The left half is calm dark water and sky:
-// light lyrics read there.
-import { bandedSky, cloudBar, f1, glow, mix, ridge, rng, smooth, stars, wobble } from './lib.mjs';
+// Theme "night-sea": the sea under the moon, a long pier reaching out with its lamps, someone sitting at its
+// end with a lantern beside them; a headland with a lighthouse, the far shore's lights, the moon's path on the
+// water. The open sky at the upper left is where the lyrics go.
+//
+// Palettes: "night" (the moon), "dusk" (the sun going down over the sea), "dawn" (a pale morning). Same seed
+// = same drawing.
+import { aerial, cloud, f1, glow, haze, mix, ridge, rng, skyGradient, smooth, stars, sun, wobble } from './lib.mjs';
+import { silhouette } from './figures.mjs';
 
-export const palette = {
-  sky: ['#04081c', '#08113a', '#10215a', '#1c3570', '#2d4c86', '#4b6e9e'],
-  moon: '#f4f1df',
-  glow: '#9cc3ff',
-  cloud: '#16234f',
-  cloudLit: '#3d5a92',
-  cloudRim: '#c9dcff',
-  coast: '#0d1838',
-  sea: ['#1b3463', '#14284f', '#0e1e3d', '#09142b'],
-  glitter: '#e9f0ff',
-  near: '#050914',
-  lamp: '#ffcf7a',
-  ink: '#03060f',
-  star: '#e8efff',
+export const palettes = {
+  night: {
+    sky: [[0, '#030716'], [0.35, '#0a1430'], [0.65, '#142a55'], [0.85, '#24426f'], [1, '#33567f']],
+    sea: ['#1c3358', '#0d1a33', '#050b18'],
+    sunDisc: '#f4f6ff', sunGlow: '#b6c8ff', sunHalo: '#5574c4', sunStrength: 0.7, sunSize: 0.8,
+    glint: '#dfe8ff',
+    cloudShadow: '#0d1630', cloudBody: '#1b2b50', cloudLit: '#5a75a8', cloudRim: '#d0dcff',
+    haze: '#6d8cc6', hazeOpacity: 0.18, air: '#2b4570',
+    land: '#0f1a30', pier: '#070c18', ink: '#03060d', lamp: '#ffd38a',
+    star: '#eef2ff', starOpacity: 1, subject: '#03060d', rim: '#b8ccff',
+    text: 'light',
+  },
+  dusk: {
+    sky: [[0, '#1d1840'], [0.35, '#4a2a62'], [0.6, '#a04a6c'], [0.8, '#f08a62'], [1, '#ffcf8a']],
+    sea: ['#d98a6a', '#5a3058', '#1a1028'],
+    sunDisc: '#fff2d8', sunGlow: '#ffb06a', sunHalo: '#ff8a60', sunStrength: 1, sunSize: 1.1,
+    glint: '#ffe0b0',
+    cloudShadow: '#45285a', cloudBody: '#7c3e6c', cloudLit: '#f39068', cloudRim: '#ffd8a8',
+    haze: '#ffb08a', hazeOpacity: 0.3, air: '#d98478',
+    land: '#3a2148', pier: '#160c1e', ink: '#0c0612', lamp: '#ffd890',
+    star: '#fff0e0', starOpacity: 0.35, subject: '#0c0612', rim: '#ffd0a0',
+    text: 'light',
+  },
+  dawn: {
+    sky: [[0, '#2a4f8e'], [0.35, '#5f86c0'], [0.65, '#a9c1e0'], [0.85, '#f1dccb'], [1, '#ffeedd']],
+    sea: ['#c9d4e6', '#6f8fbb', '#2c4670'],
+    sunDisc: '#fffcf4', sunGlow: '#ffe8c4', sunHalo: '#ffd8b8', sunStrength: 0.8, sunSize: 1,
+    glint: '#ffffff',
+    cloudShadow: '#6c7fae', cloudBody: '#a2b4d8', cloudLit: '#ffe2cc', cloudRim: '#ffffff',
+    haze: '#fff0e2', hazeOpacity: 0.32, air: '#c8d6ea',
+    land: '#6d82ab', pier: '#26334f', ink: '#121a2c', lamp: '#fff0c8',
+    star: '#ffffff', starOpacity: 0.08, subject: '#1a2236', rim: '#fff4e6',
+    text: 'dark',
+  },
 };
+export const palette = palettes.night;
 
 export const info = {
-  title: 'night sea — a moon over calm water, a lighthouse far away, a pier with a lamp',
-  lyricZone: 'left half (dark sky and water: light text) — keep the moon path on the right clear',
+  title: 'night sea — a pier under the moon, someone sitting at its end with a lantern, a lighthouse',
+  subject: 'a figure sitting at the end of the pier, a lantern beside them',
   key: 'low',
 };
 
 export function draw({ w, h, seed = 1, pal = palette }) {
   const r = rng(seed);
-  const horizon = h * r.range(0.56, 0.6);
-  const moon = [w * r.range(0.62, 0.72), h * r.range(0.2, 0.26)];
-  const moonR = h * 0.07;
   const layers = {};
+  const S = Math.min(w / 2400, h / 1350);
+  const horizon = h * 0.58;
+  const moon = [w * r.range(0.68, 0.74), h * r.range(0.24, 0.3)];
+  const moonR = h * 0.034 * pal.sunSize;
+  const pierEnd = [w * r.range(0.58, 0.62), h * 0.72];
+  const subj = { x: pierEnd[0] - 30 * S, seat: pierEnd[1] - 4 * S, height: h * 0.075 };
 
-  // ---- sky: deep bands, many stars (fewer near the moon), the moon with its halo, thin lit clouds
-  let sky = bandedSky(w, h, horizon, pal.sky, { bands: 7, seed, wave: 7 });
-  sky += stars(w, horizon * 0.95, 320, { seed: seed + 1, color: pal.star, avoid: (x, y) => Math.hypot(x - moon[0], y - moon[1]) < moonR * 3.2 });
-  sky += glow('mhalo', moon[0], moon[1], h * 0.6, pal.glow, 0.35);
-  sky += glow('mhalo2', moon[0], moon[1], moonR * 2.6, pal.moon, 0.45);
-  sky += `<circle cx="${f1(moon[0])}" cy="${f1(moon[1])}" r="${f1(moonR)}" fill="${pal.moon}"/>`;
-  // a few soft "seas" on the moon
-  for (let i = 0; i < 4; i++) sky += `<circle cx="${f1(moon[0] + r.range(-0.5, 0.5) * moonR)}" cy="${f1(moon[1] + r.range(-0.5, 0.5) * moonR)}" r="${f1(moonR * r.range(0.12, 0.28))}" fill="${mix(pal.moon, pal.glow, 0.3)}" opacity="0.22"/>`;
-  const bars = [
-    [moon[0] - w * r.range(0.12, 0.2), moon[1] + h * r.range(0.07, 0.11), w * r.range(0.22, 0.3), h * 0.04],
-    [moon[0] + w * r.range(0.1, 0.18), moon[1] + h * r.range(0.14, 0.19), w * r.range(0.18, 0.26), h * 0.035],
-    [w * r.range(0.2, 0.32), h * r.range(0.12, 0.17), w * r.range(0.22, 0.3), h * 0.03],
+  // ---- sky: gradient, stars, the moon, clouds lit by it, haze over the horizon
+  let sky = skyGradient(w, horizon + 4, pal.sky);
+  sky += stars(w, horizon * 0.95, 420, { seed: seed + 5, color: pal.star, opacity: pal.starOpacity });
+  sky += haze(w, horizon - h * 0.015, h * 0.02, pal.haze, { n: 7, seed: seed + 11, opacity: pal.hazeOpacity, width: [0.4, 0.9], thick: [0.008, 0.02], h });
+  sky += sun(moon[0], moon[1], moonR, { disc: pal.sunDisc, glow: pal.sunGlow, halo: pal.sunHalo, strength: pal.sunStrength });
+  const cl = { shadow: pal.cloudShadow, body: pal.cloudBody, lit: pal.cloudLit, rim: pal.cloudRim };
+  const clouds = [
+    ['bank', moon[0] - w * r.range(0.04, 0.1), moon[1] + h * r.range(0.08, 0.11), w * r.range(0.22, 0.3), h * 0.06],
+    ['wisp', moon[0] + w * r.range(0.08, 0.14), moon[1] - h * r.range(0.02, 0.06), w * r.range(0.14, 0.2), h * 0.03],
+    ['bank', w * r.range(0.84, 0.94), horizon - h * 0.012, w * r.range(0.24, 0.3), h * r.range(0.06, 0.08)],
   ];
-  bars.forEach(([cx, cy, cw, ch], i) => {
-    const near = 1 - Math.min(1, Math.hypot(cx - moon[0], cy - moon[1]) / (w * 0.5));
-    sky += cloudBar(`nb${i}`, cx, cy, cw, ch, { top: pal.cloud, lit: mix(pal.cloud, pal.cloudLit, 0.3 + 0.7 * near), ink: pal.ink, rim: near > 0.45 ? pal.cloudRim : undefined, seed: seed * 7 + i, line: 2 });
+  clouds.forEach(([kind, cx, by, cw, ch], i) => {
+    const near = 1 - Math.min(1, Math.hypot(cx - moon[0], by - moon[1]) / (w * 0.5));
+    sky += cloud(cx, by, cw, ch, moon, { ...cl, lit: mix(cl.body, cl.lit, 0.35 + 0.65 * near), rim: near > 0.35 ? cl.rim : undefined }, { seed: seed * 10 + i, kind }).svg;
   });
+  // ---- the sea (part of the sky layer: it does not move against the sky), the moon's path, waves
+  const seaId = `sea${seed}`;
+  sky += `<defs><linearGradient id="${seaId}" x1="0" y1="${f1(horizon)}" x2="0" y2="${f1(h)}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${pal.sea[0]}"/><stop offset="0.35" stop-color="${pal.sea[1]}"/><stop offset="1" stop-color="${pal.sea[2]}"/></linearGradient></defs>`;
+  sky += `<rect x="-10" y="${f1(horizon)}" width="${w + 20}" height="${f1(h - horizon + 10)}" fill="url(#${seaId})"/>`;
+  sky += glow(moon[0], horizon + (h - horizon) * 0.45, w * 0.07, (h - horizon) * 0.6, pal.glint, [[0, 0.35 * pal.sunStrength], [0.5, 0.12], [1, 0]]);
+  for (let i = 0; i < 150; i++) {
+    const t = Math.pow(r(), 0.8);
+    const y = horizon + 3 + t * (h - horizon);
+    const spread = (0.012 + t * 0.09) * w;
+    const x = moon[0] + r.range(-1, 1) * spread * (0.4 + 0.6 * r());
+    const len = (6 + t * 70) * S * r.range(0.5, 1.4);
+    const op = (0.25 + 0.75 * r()) * (1 - Math.abs(x - moon[0]) / (spread * 1.6)) * pal.sunStrength;
+    if (op > 0.03) sky += `<rect x="${f1(x - len / 2)}" y="${f1(y)}" width="${f1(len)}" height="${f1(Math.max(1.2, t * 4) * S)}" rx="1" fill="${pal.glint}" opacity="${f1(Math.min(1, op) * 100) / 100}"/>`;
+  }
+  for (let i = 0; i < 70; i++) {
+    const t = r();
+    const y = horizon + 6 + Math.pow(t, 1.4) * (h - horizon);
+    const x = r() * w;
+    const len = (30 + t * 220) * S;
+    sky += `<path d="M${f1(x - len / 2)} ${f1(y)} Q${f1(x)} ${f1(y - (2 + t * 4) * S)} ${f1(x + len / 2)} ${f1(y)}" fill="none" stroke="${mix(pal.sea[0], pal.glint, 0.3)}" stroke-opacity="${f1(0.1 + t * 0.18)}" stroke-width="${f1((1 + t * 2) * S)}"/>`;
+  }
   layers.sky = sky;
 
-  // ---- far: the far coast — low hills, a lighthouse with its beam
+  // ---- far: a headland at the left with its lighthouse (a beam), the far shore's lights
   let far = '';
-  const coast = ridge(w * 0.55, horizon - h * 0.012, { amp: h * 0.03, seed: seed + 4, step: 20 }).map(([x, y]) => [x, Math.min(horizon + 2, y)]);
-  far += `<path d="${smooth([[-40, horizon + 6], ...coast.filter(([x]) => x < w * 0.5), [w * 0.5, horizon + 2]])} L-40 ${f1(horizon + 6)} Z" fill="${pal.coast}"/>`;
-  const hill2 = ridge(w * 0.4, horizon - h * 0.006, { amp: h * 0.015, seed: seed + 6, step: 20 }).map(([x, y]) => [x + w * 0.62, Math.min(horizon + 2, y)]);
-  far += `<path d="${smooth([[w * 0.62, horizon + 4], ...hill2.filter(([x]) => x > w * 0.62), [w + 40, horizon + 4]])} Z" fill="${mix(pal.coast, pal.sky[3], 0.35)}"/>`;
-  const lx = w * r.range(0.12, 0.2);
-  const ly = horizon - h * 0.045;
-  far += `<path d="M${f1(lx - 11)} ${f1(horizon)} L${f1(lx - 6)} ${f1(ly)} L${f1(lx + 6)} ${f1(ly)} L${f1(lx + 11)} ${f1(horizon)} Z" fill="${mix(pal.coast, pal.moon, 0.12)}"/>`;
-  far += glow('lh', lx, ly - 6, h * 0.05, pal.lamp, 0.9);
-  far += `<defs><linearGradient id="beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${pal.lamp}" stop-opacity="0.35"/><stop offset="1" stop-color="${pal.lamp}" stop-opacity="0"/></linearGradient></defs>`;
-  far += `<path d="M${f1(lx)} ${f1(ly - 6)} L${f1(lx + w * 0.26)} ${f1(ly - h * 0.05)} L${f1(lx + w * 0.26)} ${f1(ly + h * 0.025)} Z" fill="url(#beam)"/>`;
+  const head = ridge(w * 0.42, horizon - h * 0.04, { amp: h * 0.03, seed: seed + 3, step: 30 }).map(([x, y]) => [x, Math.min(horizon, y + (x / (w * 0.42)) * h * 0.05)]);
+  far += `<path d="M-40 ${f1(horizon + 6)} L${head.map(([x, y]) => `${f1(x)} ${f1(y)}`).join(' L')} L${f1(w * 0.42 + 40)} ${f1(horizon + 6)} Z" fill="${aerial(pal.land, pal.air, 0.35, 0.6)}"/>`;
+  const lh = [w * r.range(0.2, 0.28), 0];
+  lh[1] = head.reduce((best, [x, y]) => (Math.abs(x - lh[0]) < Math.abs(best[0] - lh[0]) ? [x, y] : best), head[0])[1];
+  const lhH = h * 0.09;
+  far += `<path d="M${f1(lh[0] - 10 * S)} ${f1(lh[1] + 4)} L${f1(lh[0] - 6 * S)} ${f1(lh[1] - lhH)} L${f1(lh[0] + 6 * S)} ${f1(lh[1] - lhH)} L${f1(lh[0] + 10 * S)} ${f1(lh[1] + 4)} Z" fill="${aerial(pal.land, pal.air, 0.45, 0.4)}"/>`;
+  far += `<path d="M${f1(lh[0] - 9 * S)} ${f1(lh[1] - lhH - 16 * S)} L${f1(lh[0] + 9 * S)} ${f1(lh[1] - lhH - 16 * S)} L${f1(lh[0] + 7 * S)} ${f1(lh[1] - lhH)} L${f1(lh[0] - 7 * S)} ${f1(lh[1] - lhH)} Z" fill="${pal.lamp}"/>`;
+  far += glow(lh[0], lh[1] - lhH - 8 * S, 40 * S, 40 * S, pal.lamp, [[0, 0.9], [0.3, 0.35], [1, 0]]);
+  // the beam: a soft wedge that fades away from the lamp
+  const beamId = `beam${seed}`;
+  far += `<defs><linearGradient id="${beamId}" x1="${f1(lh[0])}" y1="0" x2="${f1(lh[0] + w * 0.3)}" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${pal.lamp}" stop-opacity="0.32"/><stop offset="1" stop-color="${pal.lamp}" stop-opacity="0"/></linearGradient></defs>`;
+  far += `<path d="M${f1(lh[0])} ${f1(lh[1] - lhH - 8 * S)} L${f1(lh[0] + w * 0.3)} ${f1(lh[1] - lhH - h * 0.05)} Q${f1(lh[0] + w * 0.31)} ${f1(lh[1] - lhH - h * 0.015)} ${f1(lh[0] + w * 0.3)} ${f1(lh[1] - lhH + h * 0.02)} Z" fill="url(#${beamId})"/>`;
+  for (let i = 0; i < 40; i++) {
+    const x = w * r.range(0.45, 1);
+    const y = horizon - r.range(0, 3) * S;
+    far += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r.range(1, 2.2) * S)}" fill="${pal.lamp}" opacity="${f1(r.range(0.3, 0.9) * (pal.starOpacity > 0.5 ? 1 : 0.4))}"/>`;
+  }
+  far += haze(w, horizon + h * 0.01, h * 0.008, pal.air, { n: 5, seed: seed + 31, opacity: 0.35, width: [0.4, 0.9], thick: [0.008, 0.016], h });
   layers.far = far;
 
-  // ---- mid: the sea — painted bands toward the viewer, the moon's glittering path, a few swells
+  // ---- mid: the pier in perspective — deck, posts in the water, lamps with their glow and reflections
   let mid = '';
-  const bands = 6;
-  for (let i = 0; i < bands; i++) {
-    const y0 = horizon + Math.pow(i / bands, 1.6) * (h - horizon);
-    const col = pal.sea[Math.min(pal.sea.length - 1, Math.floor((i / bands) * pal.sea.length))];
-    mid += `<rect x="-20" y="${f1(y0)}" width="${w + 40}" height="${f1(h - y0 + 10)}" fill="${col}"/>`;
+  const near0 = [[-w * 0.02, h * 1.04], [w * 0.3, h * 1.04]];
+  const far0 = [[pierEnd[0] - w * 0.045, pierEnd[1]], [pierEnd[0] + w * 0.012, pierEnd[1]]];
+  const deck = [near0[0], far0[0], far0[1], near0[1]];
+  const along = (t, side) => [near0[side][0] + (far0[side][0] - near0[side][0]) * t, near0[side][1] + (far0[side][1] - near0[side][1]) * t];
+  // posts: from the deck's edges down into the water, thinner and shorter far away
+  for (let i = 0; i <= 14; i++) {
+    const t = Math.pow(i / 14, 0.75);
+    for (const side of [0, 1]) {
+      const [px, py] = along(t, side);
+      const thick = (1 - t * 0.85) * 18 * S;
+      const len = (1 - t * 0.8) * h * 0.09;
+      mid += `<rect x="${f1(px - thick / 2)}" y="${f1(py)}" width="${f1(thick)}" height="${f1(len)}" fill="${pal.pier}"/>`;
+      mid += `<rect x="${f1(px - thick / 2)}" y="${f1(py + len)}" width="${f1(thick)}" height="${f1(len * 0.8)}" fill="${pal.pier}" opacity="0.3"/>`;
+    }
   }
-  mid += `<rect x="-20" y="${f1(horizon)}" width="${w + 40}" height="3" fill="${mix(pal.sky[5], pal.moon, 0.3)}" opacity="0.6"/>`;
-  // swell lines, longer and wider apart toward the viewer
-  for (let i = 0; i < 70; i++) {
-    const t = Math.pow(r(), 1.7);
-    const y = horizon + 8 + t * (h - horizon);
-    const len = 30 + t * 260;
-    const x = r() * w;
-    mid += `<path d="M${f1(x)} ${f1(y)} q${f1(len / 2)} ${f1(-2 - t * 5)} ${f1(len)} 0" fill="none" stroke="${mix(pal.sea[0], pal.cloudLit, 0.5)}" stroke-width="${f1(1.2 + t * 2.5)}" stroke-linecap="round" opacity="${f1(0.35 + 0.3 * t)}"/>`;
+  mid += `<path d="${wobble(deck, { amp: 1.2, closed: true, seed: seed + 51 })}" fill="${pal.pier}" stroke="${pal.ink}" stroke-width="${f1(2 * S)}"/>`;
+  mid += `<path d="${wobble([near0[1], far0[1]], { amp: 1, seed: seed + 52 })}" fill="none" stroke="${pal.rim}" stroke-opacity="0.35" stroke-width="${f1(3 * S)}"/>`;
+  // a railing along the right edge
+  const railH = (t) => (1 - t * 0.85) * h * 0.05;
+  let rail = '';
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    const [px, py] = along(t, 1);
+    rail += `M${f1(px)} ${f1(py)} L${f1(px)} ${f1(py - railH(t))} `;
   }
-  // the moon's path: short bright strokes in a column under the moon, wider toward the viewer
-  for (let i = 0; i < 160; i++) {
-    const t = Math.pow(r(), 1.3);
-    const y = horizon + 4 + t * (h - horizon) * 0.95;
-    const spread = moonR * (0.5 + t * 4.5);
-    const x = moon[0] + (r() + r() - 1) * spread;
-    const len = 6 + t * 70 * r();
-    mid += `<rect x="${f1(x - len / 2)}" y="${f1(y)}" width="${f1(len)}" height="${f1(1.5 + t * 3.5)}" rx="1.5" fill="${pal.glitter}" opacity="${f1(0.45 + 0.5 * r())}"/>`;
+  rail += `M${f1(near0[1][0])} ${f1(near0[1][1] - railH(0))} L${f1(far0[1][0])} ${f1(far0[1][1] - railH(1))}`;
+  mid += `<path d="${rail}" fill="none" stroke="${pal.pier}" stroke-width="${f1(4 * S)}"/>`;
+  // lamps along the left edge
+  for (const t of [0.35, 0.62, 0.84]) {
+    const [px, py] = along(t, 0);
+    const lh2 = (1 - t * 0.8) * h * 0.14;
+    mid += `<rect x="${f1(px - 3 * S * (1 - t * 0.7))}" y="${f1(py - lh2)}" width="${f1(6 * S * (1 - t * 0.7))}" height="${f1(lh2)}" fill="${pal.pier}"/>`;
+    mid += glow(px, py - lh2, 80 * S * (1 - t * 0.6), 80 * S * (1 - t * 0.6), pal.lamp, [[0, 0.9], [0.15, 0.55], [0.5, 0.12], [1, 0]]);
+    mid += `<circle cx="${f1(px)}" cy="${f1(py - lh2)}" r="${f1(6 * S * (1 - t * 0.6))}" fill="#fff6e0"/>`;
+    mid += glow(px, py + h * 0.12 * (1 - t * 0.6), 12 * S, h * 0.08 * (1 - t * 0.6), pal.lamp, [[0, 0.35], [1, 0]]);
   }
   layers.mid = mid;
 
-  // ---- near: a pier from the right with posts, a rail and a lamp; a dark rock on the left edge
+  // ---- near: reeds and rocks at the right corner (frames the picture), a few fireflies of spray
   let near = '';
-  const deckY = h * 0.8;
-  const px0 = w * r.range(0.6, 0.68);
-  near += `<path d="${wobble([[px0, deckY], [w + 40, deckY - h * 0.03], [w + 40, deckY + h * 0.03], [px0, deckY + h * 0.018]], { amp: 1.2, seed: seed + 2 })}" fill="${pal.near}" stroke="${pal.ink}" stroke-width="2.5"/>`;
-  for (let x = px0 + 30; x < w + 20; x += 120) {
-    const t = (x - px0) / (w - px0);
-    const top = deckY - t * h * 0.03;
-    near += `<rect x="${f1(x - 9)}" y="${f1(top)}" width="18" height="${f1(h - top + 10)}" fill="${pal.near}"/>`;
-    near += `<rect x="${f1(x - 5)}" y="${f1(top - 70)}" width="10" height="72" fill="${pal.near}"/>`;
+  const rocks = ridge(w * 0.3, h * 0.94, { amp: h * 0.04, seed: seed + 61, step: 40 }).map(([x, y]) => [w * 0.72 + x, y]);
+  near += `<path d="M${f1(w * 0.72 - 40)} ${f1(h + 20)} L${rocks.map(([x, y]) => `${f1(x)} ${f1(y)}`).join(' L')} L${w + 40} ${f1(h + 20)} Z" fill="${pal.ink}"/>`;
+  for (let i = 0; i < 26; i++) {
+    const x = w * r.range(0.78, 1.0);
+    const y = h * r.range(0.9, 0.97);
+    const len = h * r.range(0.08, 0.2);
+    const bend = r.range(-1, 1) * 40 * S;
+    near += `<path d="M${f1(x)} ${f1(y)} Q${f1(x + bend * 0.3)} ${f1(y - len * 0.6)} ${f1(x + bend)} ${f1(y - len)}" fill="none" stroke="${pal.ink}" stroke-width="${f1(r.range(3, 6) * S)}" stroke-linecap="round"/>`;
   }
-  near += `<path d="M${f1(px0 + 30)} ${f1(deckY - 66)} L${w + 40} ${f1(deckY - h * 0.03 - 66)}" stroke="${pal.near}" stroke-width="7"/>`;
-  // the lamp at the end of the pier: a post, a warm light, its reflection
-  const lampX = px0 + 60;
-  near += `<rect x="${f1(lampX - 6)}" y="${f1(deckY - h * 0.25)}" width="12" height="${f1(h * 0.25)}" fill="${pal.near}"/>`;
-  near += `<path d="M${f1(lampX - 26)} ${f1(deckY - h * 0.25)} L${f1(lampX + 26)} ${f1(deckY - h * 0.25)} L${f1(lampX + 14)} ${f1(deckY - h * 0.25 - 34)} L${f1(lampX - 14)} ${f1(deckY - h * 0.25 - 34)} Z" fill="${pal.near}"/>`;
-  near += glow('lamp', lampX, deckY - h * 0.25 + 10, h * 0.12, pal.lamp, 0.85);
-  near += `<circle cx="${f1(lampX)}" cy="${f1(deckY - h * 0.25 + 12)}" r="9" fill="#fff4d8"/>`;
-  for (let i = 0; i < 12; i++) near += `<rect x="${f1(lampX - 20 + r.range(-15, 15))}" y="${f1(deckY + h * 0.03 + i * 14)}" width="${f1(r.range(14, 40))}" height="3" fill="${pal.lamp}" opacity="${f1(0.5 - i * 0.035)}"/>`;
-  const rock = [[-40, h + 20], [-40, h * 0.82], [w * 0.06, h * 0.84], [w * 0.11, h * 0.9], [w * 0.15, h + 20]];
-  near += `<path d="${wobble(rock, { amp: 2, seed: seed + 8 })}" fill="${pal.near}" stroke="${pal.ink}" stroke-width="2.5"/>`;
   layers.near = near;
-  return { layers, light: { x: moon[0] / w, y: moon[1] / h, color: pal.glow } };
+
+  // ---- subject: sitting at the end of the pier, a lantern beside them
+  let subject = glow(subj.x + 46 * S, subj.seat - 20 * S, 110 * S, 90 * S, pal.lamp, [[0, 0.7], [0.2, 0.35], [0.6, 0.08], [1, 0]]);
+  subject += silhouette('sitting', subj.x, subj.seat, subj.height, { fill: pal.subject, rim: pal.rim, light: moon, wind: 0.4, seed: seed + 7 });
+  subject += `<rect x="${f1(subj.x + 38 * S)}" y="${f1(subj.seat - 26 * S)}" width="${f1(16 * S)}" height="${f1(22 * S)}" rx="${f1(3 * S)}" fill="#fff0c8"/>`;
+  subject += `<rect x="${f1(subj.x + 36 * S)}" y="${f1(subj.seat - 29 * S)}" width="${f1(20 * S)}" height="${f1(4 * S)}" fill="${pal.pier}"/>`;
+  layers.subject = subject;
+
+  const fx = (v) => v / w;
+  const fy = (v) => v / h;
+  return {
+    layers,
+    light: { x: fx(moon[0]), y: fy(moon[1]), color: pal.sunGlow },
+    subject: { x: fx(subj.x), y: fy(subj.seat - subj.height * 0.5), top: fy(subj.seat - subj.height), bottom: fy(subj.seat), width: (subj.height * 0.6) / w },
+    lyricZones: [
+      { name: 'sky-left', rect: [0.04, 0.06, 0.48, 0.3], text: pal.text },
+      { name: 'sea-left', rect: [0.04, 0.78, 0.3, 0.16], text: pal.text },
+    ],
+    framings: {
+      full: [0.03, 0.03, 0.94, 0.94],
+      wide: [0.1, 0.1, 0.8, 0.8],
+      sky: [0.02, 0.02, 0.56, 0.56],
+      light: [fx(moon[0]) - 0.25, fy(moon[1]) - 0.2, 0.5, 0.5],
+      subject: [fx(subj.x) - 0.17, fy(subj.seat) - 0.2, 0.34, 0.34],
+      close: [fx(subj.x) - 0.08, fy(subj.seat) - 0.11, 0.17, 0.17],
+      shore: [0.02, 0.32, 0.46, 0.46],
+    },
+  };
 }
