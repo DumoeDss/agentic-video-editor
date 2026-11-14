@@ -207,7 +207,8 @@ export function engineEntry(e: Engine): string {
     `export const init = (ctx) => m.init(ctx);\n` +
     `export const render = (ctx) => m.render(ctx);\n` +
     `export const dispose = (ctx) => m.dispose(ctx);\n` +
-    `export const preview = (opts) => m.preview(opts);\n`;
+    `export const preview = (opts) => m.preview(opts);\n` +
+    `export const partPreview = (opts) => m.partPreview(opts);\n`;
   if (!fs.existsSync(entry) || fs.readFileSync(entry, 'utf8') !== want) fs.writeFileSync(entry, want);
   return entry;
 }
@@ -272,16 +273,27 @@ export interface EngineMeta {
 
 const metas = new Map<string, EngineMeta>();
 
+const factories = new Map<string, (...a: any[]) => any>();
+
+/** A new engine instance in Node (stub canvas): its own registries, caches and labels. */
+export function newEngine(e: Engine): any {
+  let factory = factories.get(e.sig);
+  if (!factory) {
+    const { code } = factorySource(e);
+    const ctx = vm.createContext({});
+    factory = vm.runInContext(`(function(){ ${code.replace(/^export function createEngine/m, 'return function createEngine')} })()`, ctx, { filename: path.join(e.srcDir, '(engine)') }) as (...a: any[]) => any;
+    factories.set(e.sig, factory);
+  }
+  const doc = { createElement: (tag: string) => (tag === 'canvas' ? stubCanvas() : {}), fonts: undefined, head: undefined, documentElement: { lang: 'ja' } };
+  const quiet = { log() {}, warn() {}, error() {}, info() {} };
+  return factory({ J: undefined }, doc, Math, quiet);
+}
+
 /** The engine evaluated in Node (cached per engine version): static data and the pure parts. */
 export function engineMeta(e: Engine): EngineMeta {
   const have = metas.get(e.sig);
   if (have) return have;
-  const { code } = factorySource(e);
-  const ctx = vm.createContext({});
-  const factory = vm.runInContext(`(function(){ ${code.replace(/^export function createEngine/m, 'return function createEngine')} })()`, ctx, { filename: path.join(e.srcDir, '(engine)') });
-  const doc = { createElement: (tag: string) => (tag === 'canvas' ? stubCanvas() : {}), fonts: undefined, head: undefined, documentElement: { lang: 'ja' } };
-  const quiet = { log() {}, warn() {}, error() {}, info() {} };
-  const J = factory({ J: undefined }, doc, Math, quiet);
+  const J = newEngine(e);
   const order: string[] = (J.STYLE_ORDER ?? Object.keys(J.STYLES ?? {})).filter((k: string) => J.STYLES?.[k]);
   const meta: EngineMeta = { version: e.version, styles: order.map((key) => ({ key, name: String(J.STYLES[key].name ?? key), desc: String(J.STYLES[key].desc ?? '') })), J };
   metas.set(e.sig, meta);

@@ -671,7 +671,8 @@ the line to choose `--size`. Accuracy and the `lut` grade layer: [color.md](colo
 ## list
 
 ```
-ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|templates] [<name> …] [--names] [--project p.json] [--json]
+ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|lyric-parts|templates] [<name> …] [--names] [--project p.json] [--json]
+ave list lyric-parts [<category> | <part id> …] [--search <text>] [--set <set>] [--names] [--json]
 ave list effects softBlur                   # one entry (several names: several entries)
 ave list blurDissolve                       # a name alone: looked up in every list
 ave list effects --names                    # only the names, one line
@@ -686,6 +687,17 @@ and the built-in title components (`where: builtin`); see [titles.md](titles.md)
 common colors; see [color.md](color.md).)
 `lyric-looks`: the styles (`"look"`) of [lyric motion clips](lyric-motion.md), read from your local JIZURA engine
 (exit 1 with the reason when none is found).
+`lyric-parts`: the parts lyric motion clips are built from (layouts, entrances, holds, exits, decorations,
+text treatments, backgrounds, cameras, screen effects, transitions), read from the same engine — another
+engine version lists its own. Without arguments an overview: the count per category and per set, the
+field each category goes into, how to look further (not 1,715 lines). `ave list lyric-parts enter`: every
+entrance — id, the engine's names (Japanese; English and Chinese when the engine's copy has its English /
+Chinese editions), the switches random picks need (`[extra2+typo, not picked by default]`), mood tags.
+`--search <text>` (ids, names, sets, tags), `--set <set>` (base extra extra2 wa typo kinetic horror), a part
+id (`ave list lyric-parts slideL`), `--names`, `--json` (`category`, `set`, `switches`, `byDefault`, `name`,
+`en`, `zh`, `tags`). Cached per engine version in `.cache/lyric-parts/`. `ave list lyric-parts @opaque`: the
+parts a named list of `"deny"` holds in this engine (`@opaque @slates @3d @ui`). See
+[lyric-motion.md](lyric-motion.md#parts-of-a-line).
 
 All registered plugins with descriptions and parameters (type, range, default) — generated from the
 code, so it always matches what `validate` accepts. Transitions and effects show their library
@@ -697,6 +709,37 @@ graphics, effects original vs. effect on dark / graphic / bright pictures, a loo
 `looks-check.txt`), `node scripts/bench-gpu.ts` measures the GPU path at 1080p, and
 `node scripts/bench-film.ts <project>` renders a project with and without its GPU effects at 1/2/4
 workers.
+
+## lyric — the parts of lyric motion clips, line by line
+
+```
+ave lyric show <project.json> [--clip <id>] [--line <n|text>]… [--json]        # every line, every shot, its parts (* = pinned)
+ave lyric show <project.json> --time <t> [--time <t>]… [--clip <id>] [--json]  # the line and shot on screen at a time
+ave lyric pin <project.json> [--clip <id>] (--line <n|text>… | --all) [<category>=<id> …] [--shot <k>] [--only <category,…>] [--json]
+ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>] [--json]
+```
+
+What the engine picked for each line of a [lyric motion clip](lyric-motion.md#parts-of-a-line), shot by shot,
+in clip time:
+
+```
+lyric clip "lyric" (starts 00:00.000) — look noir, seed 7, JIZURA 0.13.0: 6 lines, 14 shots. Times are clip times; * = pinned ("lines")
+#4  00:08.400–00:11.000  白い息に変えて  [lines[0]]
+    shot 1/1  00:08.400–00:11.000  layout vcols* · enter slideL* · hold heartbeat · exit blur · decor - · treatment none · background none · camera push · effect rgbSplit  → none
+```
+
+`→` is how the next shot takes over (a transition id, `none`, `morph` under `unify`; nothing when they do not
+touch). `--time` takes project times like `ave frame` (`12.5`, `375f`, `0:12.5`) and prints, for every lyric
+clip at that time, the line, which shot of it and its parts (`--json`: `times[].clips[].line / shot`).
+`--line` takes the numbers `show` prints (`5`, `3,7-9`) or a line's text.
+
+`pin` writes into the clip's `"lines"` (minimal diff; validated before it is written; a wrong part id is
+refused with the closest ones): with `<category>=<id>` pairs those parts (`decor=rings,grid`, `decor=` for
+none, `transition=none` or `transitionOut=none`), for every shot of the lines or for one (`--shot 2`);
+without pairs, what the lines show now — all categories, or `--only enter,layout` (freeze a result you
+like, then change one thing). `unpin` removes pins (`--only` some categories; `--all` the whole `"lines"`).
+The categories: `layout enter hold exit decor treatment background camera effect transition`.
+A project with several lyric clips needs `--clip`.
 
 ## fonts — the fonts of this machine and of a project
 

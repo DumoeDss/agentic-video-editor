@@ -73,6 +73,11 @@ Besides the [common fields of visual clips](schema.md#common-fields-of-visual-cl
 | `colors` | `{ bg, fg, sub, accent, ghostA, ghostB }` | – | colour overrides of the style |
 | `fontRoles` | `{ display, serif, body }` | – | replace a role's fonts with an engine font key (`mincho_black`, `round`, …; an unknown key lists them) |
 | `glyphRes` | 128…2048 | `768` | resolution limit of glyphs broken into pieces (shatter / assemble effects) |
+| `lines` | array | – | parts pinned on lyric lines: `[{ "text": "<the line>", "enter": "slideL", "layout": "vcols", … }]` — the rest stays random ([Parts of a line](#parts-of-a-line)) |
+| `deny` | array of strings | – | parts random picks must not use: ids, `"layout:kn*"`, `"*:hr*"`, named lists `"@opaque"` `"@slates"` `"@3d"` `"@ui"` ([Choosing what the engine picks](#choosing-what-the-engine-picks)) |
+| `moods` | array of strings | – | random picks only from parts tagged with one of these moods (`calm` `editorial` `emotional` `glitch` `graphic` `horror` `pop`) |
+| `schemes` | `"dark-text"`, `"light-text"`, or `[indices]` | – | the colour schemes of the style the clip may use |
+| `range` | `"clip"`, `{ "from", "to" }` (lyric seconds), `{ "fromLine", "toLine" }` | – | the lines this clip shows: those that **start** in the range ([Several lyric clips in a row](#several-lyric-clips-in-a-row)) |
 
 Lyric motion clips do not loop or stretch: lines past the clip end are not shown (warned), and the
 clip does not end when the lyrics do — give it the length you want.
@@ -120,6 +125,238 @@ error: tracks[1].clips[0].lyricsFile: lyrics/song.lrc line 7: unclosed emphasis:
 warning: …: line 9: time [00:31.00] is earlier than line 8 ([00:33.50]); the engine sorts lines by time, so they are shown in a different order than written
 warning: …: line 12 ("最後の行") starts 18.2s into the clip, after it ends (17.5s): it is never shown
 ```
+
+## Parts of a line
+
+The engine cuts every lyric line into one or more **shots** and builds each shot from one **part** of each
+category, picked at random from the seed. `lines` pins parts on chosen lines; everything not pinned stays
+random. The parts are the engine's — ave lists them from your copy (1,715 in JIZURA 0.13.0):
+
+| category | parts (0.13.0) | field of a line | what it is |
+|---|---|---|---|
+| `layout` | 364 | `"layout"` | how the text is set (centre, vertical, scattered, a sign, a scroll …) |
+| `enter` | 251 | `"enter"` | how the text comes in |
+| `hold` | 102 | `"hold"` | its motion while it stays |
+| `exit` | 221 | `"exit"` | how it goes |
+| `decor` | 260 | `"decor"` — a list of 0–3 | decorations around it |
+| `treatment` | 122 | `"treatment"` | outline, extrusion, marker … (`"none"` = plain) |
+| `background` | 130 | `"background"` | a graphic behind it (`"none"` = plain; drawn in `"mode": "full"`) |
+| `camera` | 71 | `"camera"` | the camera move over the shot |
+| `effect` | 138 | `"effect"` | the screen effect at the start of the shot (`"none"` = none) |
+| `transition` | 56 | `"transitionOut"` | how the next line takes over (`"none"` = a plain cut) |
+
+```sh
+ave list lyric-parts                       # counts per category and set, how to look further
+ave list lyric-parts enter                 # every entrance: id, names (Japanese / English / Chinese), set, mood tags
+ave list lyric-parts --search petal        # search ids, names, sets, mood tags
+ave lyric show film.json                   # what the engine picked: every line, every shot (* = pinned)
+ave lyric show film.json --time 12.5       # the line and shot on screen at 12.5 s, and its parts
+ave lyric pin film.json --line 12 enter=slideL layout=vcols    # pin parts on line #12
+ave lyric pin film.json --line 3-5         # pin what lines #3–#5 show now (all categories)
+ave lyric unpin film.json --line 12 --only enter
+```
+
+```jsonc
+{ "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 60, "lyricsFile": "song.lrc", "look": "noir", "seed": 7,
+  "lines": [
+    { "text": "夜明けの色を覚えてる", "enter": "slideL", "layout": "vcols" },
+    { "text": "サビの一行", "nth": 2, "decor": ["rings", "grid"], "transitionOut": "none" },
+    { "text": "最後の行", "seed": 3, "shots": [{ "layout": "huge" }, null, { "exit": "explode" }] }
+  ] }
+```
+
+| field of an entry | meaning |
+|---|---|
+| `text` | the line, as sung (time stamps, `*…*`, `/`, a final `!`, `\|note`, spaces and letter case do not matter) |
+| `nth` | when the text is sung more than once: `1`, `2`, … (time order), or `"all"` |
+| `seed` | the line's own variation of what is not pinned (`0` = the clip's) — changes other lines too, see below |
+| `layout` … `transitionOut` | the pinned parts; a value is for every shot of the line (`transitionOut`: the join into the next line) |
+| `shots` | per shot (1st, 2nd, …): wins over the line's values; `null` / `{}` = as the line; `transitionOut` here = into the next shot |
+
+**Why lines are found by their text.** A line number shifts when a line is added above, and a mistyped
+number pins the wrong line without a word; a text that no longer matches (the lyrics changed) is an error
+that names the closest lines. Repeated lines (a chorus) need `nth`, or `"all"` to pin every time it is
+sung — an entry with a repeated text and no `nth` is an error that lists them with their times. A line sung
+twice from one row (`[00:12.00][00:45.00]…`) counts twice. `ave lyric show` numbers the lines (`#12`) for
+the command line; `ave lyric pin --line 12` writes the text for you.
+
+**Checks** (`ave validate`, also when `ave lyric pin` writes):
+
+```
+error: tracks[1].clips[0].lines[0].enter: unknown entrance "slidel"; closest: "slideL" (左からスライド), "slideR" (右からスライド), "slice" (スライス) — ave list lyric-parts enter --search "slid"
+error: tracks[1].clips[0].lines[0].camera: "vcols" (縦書き) is a layout, not a camera: put it in "layout"
+error: tracks[1].clips[0].lines[1].text: no lyric line reads "夜の街に灯りがとも"; closest: #1 at 00:00.40 "夜の街に灯りがともる", #2 at 00:02.60 "ひとりで歩く帰り道", … (ave lyric show lists the lines)
+error: tracks[1].clips[0].lines[2].text: "ひとりで歩く帰り道" is sung 2 times (#2 at 00:02.60, #5 at 00:08.50): add "nth": 1–2 for one of them, or "nth": "all"
+warning: tracks[1].clips[0].lines[0].enter: line #3 at 00:04.80 shot 1: the entrance "slideL" is not shown: the shot takes over from the one before with the transition "knStripSlam", which replaces it — pin "transitionOut": "none" on line #2 to show it
+note: tracks[1].clips[0].lines[1].layout: "hrCctv" (監視モニター) belongs to ホラー (horror), switched off for random picks ("parts"): a pinned part is used anyway — the switches only limit what the engine picks at random
+```
+
+**Part sets.** Every part is in one set — base, extra (追加分), extra2 (追加分2), typo (文字PV系), kinetic
+(キネティック), horror (ホラー); wa (和風) marks Japanese motifs in any set; typo / kinetic / horror parts of
+extra2 need both switches. The `"parts"` switches of the clip only decide what the engine picks **at
+random**; a pinned part is always used (the engine's per-line override), and `validate` says so in a note.
+
+### What a pin changes
+
+ave gives the pins to the engine through its own per-line override (`project.overrides[line]`), without
+changing the engine. The override has two kinds of entries, and they behave differently:
+
+- **Line level** (`layout`, `enter`, …, `decor` as a list, `seed`): replaces the random pick — but then the
+  line's random stream and the engine's "recently used" memory move on differently, so other parts of
+  the line and of later lines change too (measured over 96 configurations, two decorations pinned this
+  way on one line: the next line changed in about 60 % of the cases, a line after that in about 40 %).
+- **Per shot** (`cutTech[shot]`: layout, entrance, hold, exit, one decoration, treatment, background, camera,
+  transition): applied on top of the random draw with its own random stream; the draw and the memory stay
+  as if nothing had changed. Its parameters (positions, sizes, colours of the part) are drawn anew, even for
+  the part that was there.
+
+ave uses the per-shot entries, and only where the pinned part differs from what the engine draws anyway —
+so pinning what is shown changes nothing. Measured, frame by frame (`test/lyric-parts.test.ts`): pinning
+every line's current parts changes **no frame**; a pinned layout + entrance, or hold + exit + two
+decorations + treatment + background + camera + effect, changes only the frames of that line; the plans of
+72 configurations (styles, seeds, `unify`, `typeset`, the extra sets) × every line × every category: no other
+line changes. What the engine itself shows beyond the line:
+
+- **The first moments of the next line** — up to 1.6/24 s + one animation step (≤ 0.15 s at the default 12
+  drawings a second): the engine's chromatic ghost copies show what was on screen 1.6/24 s earlier, and
+  the picture moves in steps.
+- **A transition into the next line** (drawn by the engine, or pinned) shows both shots for its length
+  (0.12–0.6 s): the end of this line is part of it.
+- **`transitionOut`** changes this line's last shot (its exit becomes a cut) and the next line's first shot
+  (its entrance becomes a cut, or comes back with `"none"`) — the two lines it joins, nothing else. ave also
+  gives the engine the entrance it drew there, so its memory of entrances (which steers later lines) stays.
+  (Under `unify`, "none" where the engine morphed two shots cannot be given that memory; `validate`
+  names any other line that changes — none did in the measurements.)
+- **A transition replaces the entrance and the exit around it**: a pinned `enter` on a shot that takes over
+  with a transition is not shown (nor a pinned `exit` before one); `validate` warns and says which
+  `transitionOut` to pin `"none"`. `typeset` shows one decoration per shot and never a treatment together
+  with a decoration; `unify` morphs some shots out of the one before (warned the same way).
+- **A line's own `seed`** uses the engine's line-level override: it re-rolls that line and, through the
+  memory and the colour scheme, usually later lines. `validate` names them; to keep a line as it is, pin it
+  first (`ave lyric pin --line …`), then give the other line a seed.
+
+**Done by ave, not by the engine.** The engine has no per-shot override for a second or third decoration
+nor for screen effects. ave adds them to the engine's plan before drawing, the same in every page
+(`src/core/lyric-parts.ts`): extra decorations take the drawing parameters the engine's own part preview
+gives them (a decoration the engine drew keeps its own); `effect` replaces the library effect the engine
+drew at the start of each shot of the line (or adds one, at the effect's own strength; `"none"` removes it)
+— the built-in accents (colour split, shake, slice glitch, flash …, steered by `fx.glitch` / `fx.chroma`) stay.
+
+### Parts in the editor
+
+- **Inspector → Parts per line**: every line (● = pins); the selected line's categories with their values
+  (one per shot when they differ), ▾ to pin another part (search by id or name; *random* unpins), ✕ to
+  unpin, **Pin all as shown**, **Unpin this line**.
+- **Library → Lyric parts**: every part of the engine by category, searchable (id, names, set, mood); a
+  click pins it on the line selected in the inspector (Shift on a decoration: add it to the line's). The
+  pictures are drawn by the engine from its own preview plan of a single part — a sample word (`字面`, or a
+  longer one where a layout needs it), every other category at a neutral choice (layout centre, entrance
+  pop or cut, hold breathe or still, no decoration or treatment, plain background, camera push, no screen
+  effect; a transition between two shots) — in the clip's style, at 320×180: a still when the card scrolls
+  into view, a 12-picture loop (2.4 s) on hover. Drawn on demand in the page, one at a time (about 5–80 ms
+  a picture, 40–80 ms a loop on this machine), cached for the session (up to 3,000 pictures); never all 1,715
+  at once.
+
+Every change is an ordinary edit of the project file (minimal diff, undo/redo).
+
+### At a time: which line and shot
+
+```
+$ ave lyric show film.json --time 3.0
+00:03.000 (frame 90) · clip "lyric" at 00:03.000 · line #2 "让每一帧都听话" · shot 1 of 2
+    shot 1/2  00:02.600–00:03.959  layout vcols* · enter slideL* · hold drift · exit knDiveGlyph · decor speedCorner · treatment none · background bigChar · camera stepZoom · effect none  → none
+```
+
+Every lyric clip on screen at that time (film time; several `--time`, `--json`). Between two shots (a
+pause) it names the line and says so.
+
+## Choosing what the engine picks
+
+Over an illustration, a light picture or a calm song, some parts do not fit. Three clip fields narrow the
+engine's random picks; pinned parts (`lines`) are used whatever they say.
+
+```jsonc
+{ "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 60, "lyricsFile": "song.lrc", "look": "sakura",
+  "deny": ["@opaque", "@slates", "layout:kn*", "decor:confetti"],
+  "moods": ["calm", "emotional", "editorial"],
+  "schemes": "dark-text" }
+```
+
+**`deny`** — parts random picks must not use, given to the engine as its own "enabled" map (what its random
+picks may use; a category with nothing left falls back to its plain part — `validate` warns). An entry is
+a part id (in every category that has it: `"cut"` is an entrance and an exit), `"<category>:<pattern>"` with
+`*` for anything (`"layout:kn*"`, `"decor:*Bubble*"`), `"*:<pattern>"` (every category), or a named list:
+
+| list | what | in 0.13.0 |
+|---|---|---|
+| `@opaque` | cards, plates, signs, paper, windows, and transitions that fill the frame — they cover the picture under a text layer. Measured: every part whose own preview (the engine's one-part plan, transparent layer, styles noir and paper, three moments) covers ≥ 35 % of the frame with opaque pixels, except where that is the text itself (layout `huge`, exit `knDiveGlyph`, entrance `stamp`). The plain centre layout covers 3.7 % | 87 layouts, 23 transitions |
+| `@slates` | SCENE / CUT / TAKE boards, REC monitors, screenplay slugs, timecodes, data columns (found in the parts' drawing code). The engine's HUD frame (title, REC, line counter) is not a part: `"fx": { "hud": "off" }` | 4 layouts, 2 decorations |
+| `@3d` | faux-3D objects: cubes, cylinders, isometric stacks, a perspective wall, the cube transition | 9 |
+| `@ui` | app / web interface gimmicks: search bar, chat, notifications, browser windows, dialogs, progress bars, cursors, like counters | 25 |
+
+`ave list lyric-parts @opaque` lists what a list holds in your engine (ids another version lacks are left out).
+The lists are curated for JIZURA 0.13.0: parts a later version adds are not in them.
+
+**`moods`** — the engine tags most parts with moods (`calm` `editorial` `emotional` `glitch` `graphic`
+`horror` `pop`; `ave list lyric-parts` shows them per part). With `moods`, random picks use only parts with
+at least one of them; parts without tags (the plain cut, "none") stay. Through the same "enabled" map. (The
+engine's own `mood` project field is read only by its おまかせ randomiser, not by its planner; ave does not
+use it.)
+
+**`schemes`** — every style has 2–4 colour schemes (text and background colours) and switches between them
+line by line. `"dark-text"`: only the schemes with dark text on a light background (a daylight or light
+picture under a text layer); `"light-text"`: light text on a dark background; `[0, 2]`: those indices.
+Each cut keeps the engine's pick of scheme, mapped into the allowed ones (ave's step on the plan: the
+engine has no such setting). Some styles have no dark-text scheme (crimson, hud, transit, mono…): `validate`
+warns and lists the style's schemes; pick another look, or set the text colour with `"colors": { "fg": … }`.
+
+## Several lyric clips in a row
+
+One song, several looks: put lyric motion clips one after another, each with `"offset"` = its start (lyric
+time = film time) and **`"range": "clip"`** — a clip then shows exactly the lines that **start** while it is
+on, each to its end. A line belongs to one clip only: never cut by the clip before, never repeated by the
+next.
+
+```jsonc
+{ "id": "verse", "type": "lyricMotion", "start": 0, "duration": 31.2, "offset": 0, "range": "clip", "lyricsFile": "song.lrc", "look": "noir" },
+{ "id": "chorus", "type": "lyricMotion", "start": 31.2, "duration": 28.8, "offset": 31.2, "range": "clip", "lyricsFile": "song.lrc", "look": "magenta" }
+```
+
+- Put each boundary **where a line starts** (`ave lyric show` lists the times; clip times are whole frames —
+  31.2 s is frame 936 at 30 fps). A line that starts in a clip but runs past its end is cut there, and
+  `validate` names it with the fix: `line #3 "…" starts in this clip (lyric time 00:05.00) but ends 1.50 s
+  after it: lengthen the clip by that, or let the next clip start where the line starts`.
+- The engine plans the whole song for every clip and ave leaves out the other lines (their cuts stay in
+  their place with no length, so the cut numbers the engine draws — "CUT 07" — are those of the whole song).
+  Measured (`test/lyric-select.test.ts`): the first clip gives the same frames as one clip over the whole
+  song; the second the same as the same clip without `range`, except its first moments — the engine's
+  ghost copies or a transition of the line before (up to 0.6 s) are not drawn there, that line being the
+  first clip's. Compared with one clip over the whole song, the second clip's lyric time is clip time +
+  offset: in that measurement 3 single frames of 78 differed where a short effect starts or ends exactly on
+  an animation step (a rounding difference of that sum).
+- Other ranges: `{ "from": 30.5, "to": 70 }` — the lines that start in that lyric time; `{ "fromLine": 12,
+  "toLine": 30 }` — lines #12–#30 as `ave lyric show` numbers them. The same lyrics file serves every clip:
+  no splitting by hand.
+
+## Portrait and keeping the centre free
+
+In a 1080×1920 project the clip takes the 9:16 design (`"aspect": "auto"` or `"9:16"`). `"centerFree": true`
+lays every shot out in two bands around the middle — top and bottom (`"centerDir": "tb"`, default) or left and
+right (`"lr"`, each 34 % of the width) — and the middle keeps only backgrounds and screen effects.
+Measured on the lyric layer alone (`node scripts/lyric-vertical-check.ts`: the Chinese example lyrics,
+crimson, 22 moments; and Japanese, noir):
+
+| | lyric pixels in the centre band | outside the feed safe area (x 60–930, y 250–1520) |
+|---|---|---|
+| no `centerFree` | 55 % / 50 % | 31 % |
+| `"centerDir": "tb"` | 0 % / 1 % | 54 % / 51 % |
+| `"centerDir": "lr"` | 0.5 % / 0 % | 36 % / 24 % |
+| `"tb"` in a 714×1270 box at [495, 885] | (the box's own middle) | **0 %** |
+
+The bands are in the frame's top and bottom thirds — partly where a feed's interface sits. For feeds, give
+the clip a 9:16 box inside the safe area (`"size": [714, 1270], "position": [495, 885]`; the clip draws only
+inside its box). `ave layout --every 1` checks readability as usual. The script writes the frames it measures
+to `out/lyric-vertical/` (`test/lyric-vertical.test.ts` checks the centre band and the safe-area box).
 
 ## Fonts
 
@@ -257,7 +494,15 @@ any that is not to the local server.
 - Decorations that follow the lyric could go to the centre while the lyric is hidden after an exit (see
   [determinism](#determinism); not seen in the 4 styles measured); blur tails differ by ≤ 3 levels from
   the engine's own rendering; in a text layer, events that draw nothing no longer square the alpha.
-- Some layouts draw their own plates or panels (a page, a sign, a screen) — opaque areas also in a text layer.
+- Some layouts draw their own plates or panels (a page, a sign, a screen) — opaque areas also in a text layer (`"deny": ["@opaque"]` keeps them out of random picks).
+- Pinned parts (`lines`): a pin keeps its category, not the part's own drawing parameters when the engine
+  would have drawn another part there (they are drawn anew); a pin shows from the next line's first moments
+  and through a transition into it; a line's own `seed` changes later lines; a second / third decoration and
+  the screen effect are ave's addition to the plan, not the engine's mechanism. The part pictures in the
+  library show a part on its own with neutral other categories — in a real line it is combined with the rest.
+- The named `deny` lists are curated for JIZURA 0.13.0; `moods` follow the engine's own tags.
+- `range`: a clip's lyric time is clip time + `offset`; compared with one clip over the whole song, single
+  frames can differ where a short effect starts exactly on an animation step.
 - Morph transitions (`unify`) compute their glyph positions again in every frame of the morph (slower there).
 - Lyrics in a `lyricsFile` are edited in that file, not in the editor; style thumbnails are drawn in
   the preview page and take a moment.

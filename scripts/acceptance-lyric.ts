@@ -34,6 +34,16 @@ const changedLines = (a: string, b: string) => {
   for (let i = 0; i < Math.max(A.length, B.length); i++) if (A[i] !== B[i]) out.push(`${i + 1}: ${B[i] ?? '(gone)'}`);
   return out;
 };
+/** the lines of b between the lines a and b share at the start and at the end (an inserted line counts once) */
+const editedLines = (a: string, b: string) => {
+  const A = a.split(/\r?\n/);
+  const B = b.split(/\r?\n/);
+  let p = 0;
+  while (p < A.length && p < B.length && A[p] === B[p]) p++;
+  let q = 0;
+  while (q < A.length - p && q < B.length - p && A[A.length - 1 - q] === B[B.length - 1 - q]) q++;
+  return B.slice(p, B.length - q);
+};
 async function withPreview<T>(file: string, fn: (url: string) => Promise<T>): Promise<T> {
   const port = await freePort();
   const srv = spawn(process.execPath, ['ave.mjs', 'preview', file, '--port', String(port)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -274,12 +284,145 @@ export async function lyricSteps(step: Step): Promise<void> {
   });
 }
 
+/** Parts of lyric lines (docs/lyric-motion.md, "Parts of a line"): the catalog, `ave lyric`, the editor. */
+export async function lyricPartsSteps(step: Step): Promise<void> {
+  const lyricEngine = (await import('../src/server/lyric-engine.ts')).locateEngine();
+  const lyricSkipped = () => `skipped: no local JIZURA engine — ${lyricEngine.error}`;
+  const dir = path.join(outDir, 'lyric-parts');
+
+  await step('lyric parts: ave list lyric-parts (overview, a category, search, JSON); ave lyric show / --time / pin / unpin on a copy of the example — minimal edits, the pinned parts shown, frames of other lines unchanged, unpin byte-exact', () => {
+    if (!lyricEngine.engine) return lyricSkipped();
+    fs.mkdirSync(dir, { recursive: true });
+    const lines: string[] = [];
+    const ov = ave('list', 'lyric-parts').stdout;
+    assert(/^lyric-parts: [\d,]+ parts of the local JIZURA/.test(ov) && ov.split('\n').length < 40, `overview: ${ov.slice(0, 300)}`);
+    const all = JSON.parse(ave('list', 'lyric-parts', '--json').stdout)['lyric-parts'];
+    const cats = JSON.parse(ave('list', 'lyric-parts', '--json').stdout).categories;
+    lines.push(`ave list lyric-parts: ${all.length} parts — ${cats.map((c: any) => `${c.key} ${c.count}`).join(', ')}`);
+    const s = ave('list', 'lyric-parts', '--search', 'petal', '--names').stdout.trim();
+    lines.push(`--search petal: ${s.replace(/\n/g, ' | ')}`);
+    // a copy of the example (its lyrics file next to it)
+    const f = path.join(dir, 'p.json');
+    fs.mkdirSync(path.join(dir, 'lyrics'), { recursive: true });
+    fs.copyFileSync('examples/lyric-motion/lyrics/ja-marked.lrc', path.join(dir, 'lyrics', 'ja-marked.lrc'));
+    fs.copyFileSync(LYRIC_EXAMPLES[0], f);
+    const orig = fs.readFileSync(f, 'utf8');
+    const show = JSON.parse(ave('lyric', 'show', f, '--json').stdout).clips[0].lines;
+    const target = show.find((l: any) => !l.interlude && l.shots.length === 1) ?? show[3];
+    const at = JSON.parse(ave('lyric', 'show', f, '--time', String(target.start + 0.5), '--json').stdout).times[0].clips[0];
+    assert(at.line.n === target.n, `--time: line ${at.line.n}, want ${target.n}`);
+    lines.push(`ave lyric show: ${show.length} lines; --time ${(target.start + 0.5).toFixed(2)} → line #${at.line.n} shot ${at.shot.k + 1}: layout ${at.shot.layout}, enter ${at.shot.enter}`);
+    const lay = target.shots[0].layout === 'huge' ? 'center' : 'huge';
+    ave('lyric', 'pin', f, '--line', String(target.n), `layout=${lay}`, 'hold=jitter');
+    const pinned = fs.readFileSync(f, 'utf8');
+    const changed = editedLines(orig, pinned);
+    assert(changed.length <= 2 &&/"lines": \[\{ "text": /.test(pinned), `pin edit: ${changed.join(' / ')}`);
+    const after = JSON.parse(ave('lyric', 'show', f, '--line', String(target.n), '--json').stdout).clips[0].lines[0];
+    assert(after.shots[0].layout === lay && after.shots[0].hold === 'jitter', `shown: ${JSON.stringify(after.shots[0])}`);
+    lines.push(`ave lyric pin --line ${target.n} layout=${lay} hold=jitter: ${changed.length} line(s) of the file changed; show: layout ${after.shots[0].layout}*, hold ${after.shots[0].hold}*`);
+    // frames: one in this line differs, one in the line two before and one two after do not
+    const other = show.filter((l: any) => !l.interlude && Math.abs(l.n - target.n) >= 2);
+    const times = [target.start + 0.6, ...other.slice(0, 2).map((l: any) => l.start + 0.6)];
+    const h = (file: string) => JSON.parse(ave('frame', file, '--time', times.map((t) => t.toFixed(3)).join(','), '-o', path.join(dir, `f-${path.basename(file, '.json')}.png`), '--hash', '--json').stdout).files.map((x: any) => x.hash);
+    const base = path.join(dir, 'base.json');
+    fs.writeFileSync(base, orig);
+    const [a, b] = [h(base), h(f)];
+    assert(a[0] !== b[0] && a.slice(1).join() === b.slice(1).join(), `frames: base ${a.map((x: string) => x.slice(0, 8))} pinned ${b.map((x: string) => x.slice(0, 8))}`);
+    lines.push(`frames: line #${target.n} at ${times[0].toFixed(2)} s differs; lines ${other.slice(0, 2).map((l: any) => `#${l.n}`).join(', ')} identical`);
+    ave('lyric', 'unpin', f, '--all');
+    assert(fs.readFileSync(f, 'utf8') === orig, 'unpin --all: bytes differ');
+    lines.push('ave lyric unpin --all: the file is byte-identical to the original');
+    return lines.join('\n');
+  });
+
+  await step('lyric parts editor: Inspector → Parts per line (pin an entrance with the picker → one entry written; undo / redo byte-exact); Library → Lyric parts (every part, pictures drawn by the engine, a click pins on the selected line)', async () => {
+    if (!lyricEngine.engine) return lyricSkipped();
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'editor.json');
+    const lyrics = '[00:00.50]把画面写成文字\n[00:02.60]让每一帧都*听话*\n[00:04.70]时间线 在指尖生长\n[00:06.80]我们按下 渲染!';
+    const orig = ['{', '  // lyric parts editor test (acceptance)', '  "schemaVersion": 1,', '  "canvas": { "width": 1280, "height": 720, "fps": 30 },', '  "tracks": [', '    { "id": "bg", "type": "visual", "clips": [ { "id": "bg", "type": "color", "color": "#1d2340", "start": 0, "duration": 9 } ] },', '    { "id": "words", "type": "visual", "clips": [', `      { "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 9, "lyrics": ${JSON.stringify(lyrics)}, "look": "noir" }`, '    ] }', '  ]', '}'].join('\n');
+    fs.writeFileSync(file, orig);
+    const { launchBrowser } = await import('../src/server/browser.ts');
+    return withPreview(file, async (url) => {
+      const browser = await launchBrowser({ gpu: true });
+      const lines: string[] = [];
+      try {
+        const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
+        await page.goto(`${url}/#t=3.6`);
+        await page.waitForFunction(() => (window as any).__aveEditor && document.querySelectorAll('#rows .row').length >= 2, null, { timeout: 60000 });
+        const settle = async () => {
+          await page.waitForTimeout(400);
+          await page.waitForFunction(() => !(window as any).__aveEditor.busy, null, { timeout: 30000 });
+          await page.waitForTimeout(400);
+        };
+        await page.evaluate(() => (window as any).__aveEditor.selectClips(['lyric']));
+        await page.waitForSelector('section[data-lyric-parts] .lyp-line', { timeout: 30000 });
+        await page.click('.lyp-line[data-line="2"]');
+        await page.waitForSelector('.lyp-row[data-cat="enter"]');
+        await page.click('.lyp-row[data-cat="enter"] button:has-text("▾")');
+        await page.fill('.lyp-pop input', 'slideL');
+        await page.locator('.lyp-pop button', { hasText: /^slideL/ }).first().click();
+        await settle();
+        const after = fs.readFileSync(file, 'utf8');
+        assert(/"lines": \[\{ "text": "让每一帧都听话", "enter": "slideL" \}\]/.test(after) && editedLines(orig, after).length <= 2, `picker edit: ${editedLines(orig, after).join(' / ')}`);
+        await page.waitForSelector('.lyp-row[data-cat="enter"] .v.pinned', { timeout: 30000 });
+        lines.push('inspector: line #2 → entrance slideL with the picker; "lines": [{ "text": "让每一帧都听话", "enter": "slideL" }] written; shown as pinned');
+        await page.locator('section[data-lyric-parts]').screenshot({ path: path.join(outDir, 'editor-lyric-parts-inspector.png') });
+        await page.keyboard.press('Control+z');
+        await settle();
+        assert(fs.readFileSync(file, 'utf8') === orig, 'undo of the pin: bytes differ');
+        await page.keyboard.press('Control+y');
+        await settle();
+        assert(fs.readFileSync(file, 'utf8') === after, 'redo of the pin: bytes differ');
+        await page.keyboard.press('Control+z');
+        await settle();
+        lines.push('undo: byte-identical; redo: the pin again; undo');
+        // the library
+        await page.click('#tablib');
+        await page.click('.libkinds .chip[data-kind="lyricPart"]');
+        await page.waitForSelector('.fxitem[data-kind="lyricPart"]', { timeout: 30000 });
+        const n = await page.$$eval('.fxitem[data-kind="lyricPart"]', (e) => e.length);
+        const want = JSON.parse(ave('list', 'lyric-parts', '--json').stdout)['lyric-parts'].length;
+        assert(n === want, `library: ${n} parts, the engine has ${want}`);
+        const drawn = () =>
+          page.$$eval('.fxitem[data-kind="lyricPart"] canvas', (cs) =>
+            cs.slice(0, 4).filter((c) => {
+              const d = (c as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, (c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height).data;
+              for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 0) return true;
+              return false;
+            }).length,
+          );
+        const t0 = Date.now();
+        while ((await drawn()) < 2 && Date.now() - t0 < 60000) await page.waitForTimeout(400);
+        const k = await drawn();
+        assert(k >= 2, `part pictures drawn: ${k}`);
+        const card = page.locator('.fxitem[data-kind="lyricPart"]').nth(1);
+        await card.hover();
+        await page.waitForTimeout(2500);
+        await page.screenshot({ path: path.join(outDir, 'editor-lyric-parts-library.png') });
+        const id = await card.getAttribute('data-type');
+        await card.click();
+        await settle();
+        const after2 = fs.readFileSync(file, 'utf8');
+        assert(new RegExp(`"lines": \\[\\{ "text": "让每一帧都听话", "\\w+": "${id}" \\}\\]`).test(after2), `library click: ${after2.slice(-300)}`);
+        lines.push(`library: ${n} lyric parts (the engine's); ${k} of the first pictures drawn by the engine; hover loop; click on "${id}" pinned it on line #2 (screenshots editor-lyric-parts-*.png)`);
+        await page.keyboard.press('Control+z');
+        await settle();
+        assert(fs.readFileSync(file, 'utf8') === orig, 'undo of the library pin: bytes differ');
+      } finally {
+        await browser.close();
+      }
+      return lines.join('\n');
+    });
+  });
+}
+
 // on its own: the same report lines as scripts/acceptance.ts
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.chdir(root);
   fs.mkdirSync(process.env.TEMP!, { recursive: true });
   let failed = 0;
-  await lyricSteps(async (name, fn) => {
+  const run: Step = async (name, fn) => {
     const t = Date.now();
     try {
       const detail = await fn();
@@ -288,6 +431,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       failed++;
       console.log(`FAIL  ${name}\n      ${(e as Error).message.replace(/\n/g, '\n      ')}`);
     }
-  });
+  };
+  // --parts: only the steps of the parts of lyric lines
+  if (!process.argv.includes('--parts')) await lyricSteps(run);
+  await lyricPartsSteps(run);
   process.exit(failed ? 1 : 0);
 }

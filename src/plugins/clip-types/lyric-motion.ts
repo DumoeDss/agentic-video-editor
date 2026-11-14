@@ -11,6 +11,36 @@ import { clipKey } from '../../core/types.ts';
 
 const unit = (what: string) => z.number().min(0).max(1).describe(what);
 
+/** a part id of the engine (ave list lyric-parts); checked against the engine by the loader */
+const partId = z.string().min(1);
+/** pinned parts of a line or of one shot of it (docs/lyric-motion.md, "Parts of a line") */
+const pinFields = () => ({
+  layout: partId.optional(),
+  enter: partId.optional(),
+  hold: partId.optional(),
+  exit: partId.optional(),
+  /** 0–3 decorations ([] = none) */
+  decor: z.union([partId, z.array(partId).max(3)]).optional(),
+  treatment: partId.optional(),
+  background: partId.optional(),
+  camera: partId.optional(),
+  /** the screen effect at the start of each shot, or "none" */
+  effect: partId.optional(),
+  /** the transition into the next line ("shots": into the next shot), or "none" */
+  transitionOut: partId.optional(),
+});
+export const lyricLineSchema = obj({
+  /** the line's text as it is sung (markup, time stamps, spaces and letter case do not matter) */
+  text: z.string().min(1),
+  /** which one, when the text is sung more than once: 1, 2, … in time order, or "all" */
+  nth: z.union([z.number().int().min(1), z.literal('all')]).optional(),
+  /** the line's own variation of the parts that are not pinned (0 = the clip's) */
+  seed: z.number().int().min(0).max(2 ** 31 - 1).optional(),
+  ...pinFields(),
+  /** per shot of the line (1st, 2nd, …): wins over the line's values */
+  shots: z.array(z.union([obj(pinFields()), z.null()])).max(12).optional(),
+});
+
 export const LYRIC_ASPECTS = ['auto', '16:9', '9:16', '1:1', '4:5', '21:9', '4:3', '3:4'] as const;
 export const LYRIC_LANGS = ['auto', 'ja', 'zh-Hans', 'zh-Hant', 'ko', 'en'] as const;
 
@@ -100,6 +130,25 @@ const lyricMotion: ClipTypeDef = {
     fontRoles: obj({ display: z.string().optional(), serif: z.string().optional(), body: z.string().optional() }).optional(),
     /** glyph raster resolution limit in pixels (pieces / shatter effects); default 768 */
     glyphRes: z.number().int().min(128).max(2048).optional(),
+    /**
+     * parts pinned per lyric line — the rest stays random (seed): [{ "text": "<the line>", "enter": "slideL",
+     * "layout": "vcols", … }]. ave list lyric-parts lists the parts, ave lyric show what each line got
+     */
+    lines: z.array(lyricLineSchema).optional(),
+    /** parts random picks must not use: part ids, "category:pattern" (* = anything; "*:pattern" any category), named lists "@opaque" "@slates" "@3d" "@ui" */
+    deny: z.array(z.string().min(1)).optional(),
+    /** random picks only from parts tagged with one of these moods (the engine's tags; ave list lyric-parts shows them) */
+    moods: z.array(z.string().min(1)).min(1).optional(),
+    /** the colour schemes of the style the clip may use: "dark-text", "light-text", or their indices */
+    schemes: z.union([z.enum(['dark-text', 'light-text']), z.array(z.number().int().min(0)).min(1)]).optional(),
+    /** the lines this clip shows: "clip" = those that start while it is on; or { from, to } lyric seconds; or { fromLine, toLine } (as ave lyric show numbers them) */
+    range: z
+      .union([
+        z.literal('clip'),
+        obj({ from: z.number().optional(), to: z.number().optional() }),
+        obj({ fromLine: z.number().int().min(1).optional(), toLine: z.number().int().min(1).optional() }),
+      ])
+      .optional(),
   }),
   needs(clip, local) {
     return clip.asset ? [{ kind: 'module', asset: clip.asset, clip: clipKey(clip), time: local }] : [];

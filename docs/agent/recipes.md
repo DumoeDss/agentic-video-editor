@@ -6,8 +6,8 @@ the acceptance. One recipe: `ave guide recipes <id>`.
 
 Ids: `opening-title` · `lower-third` · `subtitles` · `beat-cut` · `picture-in-picture` · `split-screen` ·
 `ken-burns` · `vertical-crop` · `vertical-blur` · `vertical-stack` · `duck-music` · `music-edit` · `film-grade`
-· `film-look` · `grade-one-color` · `vignette-window` · `protect-skin` · `match-shots` · `data-chart` · `lyric-video` · `still-mv`
-· `text-behind` · `freeze-shatter` · `end-card`
+· `film-look` · `grade-one-color` · `vignette-window` · `protect-skin` · `match-shots` · `data-chart` · `lyric-video` · `lyric-line-parts`
+· `lyric-over-art` · `lyric-two-looks` · `lyric-vertical` · `still-mv` · `text-behind` · `freeze-shatter` · `end-card`
 
 ## opening-title — opening title over footage
 
@@ -621,6 +621,148 @@ Without the engine: one text clip per line, on the line's time, with a text anim
     "position": [960, 860], "animIn": { "type": "chars", "duration": 0.8 }, "animOut": { "type": "fade", "duration": 0.3 } }
 ]
 ```
+
+## lyric-line-parts — give one lyric line its own motion
+
+The lyric engine builds every shot of a line from one part per category (layout, entrance, hold, exit,
+decorations, text treatment, background, camera, screen effect, transition), at random from the seed.
+Pin the parts you want on that line; everything else stays as the engine drew it.
+
+```sh
+ave lyric show film.json                                  # every line (#12 …) and shot, with its parts
+ave lyric show film.json --time 41.2                      # which line and shot is on screen at 41.2 s
+ave list lyric-parts enter                                # the entrances (ids, names); --search to find one
+ave lyric pin film.json --line 12 enter=slideL layout=vcols
+ave validate film.json                                    # a pinned part that is not shown is named, with why
+ave frame film.json --time 41.2 -o out/line12.png
+```
+
+The same in the file — a line is found by its text (`nth` when it is sung more than once):
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "bg", "type": "visual", "clips": [
+      { "id": "plate", "type": "video", "src": "media/clip2.mp4", "start": 0, "duration": 8, "muted": true,
+        "filters": [{ "type": "brightness", "value": 0.5 }] }
+    ] },
+    { "id": "lyrics", "type": "visual", "clips": [
+      { "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 8, "look": "noir", "seed": 7,
+        "lyrics": "[00:00.50]第一句歌词\n[00:03.20]第二句歌词\n[00:05.60]The third line",
+        "lines": [
+          { "text": "第二句歌词", "enter": "slideL", "layout": "vcols" },
+          { "text": "The third line", "decor": [], "transitionOut": "none" }
+        ] }
+    ] }
+  ]
+}
+```
+
+- Like the result and want to change one thing? Freeze it first: `ave lyric pin film.json --all` pins what
+  every line shows; then change that one line. Pinning what is shown changes no frame.
+- A pin changes only its line — plus the first ~0.15 s of the next line (the engine's colour ghosts lag)
+  and a transition into the next line, which shows both. A transition replaces the entrance after it:
+  to see a pinned `enter`, pin `"transitionOut": "none"` on the line before (`validate` says so).
+- A line's own `"seed"` re-rolls the parts that are not pinned — and usually later lines too (`validate`
+  lists them). Parts of sets switched off in `"parts"` can be pinned all the same.
+
+## lyric-over-art — lyrics over an illustration or a light picture
+
+Keep the lyric engine from covering the picture: no cards, plates, slates, 3D boxes or interface gimmicks
+(`deny` with named lists), calm parts only (`moods`), and dark text for a light picture (`schemes`).
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "art", "type": "visual", "clips": [
+      { "id": "illustration", "type": "image", "src": "media/photo.jpg", "start": 0, "duration": 8, "fit": "cover",
+        "scale": [{ "t": 0, "v": 1.04 }, { "t": "end", "v": 1.1 }] }
+    ] },
+    { "id": "lyrics", "type": "visual", "clips": [
+      { "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 8, "look": "sakura", "seed": 7,
+        "lyrics": "[00:00.50]第一句歌词\n[00:03.20]第二句歌词\n[00:05.60]The third line",
+        "deny": ["@opaque", "@slates", "@3d", "@ui"], "moods": ["calm", "emotional", "editorial"],
+        "schemes": "dark-text", "fx": { "hud": "off" } }
+    ] }
+  ]
+}
+```
+
+```sh
+ave list lyric-parts @opaque              # what a named list holds (cards, plates, full-frame transitions …)
+ave validate film.json                    # a style without dark-text schemes, a category left empty: warned
+ave frame film.json --sheet auto -o out/art.png
+```
+
+On a dark picture use `"schemes": "light-text"`. A part you want anyway can still be pinned on a line
+(`lines`): `deny` and `moods` only steer the engine's random picks.
+
+## lyric-two-looks — one song, two lyric looks
+
+Verse in one style, chorus in another, from the same lyrics file. Each clip: `offset` = its start, and
+`"range": "clip"` — it shows the lines that start while it is on, each to its end; none is cut or shown
+twice. Put the boundary where a line starts (`ave lyric show` lists the times).
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "bg", "type": "visual", "clips": [
+      { "id": "plate", "type": "video", "src": "media/clip2.mp4", "start": 0, "duration": 8, "muted": true,
+        "filters": [{ "type": "brightness", "value": 0.5 }] }
+    ] },
+    { "id": "lyrics", "type": "visual", "clips": [
+      { "id": "verse", "type": "lyricMotion", "start": 0, "duration": 5.6, "offset": 0, "range": "clip", "look": "noir",
+        "lyrics": "[00:00.50]第一句歌词\n[00:03.20]第二句歌词\n[00:05.60]The third line\n[00:07.00]The last line" },
+      { "id": "chorus", "type": "lyricMotion", "start": 5.6, "duration": 2.4, "offset": 5.6, "range": "clip", "look": "magenta",
+        "lyrics": "[00:00.50]第一句歌词\n[00:03.20]第二句歌词\n[00:05.60]The third line\n[00:07.00]The last line" }
+    ] }
+  ]
+}
+```
+
+With a `lyricsFile`, every clip names the same file. `{ "fromLine": 12, "toLine": 30 }` or `{ "from": 30.5,
+"to": 70 }` (lyric seconds) take a span instead. A line that runs past its clip's end is named by `validate`
+with the fix.
+
+## lyric-vertical — lyrics in a 9:16 film, the middle free
+
+`"centerFree": true` keeps the lyrics in two bands, the middle free for a face or a figure (measured: 0–1 %
+of the lyric pixels in the middle third, against ~50 % without). The bands sit in the top and bottom thirds,
+partly under a feed's interface — so the clip gets a 9:16 box inside the safe area (x 60–930, y 250–1520);
+it draws only inside its box.
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1080, "height": 1920, "fps": 30 },
+  "tracks": [
+    { "id": "bg", "type": "visual", "clips": [
+      { "id": "plate", "type": "video", "src": "media/clip.mp4", "start": 0, "duration": 8, "muted": true,
+        "crop": { "aspect": "box" }, "filters": [{ "type": "brightness", "value": 0.55 }] }
+    ] },
+    { "id": "lyrics", "type": "visual", "clips": [
+      { "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 8, "look": "crimson", "seed": 13,
+        "aspect": "9:16", "centerFree": true, "centerDir": "tb", "size": [714, 1270], "position": [495, 885],
+        "fx": { "hud": "off" }, "lyrics": "[00:00.50]第一句歌词\n[00:03.20]第二句歌词\n[00:05.60]第三句歌词" }
+    ] },
+    { "id": "hook", "type": "visual", "clips": [
+      { "id": "title", "type": "text", "text": "歌名 Song Title", "start": 0, "duration": 2.5, "fadeOut": 0.4,
+        "fontSize": 72, "fontWeight": 800, "position": [495, 960], "shadow": { "color": "#000000b0", "blur": 16 } }
+    ] }
+  ]
+}
+```
+
+The song title sits in the free middle at frame 0 (the cover) and leaves before the lyrics fill the bands.
+
+`"centerDir": "lr"` puts the bands left and right (narrow columns: short lines read best).
+`ave layout film.json --every 1` checks readability; `ave frame film.json --time 0 -o out/cover.png` the cover.
 
 ## still-mv — one picture carries a song
 

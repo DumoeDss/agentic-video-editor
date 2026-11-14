@@ -894,7 +894,6 @@ await step('round-3 examples (groups/comp, paths, masks, effects, text, beats, r
  * blob storage). Three outcomes kept apart: a reading (`mb`, may be 0), no such process right now
  * (`none`: Chrome not started yet, or between batches), and a failed query (`failed`: PowerShell/WMI
  * errors, timeouts, output that is not a number) — retried twice before it counts as failed.
- * "Ours": the browser's profile is inside this checkout (its temp folder; any folder name, a worktree too).
  */
 type MemSample = { kind: 'mb'; mb: number } | { kind: 'none' } | { kind: 'failed'; error: string };
 function browserProcessMB(): MemSample {
@@ -906,6 +905,7 @@ function browserProcessMB(): MemSample {
       [
         '-NoProfile',
         '-Command',
+        // the render browsers of THIS checkout: their profile is inside it (its .cache/tmp; any folder name: a git worktree too)
         `$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape('${ours}') -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { [int]($_.PrivatePageCount/1MB) }; 'end'`,
       ],
       { encoding: 'utf8', windowsHide: true, timeout: 20000 },
@@ -2876,6 +2876,7 @@ await (await import('./acceptance-color.ts')).colorSteps(step);
 
 // lyric motion clips (docs/lyric-motion.md): their checks live in scripts/acceptance-lyric.ts
 await (await import('./acceptance-lyric.ts')).lyricSteps(step);
+await (await import('./acceptance-lyric.ts')).lyricPartsSteps(step);
 
 await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {
   const base = 'out/compat/baseline-keep.json';
