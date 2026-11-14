@@ -4,6 +4,22 @@ For people who use ave: what is new, and what behaves differently. **⚠** marks
 existing project, script or habit work differently. Commands are written `ave …` (`node ave.mjs …`
 without installing).
 
+## 2.1 — unreleased
+
+### ⚠ Behaves differently
+
+- **Lyric motion: lines that are not lyrics are left out.** LRC files of music players (e.g. NetEase
+  Cloud Music) start with their credits as JSON lines (`{"t":0,"c":[…]}`) — they were drawn as lyrics.
+  JSON lines, credit lines (`作词 : …`, `Composer: …`, also with a time stamp) and header tags the engine
+  does not read (`[length:…]`, `[re:…]`, …) are now given to the engine as comments; `validate` names them
+  in one **note**. A bare time stamp (`[00:25.565]`, no text) was a warning per line; it is now part of that
+  note (the engine has always ignored it). Lyrics without such lines are given to the engine unchanged.
+
+### Fixed
+
+- Lyric motion: three-digit fractions in time stamps (`[00:03.516]`) are documented and tested; lines
+  written out of time order are shown in time order (docs/lyric-motion.md, "Lyric syntax").
+
 ## 2.0.0 — the next tagged version (after the last color grading stage)
 
 ### ⚠ Behaves differently

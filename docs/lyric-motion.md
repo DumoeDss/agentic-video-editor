@@ -92,6 +92,25 @@ lyric|small note                  an annotation shown with the line
 [interlude 8]                     8 s without lyrics (backgrounds and decorations only)
 ```
 
+Time stamps may have no, one, two or three digits after the point (`[01:23]`, `[01:23.4]`,
+`[01:23.45]`, `[01:23.456]`). Lines are shown in time order, whatever order they are written in.
+
+**LRC files of music players** (e.g. NetEase Cloud Music) can be used as they are. Lines that are not
+lyrics are left out — the engine is given them as comments, so every other line keeps its line number:
+
+| left out | example |
+|---|---|
+| a JSON object on a line of its own (the player's credits) | `{"t":0,"c":[{"tx":"作词: "},{"tx":"…"}]}` |
+| a credit line, with or without a time stamp | `[00:00.00] 作曲 : …`, `编曲：…`, `Composer: …` |
+| a header tag the engine does not read | `[length:03:45]`, `[re:…]`, `[ve:…]`, `[au:…]`, `[tool:…]` |
+| a time stamp without text (players mark the end of a line that way; the engine ignores it) | `[00:25.565]` |
+
+They are not problems: `validate` names them in one note (stderr after the `ok` line, `notes` in `--json`):
+
+```
+note: tracks[0].clips[0].lyricsFile: song.lrc left out, not lyrics: 3 JSON lines (lines 1–3); 8 bare time stamps (lines 15, 20, 29, …) — …
+```
+
 Lines without a time stamp get estimated times (between the stamped lines around them; ~1–5 s by
 length). Problems are reported with the line number (of the file for `lyricsFile`):
 

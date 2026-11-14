@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { base, check } from './helpers.ts';
-import { checkLyrics, fmtStamp, setLineTime } from '../src/core/lyrics.ts';
+import { checkLyrics, cleanLyrics, fmtStamp, setLineTime, skippedNote } from '../src/core/lyrics.ts';
 import { aspectFor, engineProject } from '../src/server/lyric-clips.ts';
 import { locateEngine, readToolConfig, ENGINE_ENV } from '../src/server/lyric-engine.ts';
 import { familiesOf } from '../src/server/system-fonts.ts';
@@ -36,7 +37,9 @@ test('checkLyrics: errors and warnings carry the line number', () => {
   assert.match(by(2)[0], /^error:malformed time stamp/);
   assert.match(by(3)[0], /^error:unclosed emphasis/);
   assert.match(by(4)[0], /^warning:time \[00:03.00\] is earlier/);
-  assert.match(by(5)[0], /^warning:a time stamp without lyric/);
+  // a bare time stamp is not a problem: left out (one note), like the engine does
+  assert.deepEqual(by(5), []);
+  assert.deepEqual(r.skipped.map((x) => [x.row, x.kind]), [[5, 'empty']]);
   assert.match(by(6)[0], /^warning:"\[Chorus\]" is not a time/);
   assert.match(by(7)[0], /^warning:"<00:07.10>" in the middle/);
   assert.match(by(8)[0], /^warning:"\[offset:…\]" is not applied/);
@@ -45,6 +48,49 @@ test('checkLyrics: errors and warnings carry the line number', () => {
   const i = checkLyrics('[00:01.00]a\n[00:04.00][interlude 8]\n[00:12.00]b');
   assert.deepEqual(i.issues, []);
   assert.equal(i.lines[1].interlude, true);
+});
+
+// the shape of music players' LRC files (NetEase Cloud Music): JSON credit lines first, three-digit
+// fractions, bare time stamps marking the end of a line (some earlier than the line before), credits
+// with a time stamp, header tags the engine does not read. Sample text written for this test.
+const PLAYER_LRC = [
+  '{"t":0,"c":[{"tx":"作词: "},{"tx":"A","li":"http://example.invalid/a.jpg","or":"orpheus://nm/artist/home?id=1"}]}',
+  '{"t":322,"c":[{"tx":"作曲: "},{"tx":"B"}]}',
+  '[length:03:21]',
+  '[00:00.000] 作曲 : B',
+  '[00:00.966]朝の光が窓に落ちる',
+  '[00:03.516]まだ眠い街を歩いて',
+  '[00:07.049]青い空へ手を伸ばした',
+  '[00:06.565]',
+  '[00:11.066]Morning comes again',
+  '[00:10.900]',
+  '',
+].join('\r\n');
+
+test('player LRC files: JSON / credit / tag lines and bare time stamps are left out, 3-digit fractions read, no problems reported', () => {
+  const r = checkLyrics(PLAYER_LRC);
+  assert.deepEqual(r.issues, []);
+  assert.deepEqual(r.lines.map((l) => [l.row, l.text, l.times]), [
+    [5, '朝の光が窓に落ちる', [0.966]],
+    [6, 'まだ眠い街を歩いて', [3.516]],
+    [7, '青い空へ手を伸ばした', [7.049]],
+    [9, 'Morning comes again', [11.066]],
+  ]);
+  assert.deepEqual(r.skipped.map((x) => [x.row, x.kind]), [[1, 'json'], [2, 'json'], [3, 'tag'], [4, 'credit'], [8, 'empty'], [10, 'empty']]);
+  assert.equal(
+    skippedNote(r.skipped),
+    'left out, not lyrics: 2 JSON lines (lines 1–2); 1 credit line (line 4); 1 header tag the engine does not read (line 3); 2 bare time stamps (lines 8, 10) — ' +
+      'JSON lines are the credits of music players’ LRC files; the engine ignores time stamps without text (an instrumental part is written [interlude 8])',
+  );
+  // the engine's text: those lines become comments, every line keeps its number and its line ending
+  const c = cleanLyrics(PLAYER_LRC);
+  const rows = c.text.split('\r\n');
+  assert.equal(rows.length, PLAYER_LRC.split('\r\n').length);
+  assert.deepEqual(rows.slice(0, 5), ['#', '#', '#', '#', '[00:00.966]朝の光が窓に落ちる']);
+  assert.equal(rows[7], '[00:06.565]');
+  // text without such lines: the very same string (old projects give the engine exactly what they did)
+  for (const t of [LYR, '[00:01.00]a\n[00:02.00]b', '{not json} is a lyric']) assert.equal(cleanLyrics(t).text, t);
+  assert.deepEqual(checkLyrics('{not json} is a lyric').skipped, []);
 });
 
 test('setLineTime: rewrites only that stamp (the k-th of a row), keeps the rest and the line endings', () => {
@@ -173,6 +219,31 @@ test('loader: a valid clip gets the engine module (CPU only), its parameters and
   // projects without lyric clips: no engine work at all
   const plain = await loadProject(write(dir, 'plain.json', base([{ type: 'color', start: 0, duration: 1, color: '#000' }])));
   assert.equal(plain.project!.lyricEngine, undefined);
+});
+
+test('loader: an LRC file of a music player — the engine gets no credit / JSON lines, lines in time order, one note for what was left out', { skip: !engine && 'no local JIZURA engine found' }, async () => {
+  const dir = tmpDir();
+  fs.writeFileSync(path.join(dir, 'player.lrc'), PLAYER_LRC);
+  const f = write(dir, 'player.json', base([{ type: 'lyricMotion', id: 'l', start: 0, duration: 14, lyricsFile: 'player.lrc' }]));
+  const r = await loadProject(f);
+  assert.equal(r.ok, true, JSON.stringify(r.issues));
+  assert.deepEqual(r.issues.filter((i) => i.path.startsWith('tracks[0].clips[0].lyrics')), []);
+  const c = r.project!.tracks[0].clips[0];
+  assert.deepEqual(c.props.lyricInfo.lines.map((l: any) => [l.row, l.text, l.stamp]), [
+    [5, '朝の光が窓に落ちる', 0.966],
+    [6, 'まだ眠い街を歩いて', 3.516],
+    [7, '青い空へ手を伸ばした', 7.049],
+    [9, 'Morning comes again', 11.066],
+  ]);
+  assert.ok(!/"t":|作词|作曲|length/.test(c.props.params.lyrics), c.props.params.lyrics);
+  assert.deepEqual(r.project!.notes!.map((n) => n.path), ['tracks[0].clips[0].lyricsFile']);
+  assert.match(r.project!.notes![0].message, /^player\.lrc left out, not lyrics: 2 JSON lines \(lines 1–2\); 1 credit line \(line 4\)/);
+  // validate prints it as a note (exit 0, nothing on stdout but "ok")
+  const v = spawnSync(process.execPath, ['ave.mjs', 'validate', f, '--no-audio-check'], { encoding: 'utf8', windowsHide: true });
+  assert.equal(v.status, 0, v.stderr);
+  assert.match(v.stderr, /^note: tracks\[0\]\.clips\[0\]\.lyricsFile: player\.lrc left out, not lyrics:/m);
+  // no warning or error about the lyrics (a font warning of the style may come: not about the text)
+  assert.doesNotMatch(v.stderr, /player\.lrc line|(warning|error): tracks\[0\]\.clips\[0\]\.lyrics/);
 });
 
 test('tool config: lyricEngine path relative to the file; problems reported', () => {

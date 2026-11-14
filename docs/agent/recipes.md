@@ -606,6 +606,10 @@ A designed card instead: the built-in title components `card-bars`, `card-data`,
 }
 ```
 
+Lyrics from a music player's `.lrc` file (credits as JSON lines, `作词 : …` lines, bare time stamps,
+three-digit fractions): point `"lyricsFile"` at it as it is — do not clean it by hand. Lines that are not
+lyrics are left out; `ave validate` names them in a `note:` line (not a warning).
+
 Without the engine: one text clip per line, on the line's time, with a text animation.
 
 ```jsonc clip

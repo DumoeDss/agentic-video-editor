@@ -188,6 +188,8 @@ export interface RProject {
   network?: 'report' | 'offline' | 'allow';
   /** lyric motion clips: the local text-motion engine found for them (styles for the editor) */
   lyricEngine?: { version: string; root: string; styles: Array<{ key: string; name: string; desc: string }>; fontKeys: string[] };
+  /** not problems, worth knowing (validate prints them as notes): e.g. lines of a lyrics file that are not lyrics */
+  notes?: Array<{ path: string; message: string }>;
 }
 
 export type MediaNeed =

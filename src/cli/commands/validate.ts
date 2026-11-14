@@ -23,6 +23,11 @@ export function portabilityNotes(p: RProject): string[] {
   ];
 }
 
+/** Notes the loader left on the project (e.g. lines of a lyrics file that are not lyrics), "path: message". */
+export function projectNotes(p: RProject): string[] {
+  return (p.notes ?? []).map((n) => (n.path ? `${n.path}: ${n.message}` : n.message));
+}
+
 export const usage = 'ave validate <project.json> [--no-audio-check] [--json]';
 
 /** Audio loudness / clipping warnings for a valid project (cached; the mix is computed once per change). */
@@ -65,7 +70,7 @@ export async function validateCmd(argv: string[]): Promise<number> {
       warnings,
       summary: load.project ? { width: load.project.width, height: load.project.height, fps: load.project.fps, duration: load.project.duration, frames: load.project.frameCount } : null,
       audio,
-      notes: load.project ? portabilityNotes(load.project) : [],
+      notes: load.project ? [...projectNotes(load.project), ...portabilityNotes(load.project)] : [],
     });
     return load.ok ? EXIT.OK : EXIT.INVALID;
   }
@@ -75,6 +80,6 @@ export async function validateCmd(argv: string[]): Promise<number> {
     return EXIT.INVALID;
   }
   out(`ok: ${load.file} — ${summary(load.project!)}${warnings.length ? `, ${warnings.length} warning(s)` : ''}`);
-  for (const n of portabilityNotes(load.project!)) err(`note: ${n}`);
+  for (const n of [...projectNotes(load.project!), ...portabilityNotes(load.project!)]) err(`note: ${n}`);
   return EXIT.OK;
 }
