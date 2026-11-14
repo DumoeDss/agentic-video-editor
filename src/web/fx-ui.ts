@@ -17,6 +17,9 @@ import { categoryText, itemText, paramText, t as tx, valueText, varLabelText, va
 import { TEXT_ANIMATIONS, type TextAnimationPreset } from '../presets/text-animations.ts';
 import { GRADE_PRESETS } from '../presets/grade-presets.ts';
 import { gradeInto } from './color/stack-tools.ts';
+import { animTimes, catLabel, loadCatalog, partName, partPictures, pinOnSelected, previewClip, setLabel, stillTime } from './lyric-parts-ui.ts';
+import type { PartInfo } from '../server/lyric-catalog.ts';
+import { CAT_KEYS, type CatKey } from '../core/lyric-parts.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -51,7 +54,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
 /** The kinds of things in the library: built-in transitions and effects, imported components (HTML-clip presets). */
-export type FxKind = 'transition' | 'effect' | 'textAnim' | 'title' | 'component' | 'grade';
+export type FxKind = 'transition' | 'effect' | 'textAnim' | 'title' | 'component' | 'grade' | 'lyricPart';
 export const DRAG_TYPE: Record<FxKind, string> = {
   transition: 'application/x-ave-transition',
   effect: 'application/x-ave-effect',
@@ -61,6 +64,8 @@ export const DRAG_TYPE: Record<FxKind, string> = {
   component: 'application/x-ave-component',
   // grade presets are applied with a click (docs/color.md, "Presets")
   grade: 'application/x-ave-grade',
+  // parts of lyric motion clips are pinned on a line with a click (docs/lyric-motion.md, "Parts of a line")
+  lyricPart: 'application/x-ave-lyricpart',
 };
 
 /** grade presets of the library: the layers by id (built-in ones; the project's and the library's are added when listed) */
@@ -256,6 +261,8 @@ interface Item {
   def: TransitionDef | EffectDef | { name: string; description: string; category?: string; gpu?: boolean };
   /** kind "component": what the server listed */
   comp?: ComponentItem;
+  /** kind "lyricPart": the part as the engine lists it */
+  part?: PartInfo;
 }
 
 export function createLibrary(host: FxHost, root: HTMLElement) {
@@ -303,6 +310,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     ['title', tx('lib.titles')],
     ['component', tx('lib.components')],
     ['grade', tx('lib.grades')],
+    ['lyricPart', tx('lib.lyricParts')],
   ];
   // imported components (the project's and this machine's library), listed by the server
   let lastComps = '';
@@ -344,6 +352,16 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       /* no server */
     }
   })();
+  // the parts of lyric motion clips: from the user's local engine (only under their own chip: 1,715 of them)
+  let lyricError = '';
+  void loadCatalog().then((cat) => {
+    if ('error' in cat) {
+      lyricError = cat.error;
+      return;
+    }
+    for (const part of cat.parts) items.push({ kind: 'lyricPart', def: { name: part.id, description: [part.name, part.en, part.zh, setLabel(part), ...part.tags].filter(Boolean).join(' '), category: part.category }, part });
+    if (kind === 'lyricPart') fill();
+  });
   for (const [k, lbl] of kindBtns) {
     const b = el('button', `chip${k === kind ? ' on' : ''}`, lbl);
     b.dataset.kind = k;
@@ -386,7 +404,9 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
   };
 
   const shownText = (it: Item) =>
-    it.kind === 'transition' || it.kind === 'effect'
+    it.part
+      ? { name: partName(it.part), desc: `${it.part.id} · ${setLabel(it.part)}` }
+      : it.kind === 'transition' || it.kind === 'effect'
       ? itemText(it.kind, it.def.name, it.def.description)
       : it.kind === 'textAnim'
         ? itemText('textAnimation', it.def.name, it.def.description)
@@ -402,12 +422,12 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
   function fill() {
     const q = search.value.trim().toLowerCase();
     // search in both languages: the id, the description, the shown name and category
-    const visible = items.filter((it) => (kind === 'all' || it.kind === kind) && (!q || `${it.def.name} ${it.def.description} ${it.def.category ?? ''} ${shownName(it)} ${shownDesc(it)} ${categoryText(it.def.category ?? 'basic')}`.toLowerCase().includes(q)));
+    const visible = items.filter((it) => (kind === 'all' ? it.kind !== 'lyricPart' : it.kind === kind) && (!q || `${it.def.name} ${it.def.description} ${it.def.category ?? ''} ${shownName(it)} ${shownDesc(it)} ${categoryText(it.def.category ?? 'basic')}`.toLowerCase().includes(q)));
     // category chips of what is visible
     cats.innerHTML = '';
-    const catNames = [...new Set(visible.map((it) => it.def.category ?? 'basic'))].sort();
+    const catNames = [...new Set(visible.map((it) => it.def.category ?? 'basic'))].sort((a, b) => (kind === 'lyricPart' ? (CAT_KEYS as string[]).indexOf(a) - (CAT_KEYS as string[]).indexOf(b) : a < b ? -1 : a > b ? 1 : 0));
     for (const c of ['all', ...catNames]) {
-      const b = el('button', `chip small${c === cat ? ' on' : ''}`, c === 'all' ? tx('lib.allCats') : categoryText(c));
+      const b = el('button', `chip small${c === cat ? ' on' : ''}`, c === 'all' ? tx('lib.allCats') : kind === 'lyricPart' && (CAT_KEYS as string[]).includes(c) ? catLabel(c as CatKey) : categoryText(c));
       b.onclick = () => {
         cat = c;
         fill();
@@ -420,8 +440,17 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     for (const it of shown) {
       if (it.kind !== lastKind) {
         const n = shown.filter((x) => x.kind === it.kind).length;
-        list.append(el('div', 'libsec', tx(it.kind === 'transition' ? 'lib.secTransitions' : it.kind === 'effect' ? 'lib.secEffects' : it.kind === 'textAnim' ? 'lib.secTextAnims' : it.kind === 'title' ? 'lib.secTitles' : it.kind === 'grade' ? 'lib.secGrades' : 'lib.secComponents', { n })));
+        list.append(el('div', 'libsec', tx(it.kind === 'transition' ? 'lib.secTransitions' : it.kind === 'effect' ? 'lib.secEffects' : it.kind === 'textAnim' ? 'lib.secTextAnims' : it.kind === 'title' ? 'lib.secTitles' : it.kind === 'grade' ? 'lib.secGrades' : it.kind === 'lyricPart' ? 'lib.secLyricParts' : 'lib.secComponents', { n })));
+        if (it.kind === 'lyricPart') {
+          const note = el('div', 'note', previewClip(host.project()) ? tx('lib.lyricPartsHint') : tx('lib.lyricPartsNoClip'));
+          note.style.gridColumn = '1 / -1';
+          list.append(note);
+        }
         lastKind = it.kind;
+      }
+      if (it.part) {
+        list.append(lyricPartCard(it.part, shownName(it)));
+        continue;
       }
       if (it.comp) {
         list.append(componentCard(it.comp, shownName(it), shownDesc(it)));
@@ -454,7 +483,7 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
       card.onclick = (e) => (it.kind === 'textAnim' ? void applyTextAnimToSelection(it.def.name) : it.kind === 'grade' ? void applyGradeToSelection(it.def.name, shownName(it), e.shiftKey) : void applyToSelection(host, it.kind, it.def.name));
       list.append(card);
     }
-    if (!shown.length) list.append(el('div', 'note', kind === 'component' ? tx('lib.noComponents') : tx('lib.nothing')));
+    if (!shown.length) list.append(el('div', 'note', kind === 'component' ? tx('lib.noComponents') : kind === 'lyricPart' && lyricError ? tx('lib.lyricPartsNoEngine', { msg: lyricError }) : tx('lib.nothing')));
     // i18n-keys: lib.secTextAnims, lib.secTitles
   }
   /** an imported component: its poster (rendered at import); drag onto a picture track, click: at the playhead */
@@ -503,6 +532,70 @@ export function createLibrary(host: FxHost, root: HTMLElement) {
     };
     return card;
   }
+  /**
+   * A part of lyric motion clips: a still picture when it scrolls into view, a short loop on hover — drawn
+   * by the engine module of a lyric clip of the project, on demand, cached (src/web/lyric-parts-ui.ts).
+   * Click: pin it on the line selected in the inspector (Shift on a decoration: add it to the line's).
+   */
+  function lyricPartCard(part: PartInfo, shown: string): HTMLElement {
+    const card = el('div', 'fxitem');
+    card.dataset.kind = 'lyricPart';
+    card.dataset.type = part.id;
+    card.title = `${shown} (${part.id})
+${[part.name, part.en, part.zh].filter(Boolean).join(' / ')}
+${catLabel(part.category)} · ${setLabel(part)}${part.tags.length ? ` · ${part.tags.join(' ')}` : ''}
+${tx('lib.lyricPartClick')}`;
+    const cv = el('canvas', 'thumb') as HTMLCanvasElement;
+    cv.width = TW;
+    cv.height = TH;
+    const g = cv.getContext('2d')!;
+    const show = (url: string) => {
+      if (!url) return;
+      const im = new Image();
+      im.onload = () => g.drawImage(im, 0, 0, TW, TH);
+      im.src = url;
+    };
+    const pics = (times: number[]) => {
+      const p = host.project();
+      const c = previewClip(p);
+      return p && c ? partPictures(p, c, part.category, part.id, times, TW * 2, TH * 2) : Promise.resolve([] as string[]);
+    };
+    const still = () => void pics([stillTime(part.category)]).then((u) => show(u[0] ?? '')).catch(() => {});
+    partIo.observe(cv);
+    (cv as any).__still = still;
+    let hover = false;
+    let timer = 0;
+    card.onmouseenter = () => {
+      hover = true;
+      void pics(animTimes()).then((urls) => {
+        if (!hover || !urls.length) return;
+        let i = 0;
+        const step = () => {
+          if (!hover) return;
+          show(urls[i++ % urls.length]);
+          timer = window.setTimeout(step, 200);
+        };
+        step();
+      }).catch(() => {});
+    };
+    card.onmouseleave = () => {
+      hover = false;
+      clearTimeout(timer);
+      still();
+    };
+    const name = el('div', 'fxname', shown);
+    name.append(el('span', 'fxtag', setLabel(part)));
+    card.append(cv, name);
+    card.onclick = (e) => void pinOnSelected(host, part.category, part.id, e.shiftKey);
+    return card;
+  }
+  const partIo = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      partIo.unobserve(en.target);
+      (en.target as any).__still?.();
+    }
+  });
   /** click on a grade preset: it becomes the grade of the selected clip (Shift: added after its layers) */
   async function applyGradeToSelection(id: string, shown: string, append: boolean) {
     const c = host.selectedClip();

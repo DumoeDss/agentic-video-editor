@@ -1895,7 +1895,7 @@ export function createEditorUI(host: EditorHost) {
   };
   let library: ReturnType<typeof createLibrary> | null = null;
   // lyric motion clips (src/web/lyric-ui.ts)
-  const lyricHost: LyricHost = { project: () => p, playT: () => playT(), seek: (f) => host.seek(f), toast: (m, err) => host.toast(m, err), commit, redraw: () => redrawAll() };
+  const lyricHost: LyricHost = { project: () => p, playT: () => playT(), seek: (f) => host.seek(f), toast: (m, err) => host.toast(m, err), commit, redraw: () => redrawAll(), rerender: () => renderInspector() };
   // the side panel: Inspector | Library
   for (const [tab, panel] of [
     ['tabinsp', 'insp'],

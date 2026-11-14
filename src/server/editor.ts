@@ -16,6 +16,7 @@ import { sha1 } from './probe.ts';
 import { handleComponents } from './components.ts';
 import { handleGradePresets } from './grade-presets.ts';
 import { handleNewProject } from './new-project.ts';
+import { handleLyricParts } from './lyric-parts-api.ts';
 import type { RProject } from '../core/types.ts';
 
 interface Entry {
@@ -193,6 +194,7 @@ export function createEditor(host: EditorHost) {
       if (req.method === 'POST' && p === '/api/mix') return json(res, 200, await mix(await readBodyJson(req))), true;
       if (p.startsWith('/api/components') && (await handleComponents(req, res, p, file))) return true;
       if (p === '/api/grade-presets' && (await handleGradePresets(req, res, p, file))) return true;
+      if (handleLyricParts(req, res, p)) return true;
       if ((p === '/api/templates' || p === '/api/new') && (await handleNewProject(req, res, p, file))) return true;
       let m = /^\/api\/monitorwav\/([0-9a-f]+)$/.exec(p);
       if (req.method === 'GET' && m) {

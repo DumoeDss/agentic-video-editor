@@ -6,6 +6,7 @@
 import { checkLyrics, setLineTime } from '../core/lyrics.ts';
 import type { RClip, RProject } from '../core/types.ts';
 import { t as tx, type MessageKey } from '../i18n/index.ts';
+import { partsSection } from './lyric-parts-ui.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -19,6 +20,8 @@ export interface LyricHost {
   commit(ops: Op[], label: string): Promise<void>;
   /** redraw the timeline */
   redraw(): void;
+  /** build the inspector again (the selected line of "Parts per line" changed) */
+  rerender?(): void;
 }
 
 interface LineInfo {
@@ -298,6 +301,8 @@ export function lyricSection(h: LyricHost, c: RClip, field: (lbl: string, input:
   }
   const wrap = el('div');
   wrap.append(sec, lsec);
+  // the parts of each line, pinned or not (src/web/lyric-parts-ui.ts)
+  if (eng) wrap.append(partsSection(h, c, () => h.rerender?.()));
   return wrap;
 }
 

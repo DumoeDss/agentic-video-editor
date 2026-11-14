@@ -2874,6 +2874,7 @@ await (await import('./acceptance-color.ts')).colorSteps(step);
 
 // lyric motion clips (docs/lyric-motion.md): their checks live in scripts/acceptance-lyric.ts
 await (await import('./acceptance-lyric.ts')).lyricSteps(step);
+await (await import('./acceptance-lyric.ts')).lyricPartsSteps(step);
 
 await step('backward compatibility: every frame of the existing projects is pixel-identical to the pre-change baseline', () => {
   const base = 'out/compat/baseline-keep.json';
