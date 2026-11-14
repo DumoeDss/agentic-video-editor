@@ -135,6 +135,20 @@ const lyricMotion: ClipTypeDef = {
      * "layout": "vcols", … }]. ave list lyric-parts lists the parts, ave lyric show what each line got
      */
     lines: z.array(lyricLineSchema).optional(),
+    /** parts random picks must not use: part ids, "category:pattern" (* = anything; "*:pattern" any category), named lists "@opaque" "@slates" "@3d" "@ui" */
+    deny: z.array(z.string().min(1)).optional(),
+    /** random picks only from parts tagged with one of these moods (the engine's tags; ave list lyric-parts shows them) */
+    moods: z.array(z.string().min(1)).min(1).optional(),
+    /** the colour schemes of the style the clip may use: "dark-text", "light-text", or their indices */
+    schemes: z.union([z.enum(['dark-text', 'light-text']), z.array(z.number().int().min(0)).min(1)]).optional(),
+    /** the lines this clip shows: "clip" = those that start while it is on; or { from, to } lyric seconds; or { fromLine, toLine } (as ave lyric show numbers them) */
+    range: z
+      .union([
+        z.literal('clip'),
+        obj({ from: z.number().optional(), to: z.number().optional() }),
+        obj({ fromLine: z.number().int().min(1).optional(), toLine: z.number().int().min(1).optional() }),
+      ])
+      .optional(),
   }),
   needs(clip, local) {
     return clip.asset ? [{ kind: 'module', asset: clip.asset, clip: clipKey(clip), time: local }] : [];

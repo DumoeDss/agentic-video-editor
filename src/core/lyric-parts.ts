@@ -133,13 +133,17 @@ export interface PlanPatch {
   decor?: Array<{ line: number; k: number; ids: string[]; seed: number }>;
   /** the screen effect at the start of a shot (the engine has no override for screen effects) */
   effect?: Array<{ line: number; k: number; id: string }>;
+  /** the colour schemes the cuts may use ("schemes" of the clip): each cut's scheme is mapped into this list */
+  schemes?: number[];
+  /** the lines the clip shows ("range" of the clip): the other lines' cuts and screen events are left out */
+  keep?: { lines: number[]; title: boolean };
 }
 
 const EPS = 1e-6;
 
 /** The shots of engine line `li`: its cuts with lyric text, in time order (the planner's cut index k). */
 export function shotsOf(plan: any, li: number): any[] {
-  return Array.from(plan.cuts as ArrayLike<any>).filter((c) => c.line === li && c.utext != null);
+  return Array.from(plan.cuts as ArrayLike<any>).filter((c) => c.line === li && c.utext != null && !c.ave_outOfRange);
 }
 
 /** Is `fx` a screen effect of the engine's library (picked by its planner), not a built-in accent? */
@@ -163,6 +167,7 @@ export function nextJoin(plan: any, cut: any): { next: any | null; joinable: boo
   const next = i >= 0 && i + 1 < cuts.length ? cuts[i + 1] : null;
   if (!next) return { next: null, joinable: false, why: 'it is the last shot of the lyrics' };
   if (next.layout === 'interlude' || next.utext == null) return { next, joinable: false, why: `a pause follows (${(next.end - next.start).toFixed(1)} s without lyrics)` };
+  if (next.ave_outOfRange) return { next: null, joinable: false, why: 'the next line is not in this clip ("range")' };
   if (Math.abs(cut.end - next.start) >= 0.06) return { next, joinable: false, why: `the next shot starts ${(next.start - cut.end).toFixed(2)} s later` };
   if (next.end - next.start <= 0.5) return { next, joinable: false, why: 'the next shot is shorter than 0.5 s' };
   return { next, joinable: true, why: '' };
@@ -227,6 +232,30 @@ export function applyPlanPatch(J: any, plan: any, patch: PlanPatch | null | unde
       }
     }
     plan.events.sort((a: any, b: any) => a.t - b.t);
+  }
+  if (patch.schemes?.length) {
+    // the schemes the clip may use: every cut's scheme mapped into the list (the same picks, other colours)
+    const ok = patch.schemes;
+    for (const c of plan.cuts as any[]) {
+      c.scheme = ok[(c.scheme | 0) % ok.length];
+      if (c.companion) c.companion.scheme = c.scheme;
+    }
+  }
+  if (patch.keep) {
+    // only the lines in the clip's range, their cuts as the whole lyrics planned them. A cut of another line
+    // stays in its place with no length (never on screen; the cut numbers the engine shows, "CUT 07", and its
+    // look-up of the cut before stay as in the whole plan); its screen events go.
+    const lines = new Set(patch.keep.lines);
+    const owner: WeakMap<object, any> | undefined = plan.evOwner;
+    const isKept = (c: any) => (c.line < 0 ? patch.keep!.title : lines.has(c.line));
+    const kept = new Set((plan.cuts as any[]).filter(isKept));
+    const spans = [...kept].map((c) => [c.start, c.end] as const);
+    plan.events = (plan.events as any[]).filter((e) => {
+      const c = owner?.get(e);
+      if (c) return kept.has(c);
+      return spans.some(([a, b]) => e.t >= a - 0.3 && e.t < b);
+    });
+    plan.cuts = (plan.cuts as any[]).map((c) => (kept.has(c) ? c : Object.assign(Object.create(Object.getPrototypeOf(c)), c, { end: c.start, dur: 0, companion: undefined, ave_outOfRange: true })));
   }
   return plan;
 }

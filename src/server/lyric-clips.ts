@@ -15,8 +15,9 @@ import { fmtSec } from '../core/time.ts';
 import type { AssetInfo, RClip, RProject } from '../core/types.ts';
 import { ENGINE_NAME, engineEntry, engineMeta, howToPoint, locateEngine, lyricBundle, readToolConfig, type EngineMeta } from './lyric-engine.ts';
 import { installedFamilies } from './system-fonts.ts';
-import { resolvePins, type Resolved } from './lyric-pins.ts';
-import type { LineParts, PlanPatch } from '../core/lyric-parts.ts';
+import { resolvePins, type PinIssue, type Resolved } from './lyric-pins.ts';
+import { partSelection, rangeKeep, schemeSubset } from './lyric-select.ts';
+import { applyPlanPatch, type LineParts, type PlanPatch } from '../core/lyric-parts.ts';
 
 export const LYRIC_TYPE = 'lyricMotion';
 
@@ -193,26 +194,45 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     else if (c.aspect && c.aspect !== 'auto' && Math.abs(Math.log(box[0] / box[1] / ASPECTS.find((x) => x[0] === c.aspect)![1])) > 0.01)
       rep.warn(P('aspect'), `"aspect": "${c.aspect}" differs from the clip box ${Math.round(box[0])}×${Math.round(box[1])}: drawn at ${c.aspect}, centred in the box`);
     const project0 = engineProject(c, fps, aspect);
+    const report = (issues: PinIssue[]) => {
+      for (const i of issues) {
+        const p = [...at, ...i.path];
+        if (i.severity === 'note') projectNotes.push({ path: pathToString(p), message: i.message });
+        else (i.severity === 'error' ? rep.error : rep.warn).call(rep, p, i.message);
+      }
+    };
+    // ---- what random picks may use ("deny", "moods"): the engine's own "enabled" map (src/server/lyric-select.ts)
+    const sel = partSelection(J, { ...J.defaultProject(), ...project0 }, c.deny, c.moods);
+    report(sel.issues);
+    if (sel.enabled) project0.enabled = sel.enabled;
     // ---- plan in Node (the page computes the same one): line times for the editor and checks, the fonts
     // it draws with, the parts of every line, and what pinned parts ("lines") need (src/server/lyric-pins.ts)
     const offset: number = c.offset ?? 0;
     const full = enginePlanProject(J, project0, text);
     let pins: Resolved;
     try {
-      pins = resolvePins(J, full, c.lines, offset);
+      pins = resolvePins(J, full, c.lines, offset, sel.off);
     } catch (e) {
       rep.error(lyricsAt, `the engine could not lay out these lyrics: ${(e as Error).message}`);
       continue;
     }
-    for (const i of pins.issues) {
-      const p = [...at, ...i.path];
-      if (i.severity === 'note') projectNotes.push({ path: pathToString(p), message: i.message });
-      else (i.severity === 'error' ? rep.error : rep.warn).call(rep, p, i.message);
-    }
+    report(pins.issues);
     const plan = pins.plan;
+    // ---- colour schemes ("schemes") and the lines this clip shows ("range"): ave's step on the plan
+    const sch = schemeSubset(J, full, c.schemes);
+    report(sch.issues);
+    const rk = rangeKeep(plan, c.range, offset, rc?.duration ?? c.duration ?? Infinity);
+    report(rk.issues);
+    const extra: PlanPatch = { ...(sch.indices ? { schemes: sch.indices } : {}), ...(rk.keep ? { keep: rk.keep } : {}) };
+    if (extra.schemes || extra.keep) {
+      applyPlanPatch(J, plan, extra, full);
+      pins.patch = { ...(pins.patch ?? {}), ...extra };
+    }
+    const kept = rk.keep ? new Set(rk.keep.lines) : null;
+    if (kept) pins.parts = pins.parts.filter((x) => kept.has(x.line));
     // (Array.from: the engine runs in its own vm realm; nothing of it ends up in the project)
-    const lines = Array.from(plan.lines as ArrayLike<any>, (l) => ({ row: (l.src ?? 0) + 1, text: String(l.text ?? ''), start: l.start - offset, end: l.end - offset, stamp: l.lrc ?? null }));
-    if (rc) {
+    const lines = Array.from(plan.lines as ArrayLike<any>, (l) => ({ row: (l.src ?? 0) + 1, text: String(l.text ?? ''), start: l.start - offset, end: l.end - offset, stamp: l.lrc ?? null })).filter((_, i) => !kept || kept.has(i));
+    if (rc && !kept) {
       // lines outside the clip: one warning per clip (showing a part of the lyrics in a clip is normal)
       const after = lines.filter((l) => l.start >= rc.duration - 1e-6);
       const before = lines.filter((l) => l.end <= 1e-6);

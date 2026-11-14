@@ -113,7 +113,7 @@ const sig = (c: any, f: string) => JSON.stringify(f === 'decor' ? c.decor : c[f]
  * Work out the pins of a clip. `project`: the engine project (defaults merged, lyrics included);
  * `offset`: lyric time − clip time. Issues carry paths below the clip.
  */
-export function resolvePins(J: any, project: any, entries: LineEntry[] | undefined, offset: number): Resolved {
+export function resolvePins(J: any, project: any, entries: LineEntry[] | undefined, offset: number, denied?: Set<string>): Resolved {
   const issues: PinIssue[] = [];
   const planWith = (ov: Record<string, any> | null) => J.plan(ov ? { ...project, overrides: ov } : project, null);
   const P0 = planWith(null);
@@ -175,6 +175,7 @@ export function resolvePins(J: any, project: any, entries: LineEntry[] | undefin
           const p = [...where, f, ...(k === 'decor' && Array.isArray(v) ? [j] : [])];
           const bad = idProblem(J, k, String(id));
           if (bad) return issues.push({ path: p, severity: 'error', message: bad });
+          if (denied?.has(`${k}:${id}`)) issues.push({ path: p, severity: 'note', message: `${named(J, k, String(id))} is in "deny" (or not of the clip's "moods"): pinned, it is used anyway — those only limit what the engine picks at random` });
           const closed = closedSets(J, project, k, String(id));
           if (closed.length)
             issues.push({
@@ -215,7 +216,7 @@ export function resolvePins(J: any, project: any, entries: LineEntry[] | undefin
     if (!tech.has(li)) tech.set(li, {});
     return (tech.get(li)![k] ??= {});
   };
-  const patch: Required<PlanPatch> = { decor: [], effect: [] };
+  const patch: { decor: NonNullable<PlanPatch['decor']>; effect: NonNullable<PlanPatch['effect']> } = { decor: [], effect: [] };
   /** pinned values per (line, shot), and where they were written (for messages) */
   const wanted: Array<{ li: number; k: number; cat: CatKey; v: string | string[]; path: Array<string | number> }> = [];
   const transPins: Array<{ li: number; k: number; target: any; v: string; path: Array<string | number> }> = [];

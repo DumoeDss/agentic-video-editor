@@ -74,6 +74,10 @@ Besides the [common fields of visual clips](schema.md#common-fields-of-visual-cl
 | `fontRoles` | `{ display, serif, body }` | – | replace a role's fonts with an engine font key (`mincho_black`, `round`, …; an unknown key lists them) |
 | `glyphRes` | 128…2048 | `768` | resolution limit of glyphs broken into pieces (shatter / assemble effects) |
 | `lines` | array | – | parts pinned on lyric lines: `[{ "text": "<the line>", "enter": "slideL", "layout": "vcols", … }]` — the rest stays random ([Parts of a line](#parts-of-a-line)) |
+| `deny` | array of strings | – | parts random picks must not use: ids, `"layout:kn*"`, `"*:hr*"`, named lists `"@opaque"` `"@slates"` `"@3d"` `"@ui"` ([Choosing what the engine picks](#choosing-what-the-engine-picks)) |
+| `moods` | array of strings | – | random picks only from parts tagged with one of these moods (`calm` `editorial` `emotional` `glitch` `graphic` `horror` `pop`) |
+| `schemes` | `"dark-text"`, `"light-text"`, or `[indices]` | – | the colour schemes of the style the clip may use |
+| `range` | `"clip"`, `{ "from", "to" }` (lyric seconds), `{ "fromLine", "toLine" }` | – | the lines this clip shows: those that **start** in the range ([Several lyric clips in a row](#several-lyric-clips-in-a-row)) |
 
 Lyric motion clips do not loop or stretch: lines past the clip end are not shown (warned), and the
 clip does not end when the lyrics do — give it the length you want.
@@ -254,6 +258,105 @@ drew at the start of each shot of the line (or adds one, at the effect's own str
   at once.
 
 Every change is an ordinary edit of the project file (minimal diff, undo/redo).
+
+### At a time: which line and shot
+
+```
+$ ave lyric show film.json --time 3.0
+00:03.000 (frame 90) · clip "lyric" at 00:03.000 · line #2 "让每一帧都听话" · shot 1 of 2
+    shot 1/2  00:02.600–00:03.959  layout vcols* · enter slideL* · hold drift · exit knDiveGlyph · decor speedCorner · treatment none · background bigChar · camera stepZoom · effect none  → none
+```
+
+Every lyric clip on screen at that time (film time; several `--time`, `--json`). Between two shots (a
+pause) it names the line and says so.
+
+## Choosing what the engine picks
+
+Over an illustration, a light picture or a calm song, some parts do not fit. Three clip fields narrow the
+engine's random picks; pinned parts (`lines`) are used whatever they say.
+
+```jsonc
+{ "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 60, "lyricsFile": "song.lrc", "look": "sakura",
+  "deny": ["@opaque", "@slates", "layout:kn*", "decor:confetti"],
+  "moods": ["calm", "emotional", "editorial"],
+  "schemes": "dark-text" }
+```
+
+**`deny`** — parts random picks must not use, given to the engine as its own "enabled" map (what its random
+picks may use; a category with nothing left falls back to its plain part — `validate` warns). An entry is
+a part id (in every category that has it: `"cut"` is an entrance and an exit), `"<category>:<pattern>"` with
+`*` for anything (`"layout:kn*"`, `"decor:*Bubble*"`), `"*:<pattern>"` (every category), or a named list:
+
+| list | what | in 0.13.0 |
+|---|---|---|
+| `@opaque` | cards, plates, signs, paper, windows, and transitions that fill the frame — they cover the picture under a text layer. Measured: every part whose own preview (the engine's one-part plan, transparent layer, styles noir and paper, three moments) covers ≥ 35 % of the frame with opaque pixels, except where that is the text itself (layout `huge`, exit `knDiveGlyph`, entrance `stamp`). The plain centre layout covers 3.7 % | 87 layouts, 23 transitions |
+| `@slates` | SCENE / CUT / TAKE boards, REC monitors, screenplay slugs, timecodes, data columns (found in the parts' drawing code). The engine's HUD frame (title, REC, line counter) is not a part: `"fx": { "hud": "off" }` | 4 layouts, 2 decorations |
+| `@3d` | faux-3D objects: cubes, cylinders, isometric stacks, a perspective wall, the cube transition | 9 |
+| `@ui` | app / web interface gimmicks: search bar, chat, notifications, browser windows, dialogs, progress bars, cursors, like counters | 25 |
+
+`ave list lyric-parts @opaque` lists what a list holds in your engine (ids another version lacks are left out).
+The lists are curated for JIZURA 0.13.0: parts a later version adds are not in them.
+
+**`moods`** — the engine tags most parts with moods (`calm` `editorial` `emotional` `glitch` `graphic`
+`horror` `pop`; `ave list lyric-parts` shows them per part). With `moods`, random picks use only parts with
+at least one of them; parts without tags (the plain cut, "none") stay. Through the same "enabled" map. (The
+engine's own `mood` project field is read only by its おまかせ randomiser, not by its planner; ave does not
+use it.)
+
+**`schemes`** — every style has 2–4 colour schemes (text and background colours) and switches between them
+line by line. `"dark-text"`: only the schemes with dark text on a light background (a daylight or light
+picture under a text layer); `"light-text"`: light text on a dark background; `[0, 2]`: those indices.
+Each cut keeps the engine's pick of scheme, mapped into the allowed ones (ave's step on the plan: the
+engine has no such setting). Some styles have no dark-text scheme (crimson, hud, transit, mono…): `validate`
+warns and lists the style's schemes; pick another look, or set the text colour with `"colors": { "fg": … }`.
+
+## Several lyric clips in a row
+
+One song, several looks: put lyric motion clips one after another, each with `"offset"` = its start (lyric
+time = film time) and **`"range": "clip"`** — a clip then shows exactly the lines that **start** while it is
+on, each to its end. A line belongs to one clip only: never cut by the clip before, never repeated by the
+next.
+
+```jsonc
+{ "id": "verse", "type": "lyricMotion", "start": 0, "duration": 31.2, "offset": 0, "range": "clip", "lyricsFile": "song.lrc", "look": "noir" },
+{ "id": "chorus", "type": "lyricMotion", "start": 31.2, "duration": 28.8, "offset": 31.2, "range": "clip", "lyricsFile": "song.lrc", "look": "magenta" }
+```
+
+- Put each boundary **where a line starts** (`ave lyric show` lists the times; clip times are whole frames —
+  31.2 s is frame 936 at 30 fps). A line that starts in a clip but runs past its end is cut there, and
+  `validate` names it with the fix: `line #3 "…" starts in this clip (lyric time 00:05.00) but ends 1.50 s
+  after it: lengthen the clip by that, or let the next clip start where the line starts`.
+- The engine plans the whole song for every clip and ave leaves out the other lines (their cuts stay in
+  their place with no length, so the cut numbers the engine draws — "CUT 07" — are those of the whole song).
+  Measured (`test/lyric-select.test.ts`): the first clip gives the same frames as one clip over the whole
+  song; the second the same as the same clip without `range`, except its first moments — the engine's
+  ghost copies or a transition of the line before (up to 0.6 s) are not drawn there, that line being the
+  first clip's. Compared with one clip over the whole song, the second clip's lyric time is clip time +
+  offset: in that measurement 3 single frames of 78 differed where a short effect starts or ends exactly on
+  an animation step (a rounding difference of that sum).
+- Other ranges: `{ "from": 30.5, "to": 70 }` — the lines that start in that lyric time; `{ "fromLine": 12,
+  "toLine": 30 }` — lines #12–#30 as `ave lyric show` numbers them. The same lyrics file serves every clip:
+  no splitting by hand.
+
+## Portrait and keeping the centre free
+
+In a 1080×1920 project the clip takes the 9:16 design (`"aspect": "auto"` or `"9:16"`). `"centerFree": true`
+lays every shot out in two bands around the middle — top and bottom (`"centerDir": "tb"`, default) or left and
+right (`"lr"`, each 34 % of the width) — and the middle keeps only backgrounds and screen effects.
+Measured on the lyric layer alone (`node scripts/lyric-vertical-check.ts`: the Chinese example lyrics,
+crimson, 22 moments; and Japanese, noir):
+
+| | lyric pixels in the centre band | outside the feed safe area (x 60–930, y 250–1520) |
+|---|---|---|
+| no `centerFree` | 55 % / 50 % | 31 % |
+| `"centerDir": "tb"` | 0 % / 1 % | 54 % / 51 % |
+| `"centerDir": "lr"` | 0.5 % / 0 % | 36 % / 24 % |
+| `"tb"` in a 714×1270 box at [495, 885] | (the box's own middle) | **0 %** |
+
+The bands are in the frame's top and bottom thirds — partly where a feed's interface sits. For feeds, give
+the clip a 9:16 box inside the safe area (`"size": [714, 1270], "position": [495, 885]`; the clip draws only
+inside its box). `ave layout --every 1` checks readability as usual. The script writes the frames it measures
+to `out/lyric-vertical/` (`test/lyric-vertical.test.ts` checks the centre band and the safe-area box).
 
 ## Fonts
 

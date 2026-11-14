@@ -16,6 +16,33 @@ export async function lyricPartsList(args: string[], o: { json: boolean; names: 
   }
   const cat = partsCatalog(engine);
   if (o.set !== undefined && !(PART_SETS as readonly string[]).includes(o.set)) throw new UsageError(`--set "${o.set}": the sets are ${PART_SETS.join(', ')}${didYouMean(o.set, [...PART_SETS])}`);
+  // a named list for "deny" (@opaque …): its parts in this engine
+  const named = args.filter((a) => a.startsWith('@'));
+  if (named.length) {
+    const { DENY_LISTS } = await import('../core/lyric-deny-lists.ts');
+    const { denyTargets } = await import('../server/lyric-select.ts');
+    const { engineMeta } = await import('../server/lyric-engine.ts');
+    const J = engineMeta(engine).J;
+    const res: Record<string, unknown> = {};
+    for (const n of named) {
+      const r = denyTargets(J, n);
+      if (r.error) {
+        err(`error: ${r.error}`);
+        return EXIT.INVALID;
+      }
+      const L = DENY_LISTS[n.slice(1)];
+      res[n] = { description: L.en, parts: r.parts };
+      if (!o.json) {
+        out(`${n} — ${L.en} (${L.zh}): ${r.parts.length} parts in this engine, for "deny": ["${n}"]`);
+        for (const c of PART_CATEGORIES) {
+          const ps = r.parts.filter((p) => p.startsWith(`${c.key}:`)).map((p) => p.slice(c.key.length + 1));
+          if (ps.length) out(`  ${c.key} (${ps.length}): ${ps.join(' ')}`);
+        }
+      }
+    }
+    if (o.json) printJson({ engine: cat.engine, lists: res });
+    return EXIT.OK;
+  }
   // positionals: categories, or part ids
   const isCat = (a: string) => (CAT_KEYS as string[]).includes(a);
   const cats = args.filter(isCat);

@@ -38,6 +38,19 @@ without installing).
   another category, a text no line has, a repeated text without `nth`, a pinned part that is not shown and
   why, other lines a line's seed changes; a part of a switched-off set is used anyway (a note).
 
+- **Lyric motion `"deny"` and `"moods"`**: parts the engine's random picks must not use — ids,
+  `"category:pattern"`, `"*:pattern"`, named lists `@opaque` (cards, plates and full-frame transitions,
+  measured), `@slates` (SCENE / CUT boards, REC monitors, timecodes), `@3d`, `@ui`; and only parts with one of
+  these mood tags. Given to the engine as its own "enabled" map. `ave list lyric-parts @opaque` shows a list.
+- **Lyric motion `"schemes"`**: only the colour schemes with dark text (`"dark-text"`, for light pictures),
+  light text, or given indices.
+- **Lyric motion `"range"`**: the lines a clip shows — `"clip"` (those that start while it is on: several
+  clips in a row, one look each, no line cut or shown twice), `{ "from", "to" }` in lyric seconds,
+  `{ "fromLine", "toLine" }`. A line that runs past its clip is named with the fix.
+- `ave lyric show --time <t>`: which line and shot of which lyric clip is on screen, and its parts.
+- Portrait: measured how `centerFree` places the lyrics in 9:16 (`node scripts/lyric-vertical-check.ts`); the
+  bands lie partly outside a feed's safe area — docs/lyric-motion.md shows the 9:16 box inside it.
+
 ### Editor
 
 - **Inspector → Parts per line** (lyric motion clips): every line's parts, pin another one, unpin, pin all
