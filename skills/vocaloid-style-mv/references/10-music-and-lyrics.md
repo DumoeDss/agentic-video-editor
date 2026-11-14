@@ -74,7 +74,8 @@ ave lrc clean lyrics/song.lrc -o lyrics/mv.lrc
   | `[interlude]` | 间奏：前一句不再拖到这里 | 长间奏前 |
 
 - 行标记：`ave lrc markers lyrics/mv.lrc --project film.json` 写入 `l1`、`l2`……，之后 `"@l12"` 就是第 12 句的时间。
-- 文字片段：`ave lrc clips lyrics/mv.lrc --project film.json [--from s --to s] [--track 名字] [--style 样式]
+- 文字片段（没有歌词动效引擎时分镜脚本用 `--text plain` 自己排；`ave lrc clips` 用于附加的对照字幕、或手工排一段）：
+  `ave lrc clips lyrics/mv.lrc --project film.json [--from s --to s] [--track 名字] [--style 样式]
   [--layout bottom|top|center|left|right|vertical] [--lead 0.15]`。每句从“唱出前 0.15 秒”到下一句开始；样式只写
   一次（`lyric` / `lyricEmph` / `lyricKime`，已存在的不覆盖），之后改样式就改了全部句子。
 

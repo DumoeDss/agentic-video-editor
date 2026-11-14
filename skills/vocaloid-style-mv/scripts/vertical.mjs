@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // A 9:16 edit of a 16:9 film — a re-layout, not a crop: the film without its lyrics (a comp clip with
 // "hideTracks") in a band across the middle, a blurred, darkened picture of the film's world behind it, a
-// small title at the top; the lyrics are then set again for the tall frame with
-//   ave lrc clips <lyrics.lrc> --project <vertical.json> --layout vertical
+// small title at the top; the lyrics set again for the tall frame:
+//   - the film's lyric engine clips (lyricMotion) are copied, laid out for 9:16 with the middle kept free
+//     ("centerFree", top and bottom bands: the band with the picture sits between them); the band is 16:9;
+//   - text lyrics: afterwards  ave lrc clips <lyrics.lrc> --project <vertical.json> --layout vertical
 //
 //   node vertical.mjs <film.json> -o <vertical.json> [--hide lyrics,chorusLyrics,titles] [--band 6:5|16:9]
 //                     [--ambience art/sky.svg] [--title "…"] [--sub "…"]
@@ -81,7 +83,10 @@ const findMap = (o) => {
 };
 const filmRamp = findMap(p.tracks);
 if (filmRamp) ramp = filmRamp.slice(0, Math.max(2, filmRamp.length - 1)).map((x) => (Array.isArray(x) ? x[1] : x));
-const band = arg('band', '6:5');
+// the film's lyric engine clips, if any: they are laid out again for the tall frame
+const motion = [];
+for (const t of p.tracks ?? []) for (const c of t.clips ?? []) if (c.type === 'lyricMotion') motion.push(c);
+const band = arg('band', motion.length ? '16:9' : '6:5');
 if (!['6:5', '16:9'].includes(band)) (console.error('--band 6:5 or 16:9'), process.exit(2));
 const W = 1080;
 const H = 1920;
@@ -128,10 +133,10 @@ const v = {
       type: 'visual',
       clips: title
         ? [
-            { id: 'v-title', type: 'text', text: title, start: 0, end: '@filmCut', fontSize: 64, fontWeight: 800, color: '#f4f7ff', align: 'left', anchor: [0, 0.5],
-              position: [72, 300], letterSpacing: 6, shadow: { color: '#00000099', blur: 14, offsetY: 2 } },
-            ...(sub ? [{ id: 'v-sub', type: 'text', text: sub, start: 0, end: '@filmCut', fontSize: 30, fontWeight: 700, color: '#dfe6ff', align: 'left', anchor: [0, 0.5],
-              position: [76, 368], letterSpacing: 4, shadow: { color: '#00000099', blur: 10, offsetY: 2 } }] : []),
+            { id: 'v-title', type: 'text', text: title, start: 0, end: '@filmCut', fontSize: motion.length ? 48 : 64, fontWeight: 800, color: '#f4f7ff', align: 'left', anchor: [0, 0.5],
+              position: [72, motion.length ? 96 : 300], letterSpacing: 6, shadow: { color: '#00000099', blur: 14, offsetY: 2 } },
+            ...(sub ? [{ id: 'v-sub', type: 'text', text: sub, start: 0, end: '@filmCut', fontSize: motion.length ? 24 : 30, fontWeight: 700, color: '#dfe6ff', align: 'left', anchor: [0, 0.5],
+              position: [76, motion.length ? 146 : 368], letterSpacing: 4, shadow: { color: '#00000099', blur: 10, offsetY: 2 } }] : []),
           ]
         : [],
     },
@@ -140,8 +145,31 @@ const v = {
 // the film's length, once: every clip ends there
 v.markers = { ...(v.markers ?? {}), filmCut: typeof p.duration === 'number' ? p.duration : (p.markers?.filmEnd ?? '@filmEnd') };
 if (v.markers.filmCut === '@filmEnd' && !p.markers?.filmEnd) (console.error('the film has neither "duration" nor a marker "filmEnd": give its length with "duration"'), process.exit(2));
-if (!v.tracks[2].clips.length) v.tracks.splice(2, 1);
+if (motion.length) {
+  // top and bottom bands around the middle (the picture's band), 9:16 design; the rest of each clip as in the film
+  // the bands are over the dark ambience: light words everywhere (a dark-text look of the film becomes the
+  // light-text look of the same part: calm → ocean, open → sunset), a dark shadow
+  const lyr = motion.map((c) => {
+    const { size, position, centerDir, aspect, ...rest } = c;
+    const dark = c.schemes === 'dark-text';
+    return {
+      ...rest,
+      centerFree: true,
+      centerDir: 'tb',
+      aspect: '9:16',
+      lyricsFile: c.lyricsFile ? rel(c.lyricsFile) : undefined,
+      ...(dark ? { look: c.centerFree ? 'ocean' : 'sunset', schemes: 'light-text' } : {}),
+      filters: [{ type: 'dropShadow', color: '#000000a0', blur: 14, offsetY: 2 }],
+    };
+  });
+  v.tracks.splice(2, 0, { id: 'lyrics', type: 'visual', clips: lyr });
+}
+if (!v.tracks[v.tracks.length - 1].clips.length) v.tracks.pop();
 fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(out, JSON.stringify(v, null, 2) + '\n');
 console.log(`${path.resolve(out)}: 1080×1920 — the film (${filmRel}, without ${hide.join(', ') || 'nothing'}) in a ${band} band, ambience ${amb ? rel(amb) : 'the film blurred'}${title ? ', a title' : ''}`);
-console.log(`next: ave lrc clips <lyrics.lrc> --project ${out} --layout vertical   (the lyrics, set for the tall frame), then ave validate / ave frame`);
+console.log(
+  motion.length
+    ? `the film's ${motion.length} lyric engine clip${motion.length > 1 ? 's' : ''} laid out for 9:16 (bands above and below the picture); next: ave validate / ave frame`
+    : `next: ave lrc clips <lyrics.lrc> --project ${out} --layout vertical   (the lyrics, set for the tall frame), then ave validate / ave frame`,
+);
