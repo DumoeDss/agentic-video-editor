@@ -904,7 +904,8 @@ function browserProcessMB(): MemSample {
       [
         '-NoProfile',
         '-Command',
-        `$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'agent-video-editor' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { [int]($_.PrivatePageCount/1MB) }; 'end'`,
+        // the render browsers of THIS checkout: their profile is in its .cache/tmp (any folder name: a git worktree too)
+        `$ErrorActionPreference = 'Stop'; $t = [regex]::Escape('${path.join(root, '.cache', 'tmp').replace(/'/g, "''")}'); Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -match $t -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { [int]($_.PrivatePageCount/1MB) }; 'end'`,
       ],
       { encoding: 'utf8', windowsHide: true, timeout: 20000 },
     );

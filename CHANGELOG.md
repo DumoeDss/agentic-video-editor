@@ -37,7 +37,6 @@ without installing).
   override for them). `validate`: the line and category of a wrong id with the closest ones, a part of
   another category, a text no line has, a repeated text without `nth`, a pinned part that is not shown and
   why, other lines a line's seed changes; a part of a switched-off set is used anyway (a note).
-
 - **Lyric motion `"deny"` and `"moods"`**: parts the engine's random picks must not use — ids,
   `"category:pattern"`, `"*:pattern"`, named lists `@opaque` (cards, plates and full-frame transitions,
   measured), `@slates` (SCENE / CUT boards, REC monitors, timecodes), `@3d`, `@ui`; and only parts with one of

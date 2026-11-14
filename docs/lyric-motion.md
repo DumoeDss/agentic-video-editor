@@ -242,7 +242,7 @@ gives them (a decoration the engine drew keeps its own); `effect` replaces the l
 drew at the start of each shot of the line (or adds one, at the effect's own strength; `"none"` removes it)
 — the built-in accents (colour split, shake, slice glitch, flash …, steered by `fx.glitch` / `fx.chroma`) stay.
 
-### In the editor
+### Parts in the editor
 
 - **Inspector → Parts per line**: every line (● = pins); the selected line's categories with their values
   (one per shot when they differ), ▾ to pin another part (search by id or name; *random* unpins), ✕ to
@@ -494,7 +494,15 @@ any that is not to the local server.
 - Decorations that follow the lyric could go to the centre while the lyric is hidden after an exit (see
   [determinism](#determinism); not seen in the 4 styles measured); blur tails differ by ≤ 3 levels from
   the engine's own rendering; in a text layer, events that draw nothing no longer square the alpha.
-- Some layouts draw their own plates or panels (a page, a sign, a screen) — opaque areas also in a text layer.
+- Some layouts draw their own plates or panels (a page, a sign, a screen) — opaque areas also in a text layer (`"deny": ["@opaque"]` keeps them out of random picks).
+- Pinned parts (`lines`): a pin keeps its category, not the part's own drawing parameters when the engine
+  would have drawn another part there (they are drawn anew); a pin shows from the next line's first moments
+  and through a transition into it; a line's own `seed` changes later lines; a second / third decoration and
+  the screen effect are ave's addition to the plan, not the engine's mechanism. The part pictures in the
+  library show a part on its own with neutral other categories — in a real line it is combined with the rest.
+- The named `deny` lists are curated for JIZURA 0.13.0; `moods` follow the engine's own tags.
+- `range`: a clip's lyric time is clip time + `offset`; compared with one clip over the whole song, single
+  frames can differ where a short effect starts exactly on an animation step.
 - Morph transitions (`unify`) compute their glyph positions again in every frame of the morph (slower there).
 - Lyrics in a `lyricsFile` are edited in that file, not in the editor; style thumbnails are drawn in
   the preview page and take a moment.
