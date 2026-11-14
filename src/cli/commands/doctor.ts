@@ -194,6 +194,32 @@ export async function doctorCmd(argv: string[]): Promise<number> {
     fix: cjk.length ? undefined : 'no CJK font of the default list: Chinese/Japanese text without "fontFamily" uses the browser\'s fallback. Install Noto Sans SC (or list a font file in the project\'s "fonts")',
   });
 
+  // ---- tools outside ave that some workflows can use (never needed: everything above works without them)
+  const ext = await import('../../server/external-tools.ts');
+  const py = ext.findPython(['librosa', 'faster_whisper', 'numpy']);
+  add(
+    py
+      ? {
+          id: 'python',
+          status: 'info',
+          detail: `optional: Python ${py.version} (${py.exe}) — librosa ${py.modules.librosa ? 'yes' : 'no'}, faster-whisper ${py.modules.faster_whisper ? 'yes' : 'no'}`,
+          fix: py.modules.faster_whisper ? undefined : 'lyrics without times can be roughly timed with faster-whisper (pip install faster-whisper); ave beats needs no Python',
+        }
+      : { id: 'python', status: 'info', detail: 'optional: no Python 3 found (AVE_PYTHON, or python on PATH)', fix: 'only needed for optional helpers (rough lyric timing with faster-whisper); ave beats and ave lrc need no Python' },
+  );
+  const blender = ext.findBlender();
+  add(
+    blender
+      ? { id: 'blender', status: 'info', detail: `optional: Blender ${blender.version} (${blender.exe}) — 3D image sequences for video clips` }
+      : { id: 'blender', status: 'info', detail: 'optional: no Blender found (AVE_BLENDER, blender on PATH, or the usual install folder)', fix: 'only needed to render 3D shots as image sequences; without it, 2.5D (layers, 3D tilt, module clips) does the job' },
+  );
+  const gen = ext.onPath('codex');
+  add({
+    id: 'image-generator',
+    status: 'info',
+    detail: gen ? `optional: an image-generator CLI is on PATH (codex: ${gen}); ave never runs it — a workflow may, only with your consent (it sends prompts to an online service)` : 'optional: no image-generator CLI on PATH (codex); pictures come from you, or are drawn by code (SVG / module clips)',
+  });
+
   // ---- the example media (made by a script, not in the repository)
   const demoMedia = fs.existsSync(path.join(TOOL_ROOT, 'examples', 'assets', 'clip-720p30.mp4'));
   add({ id: 'examples', status: demoMedia ? 'ok' : 'info', detail: `example media (examples/assets): ${demoMedia ? 'generated' : 'not generated yet'}`, fix: demoMedia ? undefined : 'the examples and the acceptance need them: npm run assets (ffmpeg, ~20 s)' });
@@ -221,6 +247,8 @@ export async function doctorCmd(argv: string[]): Promise<number> {
     'GPU effects, transitions, module clips (fast)': gpuHardware,
     'HTML clips with GSAP': base && !gsapWhy,
     'lyric motion clips': !!le.engine,
+    'optional: rough lyric timing (Python + faster-whisper)': !!py?.modules.faster_whisper,
+    'optional: 3D image sequences (Blender)': !!blender,
   };
   const fails = checks.filter((c) => c.status === 'fail').length;
   const warns = checks.filter((c) => c.status === 'warn').length;
