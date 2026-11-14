@@ -12,7 +12,7 @@ short version; the rest is one command away:
 |---|---|
 | `loop` | every step of the work loop: the command, what to read in its output, the usual fixes |
 | `choose` | which building block for which job, and what each costs |
-| `recipes` | 21 projects to copy (`ave guide recipes lower-third` prints one) |
+| `recipes` | 22 projects to copy (`ave guide recipes lower-third` prints one) |
 | `checklist` | what to check before you deliver, and the mistakes we made before |
 | `fields` | the fields of the project file on one page |
 
@@ -98,7 +98,7 @@ ugly or unreadable film. Details per step: `ave guide loop`.
 
 `opening-title` · `lower-third` · `subtitles` · `beat-cut` · `picture-in-picture` · `split-screen` ·
 `ken-burns` · `vertical-crop` · `vertical-blur` · `vertical-stack` · `duck-music` · `music-edit` · `film-grade`
-· `film-look` · `grade-one-color` · `vignette-window` · `protect-skin` · `match-shots` · `data-chart` · `lyric-video` · `end-card`
+· `film-look` · `grade-one-color` · `vignette-window` · `protect-skin` · `match-shots` · `data-chart` · `lyric-video` · `lyric-line-parts` · `end-card`
 
 ```sh
 ave guide recipes lower-third

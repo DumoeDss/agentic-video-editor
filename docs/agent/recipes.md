@@ -6,7 +6,7 @@ the acceptance. One recipe: `ave guide recipes <id>`.
 
 Ids: `opening-title` · `lower-third` · `subtitles` · `beat-cut` · `picture-in-picture` · `split-screen` ·
 `ken-burns` · `vertical-crop` · `vertical-blur` · `vertical-stack` · `duck-music` · `music-edit` · `film-grade`
-· `film-look` · `grade-one-color` · `vignette-window` · `protect-skin` · `match-shots` · `data-chart` · `lyric-video` · `end-card`
+· `film-look` · `grade-one-color` · `vignette-window` · `protect-skin` · `match-shots` · `data-chart` · `lyric-video` · `lyric-line-parts` · `end-card`
 
 ## opening-title — opening title over footage
 
@@ -620,6 +620,52 @@ Without the engine: one text clip per line, on the line's time, with a text anim
     "position": [960, 860], "animIn": { "type": "chars", "duration": 0.8 }, "animOut": { "type": "fade", "duration": 0.3 } }
 ]
 ```
+
+## lyric-line-parts — give one lyric line its own motion
+
+The lyric engine builds every shot of a line from one part per category (layout, entrance, hold, exit,
+decorations, text treatment, background, camera, screen effect, transition), at random from the seed.
+Pin the parts you want on that line; everything else stays as the engine drew it.
+
+```sh
+ave lyric show film.json                                  # every line (#12 …) and shot, with its parts
+ave lyric show film.json --time 41.2                      # which line and shot is on screen at 41.2 s
+ave list lyric-parts enter                                # the entrances (ids, names); --search to find one
+ave lyric pin film.json --line 12 enter=slideL layout=vcols
+ave validate film.json                                    # a pinned part that is not shown is named, with why
+ave frame film.json --time 41.2 -o out/line12.png
+```
+
+The same in the file — a line is found by its text (`nth` when it is sung more than once):
+
+```jsonc project
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+  "tracks": [
+    { "id": "bg", "type": "visual", "clips": [
+      { "id": "plate", "type": "video", "src": "media/clip2.mp4", "start": 0, "duration": 8, "muted": true,
+        "filters": [{ "type": "brightness", "value": 0.5 }] }
+    ] },
+    { "id": "lyrics", "type": "visual", "clips": [
+      { "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 8, "look": "noir", "seed": 7,
+        "lyrics": "[00:00.50]第一句歌词\n[00:03.20]第二句歌词\n[00:05.60]The third line",
+        "lines": [
+          { "text": "第二句歌词", "enter": "slideL", "layout": "vcols" },
+          { "text": "The third line", "decor": [], "transitionOut": "none" }
+        ] }
+    ] }
+  ]
+}
+```
+
+- Like the result and want to change one thing? Freeze it first: `ave lyric pin film.json --all` pins what
+  every line shows; then change that one line. Pinning what is shown changes no frame.
+- A pin changes only its line — plus the first ~0.15 s of the next line (the engine's colour ghosts lag)
+  and a transition into the next line, which shows both. A transition replaces the entrance after it:
+  to see a pinned `enter`, pin `"transitionOut": "none"` on the line before (`validate` says so).
+- A line's own `"seed"` re-rolls the parts that are not pinned — and usually later lines too (`validate`
+  lists them). Parts of sets switched off in `"parts"` can be pinned all the same.
 
 ## end-card — closing card
 

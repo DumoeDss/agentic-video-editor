@@ -15,6 +15,37 @@ without installing).
   in one **note**. A bare time stamp (`[00:25.565]`, no text) was a warning per line; it is now part of that
   note (the engine has always ignored it). Lyrics without such lines are given to the engine unchanged.
 
+### New for agents and scripts
+
+- **`ave list lyric-parts`** — the parts lyric motion clips are built from (1,715 in JIZURA 0.13.0: layouts,
+  entrances, holds, exits, decorations, text treatments, backgrounds, cameras, screen effects, transitions),
+  read from the local engine: an overview with counts, then a category, `--search`, `--set`, one part,
+  `--json`; the engine's names in Japanese, English and Chinese where its copy has them; the switches random
+  picks need.
+- **`ave lyric show | pin | unpin`** — what the engine picked for every line and shot of a lyric clip (or
+  the line and shot on screen at `--time t`); pin given parts on lines (`--line 12 enter=slideL layout=vcols`)
+  or what lines show now (`--line 3-5`, `--all`); unpin. Written with the minimal-diff edit engine.
+
+### New in projects
+
+- **Lyric motion `"lines"`**: parts pinned per lyric line — found by its text (`nth` for a repeated line),
+  any of the ten categories (0–3 decorations), a line's own `seed`, per shot in `shots`; the rest stays
+  random. Given to the engine through its own per-shot override, only where the part differs from the
+  engine's draw: pinning what is shown changes no frame; a pin changes only its line (plus the first
+  ~0.15 s of the next one, and a transition into it — docs/lyric-motion.md, "What a pin changes"). A second /
+  third decoration and the screen effect are ave's own addition to the plan (the engine has no per-shot
+  override for them). `validate`: the line and category of a wrong id with the closest ones, a part of
+  another category, a text no line has, a repeated text without `nth`, a pinned part that is not shown and
+  why, other lines a line's seed changes; a part of a switched-off set is used anyway (a note).
+
+### Editor
+
+- **Inspector → Parts per line** (lyric motion clips): every line's parts, pin another one, unpin, pin all
+  as shown, unpin a line — undo/redo as usual.
+- **Library → Lyric parts**: every part of the engine by category, searchable; hover plays a small preview
+  drawn by the engine (one part, a sample word, the other categories neutral; on demand, cached); a click
+  pins it on the selected line.
+
 ### Fixed
 
 - Lyric motion: three-digit fractions in time stamps (`[00:03.516]`) are documented and tested; lines

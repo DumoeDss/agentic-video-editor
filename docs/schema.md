@@ -340,9 +340,14 @@ Timed lyric lines — `lyrics` (`"[mm:ss.xx]line"` per line) or `lyricsFile` —
 copy of the JIZURA engine (not part of ave) as a transparent text layer (`"mode": "layer"`, default) or the
 full picture (`"full"`); `look` = the engine's style (`ave list lyric-looks`), `seed`, `offset`, `typeset`,
 `unify`, `lang`, `fx`, `parts`, … Box = the canvas unless `size` is given. See [lyric-motion.md](lyric-motion.md).
+`lines` pins the engine's parts on chosen lyric lines (found by their `text`, `nth` for a repeated one): `layout`,
+`enter`, `hold`, `exit`, `decor` (0–3), `treatment`, `background`, `camera`, `effect`, `transitionOut`, a line's own
+`seed`, per shot in `shots`; the rest stays random ([Parts of a line](lyric-motion.md#parts-of-a-line); `ave list
+lyric-parts`, `ave lyric show`).
 
 ```json
-{ "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 17.5, "lyricsFile": "lyrics/song.lrc", "look": "noir", "seed": 7 }
+{ "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 17.5, "lyricsFile": "lyrics/song.lrc", "look": "noir", "seed": 7,
+  "lines": [{ "text": "夜明けの色を覚えてる", "enter": "slideL", "layout": "vcols" }] }
 ```
 
 ### html (HTML/CSS/SVG + script)

@@ -29,6 +29,7 @@
 //   - every frame is drawn with its own copy of the plan's cut objects, so per-cut memories start empty;
 //   - Math.random is reseeded per step; the textures built from it are built once in init.
 import { hash32, rng } from '../core/random.ts';
+import { applyPlanPatch, type PlanPatch } from '../core/lyric-parts.ts';
 
 type Ctx2D = CanvasRenderingContext2D;
 
@@ -49,6 +50,8 @@ export interface LyricParams {
   clip?: string;
   /** font families validation already reported as missing (not reported again from the page) */
   expectMissing?: string[];
+  /** ave's part of the pinned parts ("lines" of the clip): applied to the engine's plan (src/core/lyric-parts.ts) */
+  patch?: PlanPatch;
   /** internal switches for measurements (scripts/lyric-bench.ts); never set by projects */
   debug?: Record<string, unknown>;
 }
@@ -464,6 +467,8 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
     for (const k of ['fx', 'timing', 'colors']) if (p.project[k]) project[k] = { ...base[k], ...p.project[k] };
     const audio = p.beats?.length ? { beats: p.beats } : null;
     const plan = J.plan(project, audio);
+    // pinned parts the engine has no override for (a 2nd / 3rd decoration, screen effects): ave's, on the plan
+    if (p.patch) applyPlanPatch(J, plan, p.patch, project);
     // textures built from Math.random: built now, in a fixed order, from the clip's seed
     sb.setRandom(hash32('lyric-textures', seed));
     const R = new J.Renderer();
@@ -598,6 +603,7 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
           const project = { ...s.sb.J.defaultProject(), ...p0.project, style, lyrics: p0.lyrics };
           for (const k of ['fx', 'timing', 'colors']) if ((p0.project as any)[k]) project[k] = { ...s.sb.J.defaultProject()[k], ...(p0.project as any)[k] };
           s.plan = s.sb.J.plan(project, p0.beats?.length ? { beats: p0.beats } : null);
+          if (p0.patch) applyPlanPatch(s.sb.J, s.plan, p0.patch, project);
           if (!p0.transparent) s.R.paper(s.plan.W, s.plan.H);
           s.last = undefined; // another style: never the previous picture
           draw(s, g, o.t, o.width, o.height);
@@ -610,5 +616,47 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
       }
       return out;
     },
+
+    /**
+     * Small pictures of ONE part (the editor's library of lyric parts): the engine's own preview plan
+     * (J.previewPlan, the plan of its parts thumbnails) — a sample word, every other category at a neutral
+     * choice (layout "center", entrance "pop" / "cut", hold "breathe" / "still", no decoration, no treatment,
+     * plain background, camera "push", no screen effect; a transition between two shots) — drawn with the
+     * clip's style as a full picture at the lyric times `times` (0–2.4 s). One engine instance for all calls.
+     */
+    async partPreview(o: { params: LyricParams; group: string; key: string; times: number[]; width: number; height: number }): Promise<string[]> {
+      if (!partSb) {
+        const sb = sandbox(createEngine, hash32('lyric-part-preview'), {});
+        stableGlyphs(sb.J);
+        sb.J.glyphs.maxRes = 256;
+        partSb = { sb, R: new sb.J.Renderer(), paper: '' };
+      }
+      const { sb, R } = partSb;
+      const J = sb.J;
+      const base = J.defaultProject();
+      const project = { ...base, ...o.params.project, lyrics: '', overrides: {} };
+      for (const k of ['fx', 'timing', 'colors']) if ((o.params.project as any)[k]) project[k] = { ...base[k], ...(o.params.project as any)[k] };
+      if (typeof J.previewPlan !== 'function') throw new Error('this engine version has no part previews (J.previewPlan)');
+      const plan = J.previewPlan(project, o.group, o.key);
+      const pk = `${plan.W}x${plan.H}`;
+      if (partSb.paper !== pk) {
+        R.paper(plan.W, plan.H);
+        partSb.paper = pk;
+      }
+      const s: State = { sb, R, plan, params: { ...o.params, transparent: false, patch: undefined, debug: { stepCache: false } }, fonts: [], lines: [], timing: { frames: 0, ms: 0, max: 0, reused: 0 } };
+      const c = document.createElement('canvas');
+      c.width = o.width;
+      c.height = o.height;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      const out: string[] = [];
+      for (const t of o.times) {
+        draw(s, g, t, o.width, o.height);
+        out.push(c.toDataURL('image/png'));
+      }
+      return out;
+    },
   };
 }
+
+/** the engine instance of the part previews (shared by every call of every clip module of this page) */
+let partSb: { sb: Sandbox; R: any; paper: string } | null = null;

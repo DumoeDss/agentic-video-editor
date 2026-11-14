@@ -73,6 +73,7 @@ Besides the [common fields of visual clips](schema.md#common-fields-of-visual-cl
 | `colors` | `{ bg, fg, sub, accent, ghostA, ghostB }` | – | colour overrides of the style |
 | `fontRoles` | `{ display, serif, body }` | – | replace a role's fonts with an engine font key (`mincho_black`, `round`, …; an unknown key lists them) |
 | `glyphRes` | 128…2048 | `768` | resolution limit of glyphs broken into pieces (shatter / assemble effects) |
+| `lines` | array | – | parts pinned on lyric lines: `[{ "text": "<the line>", "enter": "slideL", "layout": "vcols", … }]` — the rest stays random ([Parts of a line](#parts-of-a-line)) |
 
 Lyric motion clips do not loop or stretch: lines past the clip end are not shown (warned), and the
 clip does not end when the lyrics do — give it the length you want.
@@ -120,6 +121,139 @@ error: tracks[1].clips[0].lyricsFile: lyrics/song.lrc line 7: unclosed emphasis:
 warning: …: line 9: time [00:31.00] is earlier than line 8 ([00:33.50]); the engine sorts lines by time, so they are shown in a different order than written
 warning: …: line 12 ("最後の行") starts 18.2s into the clip, after it ends (17.5s): it is never shown
 ```
+
+## Parts of a line
+
+The engine cuts every lyric line into one or more **shots** and builds each shot from one **part** of each
+category, picked at random from the seed. `lines` pins parts on chosen lines; everything not pinned stays
+random. The parts are the engine's — ave lists them from your copy (1,715 in JIZURA 0.13.0):
+
+| category | parts (0.13.0) | field of a line | what it is |
+|---|---|---|---|
+| `layout` | 364 | `"layout"` | how the text is set (centre, vertical, scattered, a sign, a scroll …) |
+| `enter` | 251 | `"enter"` | how the text comes in |
+| `hold` | 102 | `"hold"` | its motion while it stays |
+| `exit` | 221 | `"exit"` | how it goes |
+| `decor` | 260 | `"decor"` — a list of 0–3 | decorations around it |
+| `treatment` | 122 | `"treatment"` | outline, extrusion, marker … (`"none"` = plain) |
+| `background` | 130 | `"background"` | a graphic behind it (`"none"` = plain; drawn in `"mode": "full"`) |
+| `camera` | 71 | `"camera"` | the camera move over the shot |
+| `effect` | 138 | `"effect"` | the screen effect at the start of the shot (`"none"` = none) |
+| `transition` | 56 | `"transitionOut"` | how the next line takes over (`"none"` = a plain cut) |
+
+```sh
+ave list lyric-parts                       # counts per category and set, how to look further
+ave list lyric-parts enter                 # every entrance: id, names (Japanese / English / Chinese), set, mood tags
+ave list lyric-parts --search petal        # search ids, names, sets, mood tags
+ave lyric show film.json                   # what the engine picked: every line, every shot (* = pinned)
+ave lyric show film.json --time 12.5       # the line and shot on screen at 12.5 s, and its parts
+ave lyric pin film.json --line 12 enter=slideL layout=vcols    # pin parts on line #12
+ave lyric pin film.json --line 3-5         # pin what lines #3–#5 show now (all categories)
+ave lyric unpin film.json --line 12 --only enter
+```
+
+```jsonc
+{ "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 60, "lyricsFile": "song.lrc", "look": "noir", "seed": 7,
+  "lines": [
+    { "text": "夜明けの色を覚えてる", "enter": "slideL", "layout": "vcols" },
+    { "text": "サビの一行", "nth": 2, "decor": ["rings", "grid"], "transitionOut": "none" },
+    { "text": "最後の行", "seed": 3, "shots": [{ "layout": "huge" }, null, { "exit": "explode" }] }
+  ] }
+```
+
+| field of an entry | meaning |
+|---|---|
+| `text` | the line, as sung (time stamps, `*…*`, `/`, a final `!`, `\|note`, spaces and letter case do not matter) |
+| `nth` | when the text is sung more than once: `1`, `2`, … (time order), or `"all"` |
+| `seed` | the line's own variation of what is not pinned (`0` = the clip's) — changes other lines too, see below |
+| `layout` … `transitionOut` | the pinned parts; a value is for every shot of the line (`transitionOut`: the join into the next line) |
+| `shots` | per shot (1st, 2nd, …): wins over the line's values; `null` / `{}` = as the line; `transitionOut` here = into the next shot |
+
+**Why lines are found by their text.** A line number shifts when a line is added above, and a mistyped
+number pins the wrong line without a word; a text that no longer matches (the lyrics changed) is an error
+that names the closest lines. Repeated lines (a chorus) need `nth`, or `"all"` to pin every time it is
+sung — an entry with a repeated text and no `nth` is an error that lists them with their times. A line sung
+twice from one row (`[00:12.00][00:45.00]…`) counts twice. `ave lyric show` numbers the lines (`#12`) for
+the command line; `ave lyric pin --line 12` writes the text for you.
+
+**Checks** (`ave validate`, also when `ave lyric pin` writes):
+
+```
+error: tracks[1].clips[0].lines[0].enter: unknown entrance "slidel"; closest: "slideL" (左からスライド), "slideR" (右からスライド), "slice" (スライス) — ave list lyric-parts enter --search "slid"
+error: tracks[1].clips[0].lines[0].camera: "vcols" (縦書き) is a layout, not a camera: put it in "layout"
+error: tracks[1].clips[0].lines[1].text: no lyric line reads "夜の街に灯りがとも"; closest: #1 at 00:00.40 "夜の街に灯りがともる", #2 at 00:02.60 "ひとりで歩く帰り道", … (ave lyric show lists the lines)
+error: tracks[1].clips[0].lines[2].text: "ひとりで歩く帰り道" is sung 2 times (#2 at 00:02.60, #5 at 00:08.50): add "nth": 1–2 for one of them, or "nth": "all"
+warning: tracks[1].clips[0].lines[0].enter: line #3 at 00:04.80 shot 1: the entrance "slideL" is not shown: the shot takes over from the one before with the transition "knStripSlam", which replaces it — pin "transitionOut": "none" on line #2 to show it
+note: tracks[1].clips[0].lines[1].layout: "hrCctv" (監視モニター) belongs to ホラー (horror), switched off for random picks ("parts"): a pinned part is used anyway — the switches only limit what the engine picks at random
+```
+
+**Part sets.** Every part is in one set — base, extra (追加分), extra2 (追加分2), typo (文字PV系), kinetic
+(キネティック), horror (ホラー); wa (和風) marks Japanese motifs in any set; typo / kinetic / horror parts of
+extra2 need both switches. The `"parts"` switches of the clip only decide what the engine picks **at
+random**; a pinned part is always used (the engine's per-line override), and `validate` says so in a note.
+
+### What a pin changes
+
+ave gives the pins to the engine through its own per-line override (`project.overrides[line]`), without
+changing the engine. The override has two kinds of entries, and they behave differently:
+
+- **Line level** (`layout`, `enter`, …, `decor` as a list, `seed`): replaces the random pick — but then the
+  line's random stream and the engine's "recently used" memory move on differently, so other parts of
+  the line and of later lines change too (measured over 96 configurations, two decorations pinned this
+  way on one line: the next line changed in about 60 % of the cases, a line after that in about 40 %).
+- **Per shot** (`cutTech[shot]`: layout, entrance, hold, exit, one decoration, treatment, background, camera,
+  transition): applied on top of the random draw with its own random stream; the draw and the memory stay
+  as if nothing had changed. Its parameters (positions, sizes, colours of the part) are drawn anew, even for
+  the part that was there.
+
+ave uses the per-shot entries, and only where the pinned part differs from what the engine draws anyway —
+so pinning what is shown changes nothing. Measured, frame by frame (`test/lyric-parts.test.ts`): pinning
+every line's current parts changes **no frame**; a pinned layout + entrance, or hold + exit + two
+decorations + treatment + background + camera + effect, changes only the frames of that line; the plans of
+72 configurations (styles, seeds, `unify`, `typeset`, the extra sets) × every line × every category: no other
+line changes. What the engine itself shows beyond the line:
+
+- **The first moments of the next line** — up to 1.6/24 s + one animation step (≤ 0.15 s at the default 12
+  drawings a second): the engine's chromatic ghost copies show what was on screen 1.6/24 s earlier, and
+  the picture moves in steps.
+- **A transition into the next line** (drawn by the engine, or pinned) shows both shots for its length
+  (0.12–0.6 s): the end of this line is part of it.
+- **`transitionOut`** changes this line's last shot (its exit becomes a cut) and the next line's first shot
+  (its entrance becomes a cut, or comes back with `"none"`) — the two lines it joins, nothing else. ave also
+  gives the engine the entrance it drew there, so its memory of entrances (which steers later lines) stays.
+  (Under `unify`, "none" where the engine morphed two shots cannot be given that memory; `validate`
+  names any other line that changes — none did in the measurements.)
+- **A transition replaces the entrance and the exit around it**: a pinned `enter` on a shot that takes over
+  with a transition is not shown (nor a pinned `exit` before one); `validate` warns and says which
+  `transitionOut` to pin `"none"`. `typeset` shows one decoration per shot and never a treatment together
+  with a decoration; `unify` morphs some shots out of the one before (warned the same way).
+- **A line's own `seed`** uses the engine's line-level override: it re-rolls that line and, through the
+  memory and the colour scheme, usually later lines. `validate` names them; to keep a line as it is, pin it
+  first (`ave lyric pin --line …`), then give the other line a seed.
+
+**Done by ave, not by the engine.** The engine has no per-shot override for a second or third decoration
+nor for screen effects. ave adds them to the engine's plan before drawing, the same in every page
+(`src/core/lyric-parts.ts`): extra decorations take the drawing parameters the engine's own part preview
+gives them (a decoration the engine drew keeps its own); `effect` replaces the library effect the engine
+drew at the start of each shot of the line (or adds one, at the effect's own strength; `"none"` removes it)
+— the built-in accents (colour split, shake, slice glitch, flash …, steered by `fx.glitch` / `fx.chroma`) stay.
+
+### In the editor
+
+- **Inspector → Parts per line**: every line (● = pins); the selected line's categories with their values
+  (one per shot when they differ), ▾ to pin another part (search by id or name; *random* unpins), ✕ to
+  unpin, **Pin all as shown**, **Unpin this line**.
+- **Library → Lyric parts**: every part of the engine by category, searchable (id, names, set, mood); a
+  click pins it on the line selected in the inspector (Shift on a decoration: add it to the line's). The
+  pictures are drawn by the engine from its own preview plan of a single part — a sample word (`字面`, or a
+  longer one where a layout needs it), every other category at a neutral choice (layout centre, entrance
+  pop or cut, hold breathe or still, no decoration or treatment, plain background, camera push, no screen
+  effect; a transition between two shots) — in the clip's style, at 320×180: a still when the card scrolls
+  into view, a 12-picture loop (2.4 s) on hover. Drawn on demand in the page, one at a time (about 5–80 ms
+  a picture, 40–80 ms a loop on this machine), cached for the session (up to 3,000 pictures); never all 1,715
+  at once.
+
+Every change is an ordinary edit of the project file (minimal diff, undo/redo).
 
 ## Fonts
 

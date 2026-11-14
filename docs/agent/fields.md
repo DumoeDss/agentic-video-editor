@@ -34,7 +34,7 @@ Every clip: `id`, `type`, `start`, `duration` or `end`, `fadeIn`, `fadeOut`, `st
 | `comp` | `src` `in` `speed` `fit` `crop` `colorSpace` `volume` `muted` |
 | `html` | `src` `html` `css` `js` `driver` `vars` `raster` `allowRemote` `seed` `pixelRatio` `sequential` |
 | `module` | `src` `params` `pixelRatio` `canvas2d` `sequential` `gpu` |
-| `lyricMotion` | `lyrics` `lyricsFile` `look` `seed` `offset` `mode` `aspect` `lang` `typeset` `unify` `title` `artist` `fx` `parts` `colors` `beatSync` |
+| `lyricMotion` | `lyrics` `lyricsFile` `look` `seed` `offset` `mode` `aspect` `lang` `typeset` `unify` `title` `artist` `fx` `parts` `colors` `beatSync` `lines` |
 | `audio` | `src` `in` `speed` `volume` `pan` `eq` `crossfade` |
 
 (`text` has no `size`: its box is measured. `audio` clips go on audio tracks or inside groups.)

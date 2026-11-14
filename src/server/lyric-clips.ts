@@ -15,6 +15,8 @@ import { fmtSec } from '../core/time.ts';
 import type { AssetInfo, RClip, RProject } from '../core/types.ts';
 import { ENGINE_NAME, engineEntry, engineMeta, howToPoint, locateEngine, lyricBundle, readToolConfig, type EngineMeta } from './lyric-engine.ts';
 import { installedFamilies } from './system-fonts.ts';
+import { resolvePins, type Resolved } from './lyric-pins.ts';
+import type { LineParts, PlanPatch } from '../core/lyric-parts.ts';
 
 export const LYRIC_TYPE = 'lyricMotion';
 
@@ -34,6 +36,14 @@ export function aspectFor(w: number, h: number): { aspect: string; exact: boolea
   let best = ASPECTS[0];
   for (const a of ASPECTS) if (Math.abs(Math.log(a[1] / r)) < Math.abs(Math.log(best[1] / r))) best = a;
   return { aspect: best[0], exact: Math.abs(Math.log(best[1] / r)) < 0.01 };
+}
+
+/** The whole engine project a plan is made from: the engine's defaults, the clip's fields, the lyrics (merged as the page does). */
+export function enginePlanProject(J: any, project0: Record<string, any>, lyrics: string): Record<string, any> {
+  const base = J.defaultProject();
+  const p: Record<string, any> = { ...base, ...project0, lyrics };
+  for (const k of ['fx', 'timing', 'colors']) if (project0[k]) p[k] = { ...base[k], ...project0[k] };
+  return p;
 }
 
 /** The engine's project fields from a clip's (validated) fields. */
@@ -71,6 +81,10 @@ interface Prepared {
   cuts: Array<[number, number]>;
   file?: string;
   missingFonts: string[];
+  /** pinned parts: ave's part of them, applied to the plan in the page too */
+  patch: PlanPatch | null;
+  /** every line with the parts of its shots (for `ave lyric` and the editor) */
+  parts: LineParts[];
 }
 
 const familyOf = (f: string) => String(f).replace(/^\s*["']|["']\s*$/g, '').trim();
@@ -179,15 +193,23 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     else if (c.aspect && c.aspect !== 'auto' && Math.abs(Math.log(box[0] / box[1] / ASPECTS.find((x) => x[0] === c.aspect)![1])) > 0.01)
       rep.warn(P('aspect'), `"aspect": "${c.aspect}" differs from the clip box ${Math.round(box[0])}×${Math.round(box[1])}: drawn at ${c.aspect}, centred in the box`);
     const project0 = engineProject(c, fps, aspect);
-    // ---- plan in Node: line times for the editor and checks, the fonts it draws with
-    let plan: any;
+    // ---- plan in Node (the page computes the same one): line times for the editor and checks, the fonts
+    // it draws with, the parts of every line, and what pinned parts ("lines") need (src/server/lyric-pins.ts)
+    const offset: number = c.offset ?? 0;
+    const full = enginePlanProject(J, project0, text);
+    let pins: Resolved;
     try {
-      plan = J.plan({ ...J.defaultProject(), ...project0, lyrics: text, fx: { ...J.defaultProject().fx, ...((project0.fx as object) ?? {}) }, timing: { ...J.defaultProject().timing, ...(project0.timing as object) } }, null);
+      pins = resolvePins(J, full, c.lines, offset);
     } catch (e) {
       rep.error(lyricsAt, `the engine could not lay out these lyrics: ${(e as Error).message}`);
       continue;
     }
-    const offset: number = c.offset ?? 0;
+    for (const i of pins.issues) {
+      const p = [...at, ...i.path];
+      if (i.severity === 'note') projectNotes.push({ path: pathToString(p), message: i.message });
+      else (i.severity === 'error' ? rep.error : rep.warn).call(rep, p, i.message);
+    }
+    const plan = pins.plan;
     // (Array.from: the engine runs in its own vm realm; nothing of it ends up in the project)
     const lines = Array.from(plan.lines as ArrayLike<any>, (l) => ({ row: (l.src ?? 0) + 1, text: String(l.text ?? ''), start: l.start - offset, end: l.end - offset, stamp: l.lrc ?? null }));
     if (rc) {
@@ -235,7 +257,7 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
         `look "${c.look ?? 'noir'}" uses fonts that are not available here (not installed, not in the project's "fonts" or "fontMap"): ${notes.join('; ')}. ` +
           `Nothing is downloaded: to get the real faces, map the family to a local font file with "fontMap": {"${missing[0]}": "fonts/…ttf"} (or add it to "fonts")`,
       );
-    prepared.push({ path: at, lyrics: text, project: project0, lines, cuts: Array.from(plan.cuts as ArrayLike<any>, (x) => [x.start - offset, x.end - offset] as [number, number]), file: fileRel, missingFonts: missing });
+    prepared.push({ path: at, lyrics: text, project: pins.overrides ? { ...project0, overrides: pins.overrides } : project0, patch: pins.patch, parts: pins.parts, lines, cuts: Array.from(plan.cuts as ArrayLike<any>, (x) => [x.start - offset, x.end - offset] as [number, number]), file: fileRel, missingFonts: missing });
   }
   flushNotes();
 
@@ -274,8 +296,9 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
       clip: rc.id,
       expectMissing: x.missingFonts,
       ...(beats ? { beats } : {}),
+      ...(x.patch ? { patch: x.patch } : {}),
     };
     // for the editor: where each line is (clip time) and where it is written
-    c.lyricInfo = { lines: x.lines, cuts: x.cuts, file: x.file ?? null, stamps: x.lines.map((l) => (l.stamp === null ? null : fmtStamp(l.stamp))) };
+    c.lyricInfo = { lines: x.lines, cuts: x.cuts, file: x.file ?? null, stamps: x.lines.map((l) => (l.stamp === null ? null : fmtStamp(l.stamp))), parts: x.parts };
   }
 }
