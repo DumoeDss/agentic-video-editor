@@ -40,7 +40,7 @@ ave 之外的工具，做成可选步骤；**歌词层** = 歌词动效片段（
 | 遮幅（2.39:1 黑边，可动画） | 已有：两条黑色 `shape`，或 `mask` | 做法 |
 | 反相、暗角、淡出、曝光/对比/饱和/lift/gain | 已有：`invert`、`lensVignette`、`fadeOut`、`colorGrade`、`grade` | — |
 | **随拍脉冲（beatCA、beatBloom、beatZoom、底鼓震动、`Z.globalFX` 的大拍闪）** | 没有：只能手写每一拍的关键帧 | **补**：任意可动画字段可写 `{"pulse": {...}}`，按拍/强拍/小节/指定时刻生成关键帧，`docs/schema.md`「Beat pulses」 |
-| 每秒闪烁 ≤ 3 次的光敏安全检查 | 没有 | **补**：`ave flashes`（成片或工程），`docs/cli.md` |
+| 每秒闪烁 ≤ 3 次的光敏安全检查 | 没有 | **补**：并进 `ave check`，默认开（工程或成片；`--no-flashes` 关），`docs/cli.md` |
 
 ## 3. 24 个场景（工具箱，不是固定外观）
 
@@ -57,7 +57,7 @@ ave 之外的工具，做成可选步骤；**歌词层** = 歌词动效片段（
 | `typeCard` | 黑底一行小字打字 + 发丝线；或每拍闪字 | 已有：`typewriter` + `shape`；每拍闪 = `repeat` | 做法 |
 | `titleRiff` | 片头：太阳圆、巨字随重音砸下、HUD、标题组合 | 已有：`shape` 椭圆、`text`、节拍时间 | 做法 |
 | `ember` | 一颗火星随包络呼吸，停顿处全黑 | 已有 + `particles` + 节拍脉冲；停顿时刻来自 `ave beats --map` 的 stops | 做法 |
-| `converge` | 所有母题旋进一点 → 白场 | 部分：`particles` 的 `converge` 模式 + 白色 `color` 淡入 | 做法 |
+| `converge` | 所有母题旋进一点 → 白场 | 部分：没有「旋进一点」的粒子；各母题片段写 `rotate`/`position`/`scale` 关键帧收向一点 + `particles` 的 `focusLines` + 白色 `color` 淡入 | 做法 |
 | `afterimage` | 标题的负片残像淡出 | 已有：`invert` + `duotone` + `fadeOut` | 做法 |
 | `tunnel` | 穿过一圈圈歌词飞向光 | 已有：`text` + `repeat` + 指数 `scale`；或 `module`（three.js） | 做法 |
 | `heart` / `skyShatter` | 物体/天空碎裂落下 | 没有碎裂 | **补**：GPU 转场 `shatter`（碎片带旋转落下；对透明的 B 也成立 = 物体碎掉） |
@@ -103,7 +103,7 @@ ave 之外的工具，做成可选步骤；**歌词层** = 歌词动效片段（
 | 段落 | 部分：按响度和音色的变化给出小节线候选 | 补：`--map` 同时列出候选和每段能量；段落命名（主歌/副歌）由 agent 结合歌词定，写成 `markers` |
 | 停顿（stop / gap） | 没有 | **补**：`ave beats --map` 列出停顿（深度、长短） |
 | 冲击点（drop / breakdown / 孤立重击 / 段落起点 / 最后一击） | 部分：最强重音 + 结尾分析 | **补**：`--map` 列出冲击点（种类、强度、是否在强拍） |
-| 逐帧包络（rms / low / mid / high / onset，30 fps） | 没有 | **补**：`ave beats --write analysis.json` 写出逐帧包络（module 片段可读），也给节拍脉冲用 |
+| 逐帧包络（rms / low / mid / high / onset，30 fps） | 没有 | **补**：`ave beats --write analysis.json` 写出逐帧包络和拍子（module 片段可读；skill 的 Blender 脚本读其中的强拍） |
 | 人声有无（分离人声后检测） | 没有 | 不做：要人声分离模型；有 LRC 时用歌词行时间代替（skill 说明） |
 | 听节拍对不对（加 click 的试听文件） | 没有 | **补**：`ave beats --click out.wav`（给人耳朵检查用；agent 看 `--map` 的置信度和波形图） |
 
@@ -113,21 +113,21 @@ ave 之外的工具，做成可选步骤；**歌词层** = 歌词动效片段（
 |---|---|---|
 | LRC 读写 | 部分：`lyricMotion` 读 LRC；编辑器可拖动行时间 | **补**：`ave lrc`：检查、清洗（网易云 JSON 行、三位毫秒、空行时间戳当行尾、乱序）、每行可读时长检查、对拍、写成工程里的 `markers`、生成原生文字片段轨 |
 | `/` 切分、`*强调*`、`!` 决め行 | 部分：JIZURA 懂；原生文字片段没有对应 | **补**：`ave lrc clips` 把三种标记变成换行/分镜、强调色 run、决め行样式 |
-| 无时间戳时对时（Whisper + 强制对齐） | 没有 | 外部：skill 给可选脚本（本机有 faster-whisper 时粗对时），缺了的降级路径：向用户要带时间的 LRC → `ave preview` 里手动拖 |
+| 无时间戳时对时（Whisper + 强制对齐） | 没有 | 不做：要语音识别 / 对齐模型（本机 Python 装了 faster-whisper，但没有缓存的模型，未验证）；skill 的路径：向用户要带时间的 LRC，或用户自己对时；`ave lrc check` 列出没有时间的行 |
 
 ## 7. 素材
 
 | 参考项目能力 | ave 现状 | 处理 |
 |---|---|---|
 | 角色设定 → 母版 → 以母版为参考出各姿势 | 没有（生图在 ave 之外） | 外部：skill 写方法（设定句、风格块、母版锁定、两次出图）；本机 Codex CLI 是否可用只报告，不替用户配置 |
-| 抠像成 RGBA（绿/品红背景、去溢色、裁边） | 没有（`grade` 的限定器只调色，不出透明） | **补**：`ave matte`（纯色背景 → 透明 PNG：自动取背景色、边缘解混、去溢色、裁边；`--check` 报告触边与残留），`docs/cli.md` |
+| 抠像成 RGBA（绿/品红背景、去溢色、裁边） | 没有（`grade` 的限定器只调色，不出透明） | **补**：`ave matte`（纯色背景 → 透明 PNG：自动取背景色、边缘解混、去溢色、裁边；输出提示主体被画框切到、主体里残留背景色；`--preview` 在黑/白/橙底上看边缘），`docs/cli.md` |
 | 背景生成 | 外部 | 外部；**没有生图工具时**：skill 的程序化矢量插画脚本（分层 SVG：天空色带、远山/城市剪影、灯窗、星、云、海面反光，按色板和种子生成）+ 用户自己的图 |
 
 ## 8. Blender 卡通 3D
 
 | 参考项目能力 | ave 现状 | 处理 |
 |---|---|---|
-| 按节拍做镜头的卡通 3D 序列帧 | 没有（ave 不依赖 Blender） | 外部：skill 给一个自己写的 Blender 脚本模板（读 `ave beats --write` 的拍子，卡通材质 + 描线，输出序列帧），本机有 Blender 时可选；缺了的降级：用 2.5D（视差层 + 透视倾斜） |
+| 按节拍做镜头的卡通 3D 序列帧 | 没有（ave 不依赖 Blender） | 外部：skill 给一个自己写的 Blender 脚本模板（读 `ave beats --write` 的强拍，Workbench 平涂 + 物体描边，镜头每个强拍加速；输出序列帧），本机有 Blender 时可选，只验证过 24 帧小样、外观很基础；缺了的降级：用 2.5D（视差层 + 透视倾斜） |
 | 序列帧回放 | 部分：`video` 片段 | 做法：ffmpeg 合成视频再放进工程 |
 
 ## 9. 交付与审片
@@ -135,8 +135,8 @@ ave 之外的工具，做成可选步骤；**歌词层** = 歌词动效片段（
 | 参考项目能力 | ave 现状 | 处理 |
 |---|---|---|
 | 16:9 母版 | 已有：`ave render`（x264 CRF 18、AAC） | — |
-| 分享码率 | 已有：`ave render --crf 19 --preset slow` | 做法 |
-| 720p 预览 | 已有：`ave render --scale 0.6667 --crf 25` | 做法 |
+| 分享码率 | 已有：`ave render --crf 19 --preset slow`；或从母版用 ffmpeg 重编码（skill 的 07） | 做法 |
+| 720p 预览 | 已有：`ave render --scale 0.6667 --crf 25`；或从母版重编码 | 做法 |
 | **9:16 竖版重排（不是裁切）** | 部分：`comp` 能嵌入母版，`crop` 能逐镜头摆位，`lyricMotion` 有 `aspect: "9:16"` + `centerFree`；但嵌入的母版会带着它自己的歌词 | **补**：`comp` 片段的 `hideTracks`（嵌入母版时隐藏它的歌词轨），竖版工程里歌词按 9:16 重新排；skill 给竖版工程配方 |
 | 片尾在歌曲之后再延几秒（静音补齐） | 已有：工程时长长于音频即可 | — |
 | 单帧、联系表、每 N 秒审片表 | 已有：`ave frame --time`、`--sheet auto`、`ave frame out.mp4 --every 1.8` | — |
@@ -164,3 +164,4 @@ ave 之外的工具，做成可选步骤；**歌词层** = 歌词动效片段（
 | 按行钉死部件 | — | 另一位开发者在做 |
 | 竖屏原生重排 | 9:16 + `centerFree` 上下带 | 已有字段，未在竖版工程里验证 |
 | JIZURA 自己的全屏闪 | 关掉，由后期统一管闪烁预算 | 已有 `fx.flash` |
+| 歌词跟拍（`beatSync`）跟随拍子图 | 参考项目按真实拍点 | 没有：`beatSync` 仍用工程的固定网格 `bpm`/`beatOffset`，不读本分支新增的 `"beats"`；速度漂的歌上会逐渐错开（`beatOffset` 与拍子图第一拍不一致时 validate 提醒，但不会让 beatSync 改用拍子图） |
