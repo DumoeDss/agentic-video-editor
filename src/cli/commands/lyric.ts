@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { loadProject } from '../../server/project-loader.ts';
 import { allClips } from '../../core/resolve.ts';
 import { applyEdits, type EditOp } from '../../core/edit-ops.ts';
-import { CAT_KEYS, catOfField, linesOps, pinCurrent, prune, setPins, shownValue, unpin, type CatKey, type LineEntry, type LineParts, type PinValue, type ShotParts } from '../../core/lyric-parts.ts';
+import { CAT_KEYS, catOfField, linesOps, partOf, pinCurrent, prune, setPins, shownValue, unpin, type CatKey, type LineEntry, type LineParts, type PinValue, type ShotParts } from '../../core/lyric-parts.ts';
 import type { RClip, RProject } from '../../core/types.ts';
 import { formatTime } from '../../core/time.ts';
 import { EXIT, UsageError, err, out, parse, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
@@ -56,18 +56,35 @@ function pickClip(p: RProject, id: string | undefined): RClip {
 
 const partsOf = (c: RClip): LineParts[] => (c.props.lyricInfo?.parts ?? []) as LineParts[];
 
-/** --line values: numbers (as shown, 1-based), ranges, or a line's text → engine line indices */
+/** the numbers a clip shows, as runs ("15–22", "3, 5–7") */
+function runsOf(nums: number[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < nums.length; i++) {
+    let j = i;
+    while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++;
+    out.push(j > i ? `${nums[i]}–${nums[j]}` : String(nums[i]));
+    i = j;
+  }
+  return out.join(', ');
+}
+
+/**
+ * --line values: numbers as `ave lyric show` prints them (#n: the line of the song, also in a clip that shows
+ * only some lines with "range"), ranges, or a line's text → engine line indices
+ */
 function selectLines(parts: LineParts[], specs: string[]): number[] {
   const out = new Set<number>();
   const norm = (s: string) => s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+  const byNumber = new Map(parts.map((p) => [p.line + 1, p]));
   for (const spec of specs) {
     if (/^\s*\d+(\s*-\s*\d+)?(\s*,\s*\d+(\s*-\s*\d+)?)*\s*$/.test(spec)) {
       for (const part of spec.split(',')) {
         const [a, b] = part.split('-').map((x) => parseInt(x, 10));
         for (let n = a; n <= (b ?? a); n++) {
-          if (n < 1 || n > parts.length) throw new UsageError(`--line ${n}: the clip has lines 1–${parts.length} (ave lyric show)`);
-          if (parts[n - 1].interlude) throw new UsageError(`--line ${n} is an interlude (no lyric text, nothing to pin)`);
-          out.add(n - 1);
+          const p = byNumber.get(n);
+          if (!p) throw new UsageError(`--line ${n}: the clip shows lines ${runsOf(parts.map((x) => x.line + 1))} (ave lyric show)`);
+          if (p.interlude) throw new UsageError(`--line ${n} is an interlude (no lyric text, nothing to pin)`);
+          out.add(p.line);
         }
       }
       continue;
@@ -219,7 +236,7 @@ async function pinCmd(argv: string[], remove: boolean): Promise<number> {
     after = values.all && !only ? [] : unpin(before ?? [], parts, targets, only);
     what = `unpinned ${only ? only.join(', ') : 'everything'}`;
   } else if (Object.keys(vals).length) {
-    if (shot !== undefined) for (const li of targets) if (shot >= parts[li].shots.length) throw new UsageError(`--shot ${shot + 1}: line #${li + 1} has ${parts[li].shots.length} shot(s)`);
+    if (shot !== undefined) for (const li of targets) if (shot >= partOf(parts, li)!.shots.length) throw new UsageError(`--shot ${shot + 1}: line #${li + 1} has ${partOf(parts, li)!.shots.length} shot(s)`);
     after = prune(setPins(before ?? [], parts, targets, vals, shot));
     what = `pinned ${Object.entries(vals).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') || '(none)' : v}`).join(' ')}${shot !== undefined ? ` on shot ${shot + 1}` : ''}`;
   } else {

@@ -93,6 +93,15 @@ test('player LRC files: JSON / credit / tag lines and bare time stamps are left 
   assert.deepEqual(checkLyrics('{not json} is a lyric').skipped, []);
 });
 
+test('end marks: a time stamp with only "-", "…" or "♪" is not a lyric (the engine would show the sign); words with a dash are', () => {
+  const t = ['[00:01.00]one line', '[00:04.00]-', '[00:05.00]♪', '[00:06.00]…', '[00:07.00]A-ha', '[00:08.00]2', '[00:09.00]*-*'].join('\n');
+  const r = checkLyrics(t);
+  assert.deepEqual(r.lines.map((l) => l.text), ['one line', 'A-ha', '2']);
+  assert.deepEqual(r.skipped.map((x) => [x.row, x.kind]), [[2, 'mark'], [3, 'mark'], [4, 'mark'], [7, 'mark']]);
+  assert.match(skippedNote(r.skipped), /4 end marks \("-", "♪" …\) \(lines 2–4, 7\)/);
+  assert.deepEqual(cleanLyrics(t).text.split('\n'), ['[00:01.00]one line', '#', '#', '#', '[00:07.00]A-ha', '[00:08.00]2', '#']);
+});
+
 test('setLineTime: rewrites only that stamp (the k-th of a row), keeps the rest and the line endings', () => {
   assert.equal(fmtStamp(64.999), '[01:05.00]');
   assert.equal(fmtStamp(3.4), '[00:03.40]');

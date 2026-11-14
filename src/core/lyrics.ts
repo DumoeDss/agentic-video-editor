@@ -35,8 +35,10 @@ export interface SkippedLine {
    * credit  a credit line ("作词 : …", "作曲：…", "Composer: …"), with or without a time stamp
    * tag     an LRC header tag the engine does not read ([length:…], [re:…], [ve:…], [au:…], [tool:…], …)
    * empty   a time stamp without text (players mark the end of a line that way); the engine ignores it
+   * mark    a time stamp with only a dash, dots or a music sign ("-", "…", "♪"): an end or an instrumental part
+   *         marked by the player, not words — the engine would show the sign as a line
    */
-  kind: 'json' | 'credit' | 'tag' | 'empty';
+  kind: 'json' | 'credit' | 'tag' | 'empty' | 'mark';
   raw: string;
 }
 
@@ -79,6 +81,7 @@ export function skippedKind(s0: string): SkippedLine['kind'] | null {
   s = s.trim();
   if (CREDIT.test(s)) return 'credit';
   if (stamped && !s) return 'empty';
+  if (stamped && !/[\p{L}\p{N}]/u.test(s.replace(/[*!/]|\|.*$/g, ''))) return 'mark';
   return null;
 }
 
@@ -122,8 +125,9 @@ export function skippedNote(skipped: SkippedLine[]): string {
     credit: ['credit line', 'credit lines'],
     tag: ['header tag the engine does not read', 'header tags the engine does not read'],
     empty: ['bare time stamp', 'bare time stamps'],
+    mark: ['end mark ("-", "♪" …)', 'end marks ("-", "♪" …)'],
   };
-  const parts = (['json', 'credit', 'tag', 'empty'] as const)
+  const parts = (['json', 'credit', 'tag', 'empty', 'mark'] as const)
     .map((k) => ({ k, ...rowsOf(k) }))
     .filter((x) => x.n)
     .map((x) => `${x.n} ${what[x.k][x.n === 1 ? 0 : 1]} (line${x.n > 1 ? 's' : ''} ${x.rows})`);

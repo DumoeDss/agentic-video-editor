@@ -327,6 +327,14 @@ const clean = (o: Record<string, unknown>) => {
   return o;
 };
 
+/**
+ * The parts of engine line `li` (a clip with "range" lists only the lines it shows: its parts are not indexed by
+ * line number).
+ */
+export function partOf(parts: LineParts[], li: number): LineParts | undefined {
+  return parts[li]?.line === li ? parts[li] : parts.find((p) => p.line === li);
+}
+
 /** The entry key ({ text, nth }) for line `p` (nth only when its text is sung more than once). */
 export function keyOf(p: LineParts): { text: string; nth?: number } {
   return p.count > 1 ? { text: p.text, nth: p.nth } : { text: p.text };
@@ -341,7 +349,7 @@ export function keyOf(p: LineParts): { text: string; nth?: number } {
 export function setPins(entries: LineEntry[], parts: LineParts[], targets: number[], values: Partial<Record<CatKey, PinValue | null>>, shot?: number): LineEntry[] {
   const out: LineEntry[] = entries.map((e) => JSON.parse(JSON.stringify(e)));
   for (const li of targets) {
-    const p = parts[li];
+    const p = partOf(parts, li);
     if (!p || p.interlude) continue;
     let idx = p.entry != null && out[p.entry] ? p.entry : out.findIndex((e) => e && norm(e.text) === norm(p.text) && (e.nth === 'all' || (e.nth ?? 1) === p.nth));
     if (idx < 0) {
@@ -379,7 +387,7 @@ export function prune(entries: LineEntry[]): LineEntry[] {
 export function pinCurrent(entries: LineEntry[], parts: LineParts[], targets: number[], cats: CatKey[] = CAT_KEYS): LineEntry[] {
   let out = entries;
   for (const li of targets) {
-    const p = parts[li];
+    const p = partOf(parts, li);
     if (!p || p.interlude || !p.shots.length) continue;
     const line: Partial<Record<CatKey, PinValue | null>> = {};
     const per: Array<Partial<Record<CatKey, PinValue | null>>> = p.shots.map(() => ({}));
@@ -413,7 +421,7 @@ export function pinCurrent(entries: LineEntry[], parts: LineParts[], targets: nu
 export function unpin(entries: LineEntry[], parts: LineParts[], targets: number[], cats?: CatKey[]): LineEntry[] {
   let out: LineEntry[] = entries.map((e) => JSON.parse(JSON.stringify(e)));
   for (const li of targets) {
-    const idx = parts[li]?.entry;
+    const idx = partOf(parts, li)?.entry;
     if (idx == null || !out[idx]) continue;
     if (!cats) {
       out[idx] = { text: out[idx].text };

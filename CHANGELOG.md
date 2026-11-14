@@ -66,6 +66,15 @@ without installing).
 
 - Lyric motion: three-digit fractions in time stamps (`[00:03.516]`) are documented and tested; lines
   written out of time order are shown in time order (docs/lyric-motion.md, "Lyric syntax").
+- Lyric motion: a time stamp with only a dash, dots or a music sign (`[04:07.39]-`, `♪`) — players mark the end
+  of the lyrics that way — was drawn as a line; it is left out like the other non-lyric lines (the note names
+  it: "end mark").
+- Lyric motion clips with `"range"`: `ave lyric show / pin / unpin --line <n>` take the numbers `ave lyric show`
+  prints (the song's line numbers) — they were counted inside the clip, and a pin on such a clip changed
+  nothing; the editor's "Parts per line" showed the wrong line's parts for them.
+- Lyric motion `"range"`: a line "running past the clip" is judged by its own shots — not by the engine's
+  "interlude" shot it adds in a long instrumental gap (a clip ending before the gap is right) — and a line ending
+  within one frame after the clip (clips end on whole frames) is not named.
 
 ### New for music videos
 
@@ -92,6 +101,9 @@ without installing).
   write the lines as markers, or as a track of text clips (`/` breaks, `*emphasis*` runs, `!` hit lines).
 - **`ave matte`**: a picture on a green / magenta screen or a white sheet → a transparent PNG with clean
   edges (un-mixed, no color spill), trimmed; a preview over black, white and orange.
+- **Lyric motion deny lists**: `@flashes` (new: screen flashes and blocks of colour swept across the frame — they can
+  fail `ave check`'s flash safety); `@opaque` adds the layouts `curtain` and `crossBands`, `@slates` the news
+  `ticker` (found covering an illustration in a whole-song test).
 - **Lyric motion `beatSync` follows the beat map**: with `"beats"` in the project, beat-driven parts use
   every beat where it really is (a song whose tempo moves stays on the beat); without it, the fixed grid as before.
 - **Template `still-mv`**: one layered illustration carries a lyric MV (`ave init film.json --template still-mv`).

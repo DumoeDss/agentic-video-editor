@@ -222,7 +222,7 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     // ---- colour schemes ("schemes") and the lines this clip shows ("range"): ave's step on the plan
     const sch = schemeSubset(J, full, c.schemes);
     report(sch.issues);
-    const rk = rangeKeep(plan, c.range, offset, rc?.duration ?? c.duration ?? Infinity);
+    const rk = rangeKeep(plan, c.range, offset, rc?.duration ?? c.duration ?? Infinity, 1 / fps);
     report(rk.issues);
     const extra: PlanPatch = { ...(sch.indices ? { schemes: sch.indices } : {}), ...(rk.keep ? { keep: rk.keep } : {}) };
     if (extra.schemes || extra.keep) {

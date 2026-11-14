@@ -124,7 +124,7 @@ export type RangeSpec = 'clip' | { from?: number; to?: number; fromLine?: number
  * time = clip time + offset). Lines that start in the range are shown to their end; a line that ends after
  * the clip is cut there (warned, with the fix).
  */
-export function rangeKeep(plan: any, spec: RangeSpec | undefined, offset: number, duration: number): { keep: { lines: number[]; title: boolean } | null; issues: PinIssue[] } {
+export function rangeKeep(plan: any, spec: RangeSpec | undefined, offset: number, duration: number, frame = 0): { keep: { lines: number[]; title: boolean } | null; issues: PinIssue[] } {
   const issues: PinIssue[] = [];
   if (spec === undefined) return { keep: null, issues };
   const lines = Array.from(plan.lines as ArrayLike<any>);
@@ -149,15 +149,25 @@ export function rangeKeep(plan: any, spec: RangeSpec | undefined, offset: number
   }
   const keep = lines.map((l, i) => (inRange(l, i) ? i : -1)).filter((i) => i >= 0);
   if (!keep.length) issues.push({ path: ['range'], severity: 'warning', message: 'no lyric line starts in this range: the clip shows no lyrics' });
-  // a line kept but running past the clip's end is cut there
+  // a line kept but running past the clip's end is cut there (by more than a frame: a clip ends on a whole frame,
+  // a line where the next one starts — between two frames). What counts is the line's own shots: in a long gap
+  // after a line the engine fills the pause with an "interlude" shot (the song's title, decorations) that a
+  // clip ending there leaves out on purpose
   const end = offset + duration;
+  const cuts = Array.from((plan.cuts ?? []) as ArrayLike<any>);
+  const shownEnd = (i: number, l: any) => {
+    let e = -Infinity;
+    for (const c of cuts) if (c.line === (l.index ?? i) && c.layout !== 'interlude') e = Math.max(e, c.end);
+    return Number.isFinite(e) ? e : l.end;
+  };
   for (const i of keep) {
     const l = lines[i];
-    if (l.start < end - 1e-6 && l.end > end + 1e-3) {
+    const lineEnd = shownEnd(i, l);
+    if (l.start < end - 1e-6 && lineEnd > end + Math.max(1e-3, frame)) {
       issues.push({
         path: ['range'],
         severity: 'warning',
-        message: `line #${i + 1} ${JSON.stringify(String(l.text).slice(0, 16))} starts in this clip (lyric time ${fmtStamp(l.start).slice(1, -1)}) but ends ${(l.end - end).toFixed(2)} s after it: lengthen the clip by that, or let the next clip start where the line starts`,
+        message: `line #${i + 1} ${JSON.stringify(String(l.text).slice(0, 16))} starts in this clip (lyric time ${fmtStamp(l.start).slice(1, -1)}) but ends ${(lineEnd - end).toFixed(2)} s after it: lengthen the clip by that, or let the next clip start where the line starts`,
       });
     }
   }

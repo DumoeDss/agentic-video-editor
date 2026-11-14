@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { base, check } from './helpers.ts';
 import { locateEngine, engineMeta } from '../src/server/lyric-engine.ts';
 import { denyTargets, moodsOf, partSelection, schemeSubset } from '../src/server/lyric-select.ts';
@@ -149,6 +150,19 @@ test('range: "clip" — each line in the clip where it starts; a line that runs 
   const span = await loadProject(write('span.json', film([clip('a', 0, 11.5, { range: { from: 4.5, to: 9.2 } })])));
   assert.deepEqual(partsOf(span).map((p) => p.n), [3, 4]);
   assert.deepEqual(span.project!.tracks[1].clips[0].props.lyricInfo.lines.map((l: any) => l.text), ['風が少しだけ冷たい', 'それでも前を向いて']);
+  // the command line: --line takes the numbers `ave lyric show` prints (the song's), also in a clip with a range
+  const ave = (...a: string[]) => spawnSync(process.execPath, [path.resolve('ave.mjs'), ...a], { encoding: 'utf8', windowsHide: true });
+  const shown = ave('lyric', 'show', path.join(tmpDir(), 'rows.json'), '--clip', 'b', '--line', '4');
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.match(shown.stdout, /#4 .*それでも前を向いて/);
+  const outside = ave('lyric', 'show', path.join(tmpDir(), 'rows.json'), '--clip', 'b', '--line', '1');
+  assert.match(outside.stderr, /--line 1: the clip shows lines 3–5 \(ave lyric show\)/);
+  // pinning a line of the second clip (its parts are not indexed by line number)
+  const pinFile = write('rows-pin.json', film([clip('a', 0, 5), clip('b', 5, 6.5)]));
+  const pinned = ave('lyric', 'pin', pinFile, '--clip', 'b', '--line', '4', 'layout=center');
+  assert.match(pinned.stdout, /pinned layout=center — line #4 of "b"/, pinned.stderr);
+  assert.match(ave('lyric', 'show', pinFile, '--clip', 'b', '--line', '4').stdout, /layout center\*/);
+  assert.match(ave('lyric', 'unpin', pinFile, '--clip', 'b', '--line', '4').stdout, /unpinned everything — line #4 of "b"/);
 });
 
 async function frameHashes(file: string): Promise<{ hashes: Record<string, string>; fps: number }> {

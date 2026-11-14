@@ -74,7 +74,7 @@ Besides the [common fields of visual clips](schema.md#common-fields-of-visual-cl
 | `fontRoles` | `{ display, serif, body }` | – | replace a role's fonts with an engine font key (`mincho_black`, `round`, …; an unknown key lists them) |
 | `glyphRes` | 128…2048 | `768` | resolution limit of glyphs broken into pieces (shatter / assemble effects) |
 | `lines` | array | – | parts pinned on lyric lines: `[{ "text": "<the line>", "enter": "slideL", "layout": "vcols", … }]` — the rest stays random ([Parts of a line](#parts-of-a-line)) |
-| `deny` | array of strings | – | parts random picks must not use: ids, `"layout:kn*"`, `"*:hr*"`, named lists `"@opaque"` `"@slates"` `"@3d"` `"@ui"` ([Choosing what the engine picks](#choosing-what-the-engine-picks)) |
+| `deny` | array of strings | – | parts random picks must not use: ids, `"layout:kn*"`, `"*:hr*"`, named lists `"@opaque"` `"@slates"` `"@3d"` `"@ui"` `"@flashes"` ([Choosing what the engine picks](#choosing-what-the-engine-picks)) |
 | `moods` | array of strings | – | random picks only from parts tagged with one of these moods (`calm` `editorial` `emotional` `glitch` `graphic` `horror` `pop`) |
 | `schemes` | `"dark-text"`, `"light-text"`, or `[indices]` | – | the colour schemes of the style the clip may use |
 | `range` | `"clip"`, `{ "from", "to" }` (lyric seconds), `{ "fromLine", "toLine" }` | – | the lines this clip shows: those that **start** in the range ([Several lyric clips in a row](#several-lyric-clips-in-a-row)) |
@@ -289,10 +289,11 @@ a part id (in every category that has it: `"cut"` is an entrance and an exit), `
 
 | list | what | in 0.13.0 |
 |---|---|---|
-| `@opaque` | cards, plates, signs, paper, windows, and transitions that fill the frame — they cover the picture under a text layer. Measured: every part whose own preview (the engine's one-part plan, transparent layer, styles noir and paper, three moments) covers ≥ 35 % of the frame with opaque pixels, except where that is the text itself (layout `huge`, exit `knDiveGlyph`, entrance `stamp`). The plain centre layout covers 3.7 % | 87 layouts, 23 transitions |
-| `@slates` | SCENE / CUT / TAKE boards, REC monitors, screenplay slugs, timecodes, data columns (found in the parts' drawing code). The engine's HUD frame (title, REC, line counter) is not a part: `"fx": { "hud": "off" }` | 4 layouts, 2 decorations |
+| `@opaque` | cards, plates, signs, paper, windows, and transitions that fill the frame — they cover the picture under a text layer. Measured: every part whose own preview (the engine's one-part plan, transparent layer, styles noir and paper, three moments) covers ≥ 35 % of the frame with opaque pixels, except where that is the text itself (layout `huge`, exit `knDiveGlyph`, entrance `stamp`). The plain centre layout covers 3.7 %. Added by hand after a whole song over an illustration: layouts `curtain` and `crossBands` (they close the frame in other styles) | 89 layouts, 23 transitions |
+| `@slates` | SCENE / CUT / TAKE boards, REC monitors, screenplay slugs, timecodes, data columns, a news ticker (found in the parts' drawing code). The engine's HUD frame (title, REC, line counter) is not a part: `"fx": { "hud": "off" }` | 5 layouts, 2 decorations |
 | `@3d` | faux-3D objects: cubes, cylinders, isometric stacks, a perspective wall, the cube transition | 9 |
 | `@ui` | app / web interface gimmicks: search bar, chat, notifications, browser windows, dialogs, progress bars, cursors, like counters | 25 |
+| `@flashes` | screen effects that flash the frame, and entrances / exits / transitions that sweep it with a block of the style's colour — they can fail the flash-safety check of `ave check` (in a whole-song test the diagonal wipe's orange block was a saturated red flash) | 6 effects, 1 entrance, 1 exit, 1 transition |
 
 `ave list lyric-parts @opaque` lists what a list holds in your engine (ids another version lacks are left out).
 The lists are curated for JIZURA 0.13.0: parts a later version adds are not in them.

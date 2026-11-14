@@ -254,7 +254,7 @@ export function partsSection(h: PartsHost, c: RClip, rerender: () => void): HTML
     list.append(row);
   }
   sec.append(list);
-  const lp = parts[selected.line];
+  const lp = parts.find((p) => p.line === selected.line);
   if (!lp || lp.interlude) return sec;
   const box = el('div', 'lyp-box');
   box.append(el('div', 'note', tx('lyric.partsOf', { row: lineLabel(lp), text: lp.text, n: lp.shots.length })));

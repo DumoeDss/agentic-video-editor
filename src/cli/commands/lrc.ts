@@ -38,7 +38,7 @@ async function gridOf(project: string | undefined): Promise<{ grid: BeatGrid | n
 /** when each line ends: the next line (or a bare stamp the player put there to end it), at most `hold` s */
 function ends(f: LrcFile, offset: number, hold: number, lastEnd: number | undefined): number[] {
   const marks = f.skipped
-    .filter((s) => s.kind === 'empty')
+    .filter((s) => s.kind === 'empty' || s.kind === 'mark')
     .map((s) => /^\[(\d+):(\d+(?:[.:]\d+)?)\]/.exec(s.raw))
     .filter(Boolean)
     .map((m) => +m![1] * 60 + parseFloat(m![2].replace(':', '.')) + offset);
