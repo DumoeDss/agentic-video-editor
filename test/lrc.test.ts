@@ -11,8 +11,8 @@ import { check } from './helpers.ts';
 
 const PLAYER = [
   '{"t":0,"c":[{"tx":"作词: "},{"tx":"someone"}]}',
-  '[00:00.966]嗚呼いつもの様に',
-  '[00:03.516]過ぎる日々に/あくびが出る',
+  '[00:00.966]いつもの窓を開けて',
+  '[00:03.516]流れる雲に/手を振った',
   '[00:05.100]',
   '[00:07.049]*救って*、*救って*!',
   '[00:11.066][00:20.000]繰り返す行|note',
@@ -22,8 +22,8 @@ const PLAYER = [
 test('lrc: lines in time order with their markup; players\' credits and bare stamps left out', () => {
   const f = readLrc(PLAYER);
   assert.deepEqual(f.lines.map((l) => [l.time, l.text]), [
-    [0.966, '嗚呼いつもの様に'],
-    [3.516, '過ぎる日々にあくびが出る'],
+    [0.966, 'いつもの窓を開けて'],
+    [3.516, '流れる雲に手を振った'],
     [7.049, '救って、救って'],
     [11.066, '繰り返す行'],
     [20, '繰り返す行'],
@@ -43,7 +43,7 @@ test('lrc: lines in time order with their markup; players\' credits and bare sta
 test('lrc clean: only lyric lines, sorted, [mm:ss.xx], credits as a comment, shifted on request', () => {
   const c = cleanLrc(PLAYER, 1);
   const rows = c.text.trim().split('\n');
-  assert.equal(rows[0], '[00:01.97]嗚呼いつもの様に');
+  assert.equal(rows[0], '[00:01.97]いつもの窓を開けて');
   assert.equal(rows[2], '[00:08.05]*救って*、*救って*!', 'markup kept');
   assert.equal(rows.at(-1), 'no time here');
   assert.equal(c.lines, 5);
@@ -73,7 +73,7 @@ test('lrc markers / clips write into the project: markers l1…, a text track wi
   const clips = p.tracks[1].clips;
   assert.equal(clips.length, 5);
   assert.equal(clips[0].start, 0.766);
-  assert.equal(clips[1].text, '過ぎる日々に\nあくびが出る');
+  assert.equal(clips[1].text, '流れる雲に\n手を振った');
   assert.ok(Math.abs(clips[1].end - (5.1 + 0.3 - 0.1)) < 1e-6, `a bare stamp ends the line before it: ${clips[1].end}`);
   assert.deepEqual(clips[2].style, ['lyric', 'lyricKime']);
   assert.deepEqual(clips[2].text, [{ text: '救って', style: 'lyricEmph' }, '、', { text: '救って', style: 'lyricEmph' }]);
