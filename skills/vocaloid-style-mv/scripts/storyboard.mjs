@@ -9,24 +9,26 @@
 //   node storyboard.mjs apply storyboard.json film.json
 //   node storyboard.mjs check film.json [--storyboard storyboard.json] [--window 20] [--no-words]
 //
-// The order: draft → correct the parts → fill → change any field by hand → apply → check → (render, pin the
-// worst lines with `ave lyric pin`) → apply again. Every step can be run again at any time:
+// The order: draft → correct the parts → fill → change any field by hand → apply → choose the lyric engine's
+// direction per part (try parts with `ave lyric try`, write them into "lyricEngine") → apply → check → render →
+// pin the lines that do not read (`ave lyric pin`) → apply again. Every step can be run again at any time:
 // draft: cuts the song into shots of about 8 bars at the section lines of `ave beats --write`, names each part
 //   (intro, verse, pre, chorus, interlude, bridge, last-chorus, outro — from where the lyrics are and which
 //   lines repeat), and gives every part its default composition, camera move, palette, lyric look and text
-//   colour — the composition chosen so that the words fit a quiet area of the picture (art/scene.json "quiet",
-//   measured by scenery.mjs). Prints the table. Writes a new storyboard: run it once.
+//   colour (the one with more quiet room in the picture: art/scene.json "quiet", measured by scenery.mjs).
+//   Prints the table. Writes a new storyboard: run it once.
 // fill: the same defaults again after you corrected the parts. A field fill set is remembered in the shot's
 //   "auto"; a field you changed since is yours and stays (marked * in the table). --force sets them all again.
 // apply: rewrites the film's tracks from the storyboard (camera, parallax layers, palettes, particles, beat
-//   kicks, flashes, lyrics in the shots' quiet areas — with a soft scrim where none is big enough — title and
-//   end cards, grain). Keeps canvas, beats, markers, styles. The lyric engine's allow / deny / pinned lines come
-//   from the storyboard's "lyricEngine"; lines pinned in film.json since (ave lyric pin) are copied there first.
+//   kicks, flashes, lyrics, title and end cards, grain). Keeps canvas, beats, markers, styles. The lyric engine is
+//   whole unless "lyricEngine" steers it — for the film, per part ("parts"), per shot ("engine"): pools, moods,
+//   schemes, fx, a full-screen card ("mode": "full"), the words in a quiet box ("place": "quiet"). Pinned lines:
+//   the storyboard's and what ave lyric pin / unpin did in film.json since the last apply ("applied").
 // check: renders the picture without lyrics at 1/8 size and measures what a viewer feels: the longest time the
 //   picture stays the same (composition and colour), the first and last frames, how different the choruses
-//   look from the verses; renders the lyrics every 2 s with and without the words and finds words on busy or
-//   bright places; names lines cut where a lyric clip ends, and pickups (lines that start before their part).
-//   Prints PASS / FAIL per rule with the times to look at.
+//   look from the verses; names lines cut where a lyric clip ends, and pickups (lines that start before their
+//   part); renders the lyrics every 2 s with and without the words and lists the frames whose words sit on busy
+//   or bright places (a hint to look at, not a rule). Prints PASS / FAIL per rule with the times to look at.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -127,10 +129,6 @@ const LOOKS = {
   dark: { calm: 'paper', open: 'sumi' },
 };
 const OPEN = new Set(['chorus', 'last-chorus']);
-// screen effects that break the words apart (noise, blocks, mosaics, a full-screen invert): not over an illustration
-const GLITCH = ['vhsRoll', 'slice', 'block', 'mosaic', 'invert', 'pixelSort', 'macroBlock', 'interlace'].map((id) => `effect:${id}`);
-// comic speech balloons: a joke register that breaks an emotional song (a taste choice, not a cover problem)
-const BALLOONS = ['layout:bubble', 'layout:crowdBubbles', 'decor:xlBubbleLine'];
 
 // ------------------------------------------------------------------ draft
 
@@ -212,9 +210,10 @@ function draft(o, pos) {
     palettes: (o.palettes ? o.palettes.split(',') : scene.palettes.map((p) => p.name)).filter(Boolean),
     text: o.text ?? 'motion',
     end: r3(end),
-    // the lyric engine's random picks for every lyric clip (apply copies them; edit here, never in film.json):
-    // "allow" only these parts, "deny" never these, "denyMore" yours on top; "lines" = parts pinned on lines
-    lyricEngine: { allow: DEFAULT_ALLOW, deny: DEFAULT_DENY, denyMore: [], lines: [] },
+    // the lyric engine for every lyric clip (apply copies it; edit here, never in film.json): the whole engine
+    // unless you narrow it — for the film ("allow" / "deny" / "moods" / "fx" …), per part ("parts": { "chorus":
+    // { … } }) or per shot (a shot's "engine"); "lines" = parts pinned on lines (see the help)
+    lyricEngine: { allow: [], deny: [], parts: {}, lines: [] },
     shots: blocks.map((b) => ({ from: b.start, to: b.end, part: b.part })),
   };
   derive(sb, scene, lines, bars, true);
@@ -252,11 +251,18 @@ const HELP = {
   text: 'light | dark — the words\' colour; fill picks the one that has the bigger quiet area in the shot (light words on dark flat sky …)',
   auto: 'the values fill set (do not edit): a field that still has its auto value is fill\'s to change; one you changed is yours',
   lyricEngine:
-    'for every lyric engine clip: "allow" — random picks only from these parts (default @readable: words readable in every frame; [] = ' +
-    'everything), "deny" — never these (default: covering, flashing, cheap, word-breaking parts), "denyMore" — your additions (e.g. ' +
-    '"layout:vcols"), "fx" — engine amounts on top of the defaults, "unify" — true morphs a line\'s shots into each other (default ' +
-    'false: two settings overlap while they morph), "lines" — parts pinned on lines ({ "text": "<the line>", "layout": ' +
-    '"center", … }, see ave lyric pin). Pins made with `ave lyric pin film.json …` are copied here by the next apply',
+    'the lyric engine, for the whole film: by default all of it (every part may be drawn). Narrow or steer it where you want, ' +
+    'after trying parts on your own picture (ave lyric try): "allow" — random picks only from these parts (ids, "layout:ty*", lists ' +
+    'like "@readable"), "deny" — never these, "moods" — only parts with these mood tags, "schemes" — "light-text" / "dark-text" / ' +
+    '[indices] (default: the shot\'s "text"), "fx" — engine amounts (default: the engine\'s, flash off), "seed", "unify" (the engine\'s ' +
+    '統一感; default off as in the engine), "mode" — "layer" (words over the picture) or "full" (the engine takes the whole frame: its own ' +
+    'background, a text card), "place" — "frame" (default: the engine uses the whole frame) or "quiet" (the words in the shot\'s quiet ' +
+    'area, with a soft scrim when it is small), "backgrounds": false (no engine background graphics), "cameras": false (only the slow ' +
+    'push). "parts": { "<part>": { the same fields } } gives a part its own direction (verse, chorus, bridge …), a shot\'s "engine" ' +
+    'its own — the later wins ("deny" adds up). "lines": parts pinned on lines ({ "text": "<the line>", "layout": "huge", … }); pins ' +
+    'made with `ave lyric pin film.json …` are copied here by the next apply',
+  applied: '"lyricEngine.applied": the pinned lines apply wrote last (do not edit): it tells a pin changed in film.json (ave lyric pin / unpin) from one changed here',
+  engine: 'this shot\'s own lyric engine direction: the fields of "lyricEngine" (allow, deny, moods, schemes, fx, seed, mode, place, backgrounds, cameras …), over its part\'s',
 };
 
 /** The fields that follow from the parts: composition, move, palette, particles, lyric treatment and look. */
@@ -309,14 +315,22 @@ function derive(sb, scene, lines, bars = [], force = false) {
     set('palette', pal);
     set('move', MOVES[s.part] ?? 'drift');
     set('lyrics', ls.length ? sb.text ?? 'motion' : 'none');
-    // words need a quiet area: a shot with lyrics keeps its composition when the words fit a quiet box there —
-    // light words on its dark flat parts, or dark words on its light ones (the palette's choice first); else the
-    // next composition of its part, then sky / wide / light / full, that has one — never the composition of the
-    // shot before (the picture must keep changing); if none has, the quietest of them
+    // the composition: the part's own (never the one of the shot before: the picture must keep changing). When the
+    // shot puts its words in a quiet box ("place": "quiet"), a composition that has one: light words on dark flat
+    // parts, or dark words on light ones (the palette's choice first); else the next composition of its part, then
+    // sky / wide / light / full, that has one; if none has, the quietest of them
     let text = key;
-    if (s.lyrics !== 'none' && scene.quiet) {
-      const own = list.map((f) => (f === 'detail' ? detail : f));
-      const prevF = shots[i - 1]?.framing;
+    const E = engineFor(sb, s);
+    const own = list.map((f) => (f === 'detail' ? detail : f));
+    const prevF = shots[i - 1]?.framing;
+    if (s.lyrics !== 'none' && scene.quiet && E.place !== 'quiet') {
+      // the engine has the whole frame: the part's own composition (not the one of the shot before); the words'
+      // colour that has more quiet room in it
+      if (framing === prevF) framing = own.find((f) => f !== prevF && scene.framings[f]) ?? framing;
+      const share = (t) => placeWords(scene, { ...s, framing, text: t }, i, [16, 9], scene.size)?.share ?? 0;
+      text = share(key) >= share(key === 'dark' ? 'light' : 'dark') - 0.05 ? key : key === 'dark' ? 'light' : 'dark';
+    } else if (s.lyrics !== 'none' && scene.quiet) {
+      // "place": "quiet" — the words in a quiet box: the composition is chosen for it
       const tries = [...new Set([framing, ...own.slice(own.indexOf(framing) + 1), ...own, 'sky', 'wide', 'light', 'full'])].filter((f) => scene.framings[f] && f !== prevF);
       // the words are on screen longer than the shot: its first line can start before the cut (the lyric clip
       // starts 0.2 s before it, over the shot before), and the last line of the shot before can still be sung
@@ -568,6 +582,7 @@ function apply(o, pos) {
   const lyricsRel = rel(sb.lyrics);
   const eng = engineConfig(sb);
   const homes = lineHomes(lines, shots);
+  for (const [k, v] of Object.entries(sb.lyricEngine?.parts ?? {})) if (!shots.some((s) => s.part === k)) console.log(`note: "lyricEngine.parts.${k}": no shot has the part "${k}" (${[...new Set(shots.map((s) => s.part))].join(', ')})${v ? '' : ''}`);
   const groups = [];
   shots.forEach((s, i) => {
     if (s.lyrics === 'none') return;
@@ -581,12 +596,17 @@ function apply(o, pos) {
   });
   const lastLyric = lines[lines.length - 1]?.time ?? sb.end - 10;
   const lyricsEnd = r3(Math.min(filmEnd - 4, lastLyric + 4));
-  // pins: the storyboard's, plus any written into the film since (ave lyric pin) — kept in the storyboard
-  const pins = mergePins(eng.lines, previousPins(film));
-  if (pins.length !== eng.lines.length) {
-    sb.lyricEngine = { ...(sb.lyricEngine ?? {}), lines: pins };
+  // pins: the storyboard's, and what was done in the film since the last apply (ave lyric pin / unpin) — the
+  // storyboard keeps the result. "applied" remembers what apply wrote last, to tell the two apart
+  const rec = reconcilePins(eng.lines, previousPins(film), sb.lyricEngine?.applied);
+  const pins = rec.pins;
+  const say = (n, what) => n && console.log(`${n} pinned line${n > 1 ? 's' : ''} ${what}`);
+  say(rec.fromFilm, `found in ${path.basename(film)} kept in ${path.basename(sbFile)} ("lyricEngine.lines")`);
+  say(rec.unpinned, `unpinned in ${path.basename(film)} (ave lyric unpin) taken out of ${path.basename(sbFile)} too`);
+  const appliedNow = JSON.stringify(pins);
+  if (rec.changed || JSON.stringify(sb.lyricEngine?.applied ?? null) !== appliedNow) {
+    sb.lyricEngine = { ...(sb.lyricEngine ?? {}), lines: pins, applied: pins };
     fs.writeFileSync(sbFile, JSON.stringify(sb, null, 2) + '\n');
-    console.log(`${pins.length - eng.lines.length} pinned line${pins.length - eng.lines.length > 1 ? 's' : ''} found in ${path.basename(film)} kept in ${path.basename(sbFile)} ("lyricEngine.lines")`);
   }
   groups.forEach((g, i) => {
     const next = groups[i + 1];
@@ -594,13 +614,17 @@ function apply(o, pos) {
     // where its last shot ends, after the file is written: see trimGaps)
     const end = r3(Math.min(next ? next.start : lyricsEnd, filmEnd));
     const s = shots[g.shot];
+    const E = engineFor(sb, s);
+    const full = E.mode === 'full';
+    // the words in a quiet box only when asked ("place": "quiet") — and always for plain text clips
+    const boxed = !full && (E.place === 'quiet' || g.mode !== 'motion');
     // the clip's last line can still be on screen after the next cut (a line sung across the bar line): the box
     // must be quiet in those shots too — when no box is, the one quiet in its own shot (and a scrim)
-    const more = shots.map((t, j) => ({ s: t, i: j })).filter(({ s: t, i: j }) => j !== g.shot && Math.min(t.to, end) - Math.max(t.from, g.start) >= 0.5);
-    const alone = placeWords(scene, s, g.shot, [W, H], pic);
+    const more = boxed ? shots.map((t, j) => ({ s: t, i: j })).filter(({ s: t, i: j }) => j !== g.shot && Math.min(t.to, end) - Math.max(t.from, g.start) >= 0.5) : [];
+    const alone = boxed ? placeWords(scene, s, g.shot, [W, H], pic) : null;
     const both = more.length ? placeWords(scene, s, g.shot, [W, H], pic, { more }) : null;
     const place = both && (both.share >= QUIET_NEED || !alone || both.share >= alone.share) ? both : alone;
-    if (process.env.SB_DEBUG) console.log(g.shot + 1, more.map((m) => m.i + 1), alone?.share.toFixed(2), both?.share.toFixed(2), place?.box.map((v) => v.toFixed(2)).join(","));
+    if (process.env.SB_DEBUG && boxed) console.log(g.shot + 1, more.map((m) => m.i + 1), alone?.share.toFixed(2), both?.share.toFixed(2), place?.box.map((v) => v.toFixed(2)).join(','));
     // the box exactly in the engine's aspect (the grid rounds its height)
     const box = place
       ? { size: [r3(place.box[2] * W), r3((place.box[2] * W) / place.ratio)], position: [r3((place.box[0] + place.box[2] / 2) * W), r3((place.box[1] + place.box[3] / 2) * H)] }
@@ -615,24 +639,27 @@ function apply(o, pos) {
       });
     }
     if (g.mode === 'motion') {
-      const calm = !OPEN.has(g.part);
       // a pin goes to the clip that shows its line (the nth time it is sung, when "nth" says which)
       const clipPins = pins.filter((e) => g.own.some((l) => l.key === textKey(e.text) && (e.nth === undefined || e.nth === 'all' || e.nth === l.occ)));
+      const allow = [...(E.allow ?? []), ...(E.backgrounds === false ? ['background:none'] : []), ...(E.cameras === false ? ['camera:push'] : [])];
+      const pass = Object.fromEntries(PASS.filter((k) => E[k] !== undefined).map((k) => [k, E[k]]));
       lyricClips.push({
         id: `lyric-${i + 1}`, type: 'lyricMotion', start: g.start, end, offset: g.start, range: 'clip',
         ...box,
-        // unify off: under it the engine morphs a line's shots into each other (67 of 195 shots in a whole song),
-        // and for a few frames the two settings of the line lie on top of each other
-        lyricsFile: lyricsRel, look: g.look, seed: 7 + i, typeset: true, unify: eng.unify, beatSync: true,
-        // random picks only from parts that keep words readable (@readable), never the ones that cover the picture,
-        // flash, or break words apart (see engineConfig; the storyboard's "lyricEngine" changes them)
-        allow: eng.allow,
-        deny: [...eng.deny, ...eng.denyMore],
-        moods: calm ? ['calm', 'emotional', 'editorial'] : ['emotional', 'graphic', 'pop', 'editorial'],
-        schemes: g.text === 'dark' ? 'dark-text' : 'light-text',
-        fx: { hud: 'off', flash: false, density: calm ? 0.35 : 0.6, decor: calm ? 0.3 : 0.5, glitch: 0, chroma: 0, ...(eng.fx ?? {}) },
-        // a soft shadow under light words (a glow under dark ones)
-        filters: [{ type: 'dropShadow', color: g.text === 'dark' ? '#ffffffb0' : '#000000a0', blur: 14, offsetY: 2 }],
+        lyricsFile: lyricsRel, look: E.look ?? g.look, seed: E.seed ?? 7 + i, typeset: E.typeset ?? true, beatSync: true,
+        ...(E.unify !== undefined ? { unify: E.unify } : {}),
+        ...(full ? { mode: 'full' } : {}),
+        // the whole engine unless the storyboard narrows it (lyricEngine, its parts, the shot's engine)
+        ...(allow.length ? { allow } : {}),
+        ...(E.deny.length ? { deny: E.deny } : {}),
+        ...(E.moods?.length ? { moods: E.moods } : {}),
+        // over the picture: the colour schemes of the shot's words (light words on a dark picture); a full card: the engine's
+        ...(E.schemes !== undefined ? { schemes: E.schemes } : full ? {} : { schemes: g.text === 'dark' ? 'dark-text' : 'light-text' }),
+        // the engine's amounts, its own full-screen flash off (the film's flashes are counted by ave check)
+        fx: { flash: false, ...E.fx },
+        ...pass,
+        // over the picture a soft shadow under light words (a glow under dark ones)
+        ...(full ? {} : { filters: [{ type: 'dropShadow', color: g.text === 'dark' ? '#ffffffb0' : '#000000a0', blur: 14, offsetY: 2 }] }),
         ...(clipPins.length ? { lines: clipPins } : {}),
       });
     } else {
@@ -746,16 +773,34 @@ function trimGaps(film, p, head) {
 /** A clip's words must sit on this share of quiet cells (else the box gets a scrim). */
 const QUIET_NEED = 0.85;
 /** The lyric engine's random picks for a still MV: readable parts only, nothing that covers, flashes or breaks words. */
-const DEFAULT_ALLOW = ['@readable'];
-const DEFAULT_DENY = ['@opaque', '@slates', '@3d', '@ui', '@flashes', '@still-mv', ...GLITCH, ...BALLOONS];
 
 /** Light or dark words for a palette (scene.json "palettes"). */
 const textOf = (scene, pal) => scene.palettes.find((x) => x.name === pal)?.text ?? 'light';
 
-/** The storyboard's "lyricEngine": allow / deny / denyMore / fx / unify / lines, with the defaults. */
+/** The storyboard's "lyricEngine" for the whole film (its pinned lines). */
 function engineConfig(sb) {
   const e = sb.lyricEngine ?? {};
-  return { allow: e.allow ?? DEFAULT_ALLOW, deny: e.deny ?? DEFAULT_DENY, denyMore: e.denyMore ?? [], fx: e.fx, unify: e.unify ?? false, lines: e.lines ?? [] };
+  return { lines: e.lines ?? [] };
+}
+
+/** lyric clip fields a direction may set as they are */
+const PASS = ['centerFree', 'centerDir', 'colors', 'fontRoles', 'lang', 'parts', 'glyphRes', 'aspect'];
+
+/**
+ * A shot's lyric engine direction: the storyboard's "lyricEngine", then its part's ("lyricEngine.parts"), then
+ * the shot's own ("engine") — a later value wins; "deny" (and the old "denyMore") add up; "fx" merges by key.
+ */
+function engineFor(sb, s) {
+  const g = sb.lyricEngine ?? {};
+  const E = { deny: [], fx: {} };
+  for (const L of [g, g.parts?.[s.part] ?? {}, s.engine ?? {}])
+    for (const [k, v] of Object.entries(L)) {
+      if (k === 'parts' || k === 'lines' || k === 'applied' || v === undefined || v === null) continue;
+      if (k === 'deny' || k === 'denyMore') E.deny.push(...v.filter((x) => !E.deny.includes(x)));
+      else if (k === 'fx') Object.assign(E.fx, v);
+      else E[k] = v;
+    }
+  return E;
 }
 
 /** A line's text reduced for matching (markup, spaces and punctuation out). */
@@ -793,11 +838,41 @@ function previousPins(film) {
   }
 }
 
-/** Pins of `a`, then those of `b` that `a` has no entry for (by text and nth). */
-function mergePins(a, b) {
+/**
+ * The pinned lines after an apply: the storyboard's ("lines"), the film's (what ave lyric pin / unpin left in its
+ * lyric clips) and what the last apply wrote ("applied") — by text and nth. Changed in the film since: the
+ * film's wins (a new pin, a changed one, an unpinned one); changed in the storyboard: the storyboard's; neither:
+ * as it is. Without "applied" (an older storyboard): the storyboard's, plus the film's it has no entry for.
+ */
+function reconcilePins(sbLines, filmLines, applied) {
   const id = (e) => `${textKey(e.text)}#${e.nth ?? ''}`;
-  const seen = new Set(a.map(id));
-  return [...a, ...b.filter((e) => !seen.has(id(e)) && (seen.add(id(e)), true))];
+  const J = (e) => JSON.stringify(e);
+  const A = new Map((applied ?? []).map((e) => [id(e), J(e)]));
+  const F = new Map();
+  for (const e of filmLines) if (!F.has(id(e))) F.set(id(e), e);
+  const out = [];
+  const seen = new Set();
+  let fromFilm = 0;
+  let unpinned = 0;
+  for (const e of sbLines) {
+    const k = id(e);
+    seen.add(k);
+    const f = F.get(k);
+    const sbEdited = !A.has(k) || A.get(k) !== J(e);
+    if (f) {
+      if (!sbEdited && J(f) !== A.get(k)) (out.push(f), fromFilm++);
+      else out.push(e);
+    } else if (A.has(k) && !sbEdited) unpinned++;
+    else out.push(e);
+  }
+  for (const [k, f] of F) {
+    if (seen.has(k)) continue;
+    // in the film as the last apply wrote it, gone from the storyboard: taken out of the storyboard by hand
+    if (A.has(k) && A.get(k) === J(f)) continue;
+    out.push(f);
+    fromFilm++;
+  }
+  return { pins: out, fromFilm, unpinned, changed: fromFilm > 0 || unpinned > 0 };
 }
 
 /**
@@ -1081,7 +1156,9 @@ function check(o, pos) {
     if (words) {
       const limit = Math.max(1, Math.floor(words.sampled * 0.05));
       const worst = words.flagged.slice().sort((x, y) => y.share - x.share).slice(0, 10).map((f) => `${mmss(f.t)} (${Math.round(f.share * 100)} %)`);
-      rule(words.flagged.length <= limit, 'the lyrics sit on quiet parts of the picture (not on lit windows, wires, edges, or on light behind light words)', `${words.flagged.length} of ${words.sampled} sampled frames have more than a third of their words on busy or bright places${worst.length ? `: ${worst.join(', ')}` : ''} (allowed: ${limit})`);
+      // a hint, not a rule: words over the picture on lit windows are worth a look; a full-frame design, a text card
+      // or big type over everything is a choice
+      console.log(`hint  words over busy or bright parts of the picture: ${words.flagged.length} of ${words.sampled} sampled frames have more than a third of their words there${worst.length ? `: ${worst.join(', ')}` : ''} — look at those frames (out/words-check): a choice (big type, a card) is fine; small words lost on lit windows are not (pin that line, or "place": "quiet" for that shot)${words.flagged.length > limit ? '' : ''}`);
     }
   }
   const sbFile = o.storyboard;

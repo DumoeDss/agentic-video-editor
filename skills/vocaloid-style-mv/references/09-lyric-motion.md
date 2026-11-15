@@ -1,8 +1,11 @@
-# 歌词动效引擎（lyricMotion）：静止系的默认歌词
+# 歌词动效引擎（lyricMotion）：选片
 
-歌词动效片段由用户本机的歌词动效引擎（JIZURA，不属于 ave）排版、做动效：横竖排、强调放大、决め行、装饰、镜头。
-分镜脚本（`03-storyboard.md`）已经按段落设好了它；这一章讲**看清它在做什么、不满意时怎么改**。下面每条命令都在
-一首 4 分钟的歌上跑过。
+歌词动效片段由用户本机的歌词动效引擎（JIZURA，不属于 ave）排版、做动效。它有 1,715 个部件：版式 364、入场 251、
+保持 102、退场 221、装饰 260、文字加工 122、背景 130、镜头 71、画面效果 138、镜头间衔接 56。静止系本来就是字做主角：
+整屏大字、文字卡、满版排印、引擎自带的背景 / 镜头 / 效果 / 衔接都是这个体裁的语言。**分镜脚本默认把整个引擎交给你**，
+不替你禁任何东西；好看来自**挑**——在你自己的画、你自己的歌词上看过之后，给每一段一个候选池——不是来自**禁**。
+
+下面每条命令都在一首 4 分钟的歌上跑过。
 
 ## 1. 有没有引擎
 
@@ -11,148 +14,203 @@ ave doctor --no-browser
 ```
 `ok   lyric motion engine: JIZURA 0.13.0 at …` = 有。没有：分镜用 `--text plain`（文字片段），跳过本章。
 
-## 2. 分镜脚本写出来的歌词片段（看懂它）
+## 2. 流程（第 7–11 步里的选片）
 
-每个有歌词的镜头一个片段，首尾相接，同一份歌词文件：
-```jsonc
-{ "id": "lyric-9", "type": "lyricMotion", "start": 103.933, "end": 117.567, "offset": 103.933, "range": "clip",
-  "size": [960, 411.429], "position": [480, 200],
-  "lyricsFile": "lyrics/mv.lrc", "look": "sunset", "seed": 15, "typeset": true, "unify": false, "beatSync": true,
-  "allow": ["@readable"],
-  "deny": ["@opaque", "@slates", "@3d", "@ui", "@flashes", "@still-mv", "effect:vhsRoll", …, "layout:bubble", …],
-  "moods": ["emotional", "graphic", "pop", "editorial"], "schemes": "light-text",
-  "fx": { "hud": "off", "flash": false, "density": 0.6, "decor": 0.5, "glitch": 0, "chroma": 0 },
-  "filters": [{ "type": "dropShadow", "color": "#000000a0", "blur": 14, "offsetY": 2 }] }
-```
-| 字段 | 作用 | 为什么这样设 |
-|---|---|---|
-| `range: "clip"` + `offset` = `start` | 这个片段只放在它时间段里**开始**的句子，每句只属于一个片段 | 每个镜头换框、换风格，不截断、不重复 |
-| `size` + `position` | 引擎的画面就是这个框（引擎的版面比例之一，宽至少半屏） | 框 = 这个镜头安静区里最大的一块：字不压窗、不压电线、不压人物 |
-| `look` | 引擎的风格（字体、配色、倾向） | 安静段一种、副歌一种：换风格就是“副歌来了” |
-| `allow: ["@readable"]` | 随机**只**从这些部件里挑（第 4 节） | 每一帧都一眼读得出：静止系的起点。要更花就自己放开 |
-| `deny` | 随机挑部件时排除的东西（第 4 节） | 不盖画、不闪、不廉价、不把字打碎；`@readable` 之外再保险一层 |
-| `unify: false` | 引擎的“统一感”模式关掉 | 开着时它把一句的几个镜头互相变形，变形的几帧里两种排法叠在一起（一首歌里 195 个镜头有 67 处） |
-| `moods` | 只用带这些情绪标签的部件（第 6 节） | 安静段 calm / emotional / editorial |
-| `schemes` | 只用深色字或浅色字的配色（第 5 节） | 跟镜头的 `text` 走 |
-| `beatSync` | 部件跟拍子 | 用工程的拍子图（每一拍的真实时间） |
-| `fx.flash: false`、`glitch` / `chroma` 为 0 | 引擎自己的闪、故障、色散 | 闪烁归后期统一管；字要读得清 |
-| `filters` 阴影 | 整层字下面一层柔和阴影 | 亮天空上也读得清 |
+1. **定每段的气质**：主歌讲故事（安静、留白、字不大也行），预副歌在爬坡（加速、收紧），副歌放开（大、满、冲击），
+   桥段换一口气（最空或最怪），最后的副歌最大，决め行一句占满整屏。写在 `notes.md` 里，一段一句话。
+2. **用试看工具在自己的画上挑候选池**（第 4 节）：每段挑一句有代表性的歌词，把一批部件（一个类别、一个部件包、
+   一个搜索词、随机 40 个）套上去看联系表，记下好看的 id。主要挑版式；副歌再挑入场 / 背景 / 镜头。
+3. **写进分镜表**（第 6 节）：`lyricEngine.parts.<段落>` = 这一段的候选池、情绪、配色、种子；想要整屏文字卡的镜头
+   写 `"engine": { "mode": "full" }`。`fill`、`apply`。
+4. **渲、看联系表**：`ave frame film.json --every 5 --width 320 --cols 6 -o out/pass1.png`（工程直接出帧，几秒），
+   满意了再整片渲染。
+5. **对个别句子 pin 或 deny**：联系表里某一帧乱了，`ave lyric show film.json --time <t>` 查出是哪个部件：这一句换掉
+   就 `ave lyric pin`；这个部件在这首歌里哪里都不想要，就把这**一个** id 加进那一段的 `deny`。
 
-这些值来自分镜表的 `lyricEngine`（`allow` / `deny` / `denyMore` / `fx` / `unify` / `lines`）：要改就改那里再 `apply`，不要改
-film.json（下次 apply 会覆盖）。
+**反模式**（第三轮的教训，不要再做）：
+- 遇到乱的就整类禁掉（“退场都换成淡出”“只留两种版式”）——全片会变成一种字幕，主歌副歌分不出来。
+- 用白名单把全片锁成一个“安全”的小池子——安全了，也死了。`@readable` 只该是某一段的选择，不是全片的默认。
+- 不看图，只按名字或标签挑。名字写着 Poster 的不一定适合你的画；`ave lyric try` 看过再写进分镜表。
 
-## 3. 镜头检查器：这一帧是什么
+## 3. 引擎里有什么（选的时候往哪里找）
+
+**版式按家族**（id 前缀；`ave list lyric-parts layout --search <前缀>` 列出一家）：
+
+| 家族 | 数量 | 是什么 | 常见用处 |
+|---|---|---|---|
+| 无前缀 | 153 | 基本的排法：居中、竖排、滚动、平铺、散开、环形、大字 `huge`、分栏大字 `columnsBig`、网点大字 `halftoneBig`、海报 `poster`、压扁 `condensed`、漫画分格 `panels` …… | 什么都有：主歌挑安静的，副歌挑大的 |
+| `ty` | 20 | 排印：字样本、出框大字 `tyCropGiant`、大字挟み `tyKeySplit`、方形组 `tySquare`、断ち割り `tySplitType` | 有设计感的主歌、副歌的重音句 |
+| `tz` | 15 | 排印的细节：钩组 `tzHook`、裁切 `tzZoomBox`、斜线分割、对齐样本 | 主歌、桥段 |
+| `kn` | 14 | 动态排印：叠落 `knSlamStack`、跷跷板 `knSeesaw`、换位 `knSwapCenter`、扎进字里 | 预副歌、副歌（动作大） |
+| `xa` | 30 | 纸和印刷物：票据、航空信、目录卡、索引 `xaThumbIndex`、制表 `xaTabStops`、引文 | 有物件感的段落 |
+| `xb` | 30 | 几何图形：斜切二色 `xbDiagSplit`、图形透镜 `xbShapeLens`、箭头链、分割构成 `xbCompGrid`、渐变条 | 副歌（图形冲击） |
+| `xc` | 30 | 器物和界面：播放器、自贩机、地图钉、文件夹、浏览器 | 题材合适才用（会把画变成另一个场景） |
+| `xd` | 30 | 回声和重复：涨潮 `xdTide`、卡拉 OK 填色 `xdKaraoke`、循环错位、慢慢展开 | 主歌的余韵、副歌的反复 |
+| `wz` | 15 | 和风器物：屏风、风铃、短册、提灯 | 和风题材 |
+| `hr` / `hz` | 27 | 恐怖：手电、门缝、监视器、钥匙孔、雾窗 | 只给那种歌 |
+
+其他类别：入场 / 退场里有整字淡入、模糊、擦除、平移，也有碎裂、旋转、坠落、拼合（带 `pieces` / `shatter` 标记）；
+背景 130 个（满屏图形，`subtle` 的较安静）；镜头 71 个（`strong` 的是大动作：甩、震、冲进）；画面效果 138 个（`glitchy` 的
+是故障类）；衔接 56 个（镜头之间：翻、推、擦、拼贴）。
+
+**引擎自己的标记**（不是 ave 加的；`ave list lyric-parts --flag <标记>` 筛）：`busy`（本身就铺满画面的版式，引擎不在它
+后面再放背景）、`subtle`（安静的背景 / 装饰）、`back`（画在字后面的装饰）、`strong`（大动作镜头）、`glitchy`（故障效果）、
+`pieces` / `shatter`（拼合入场 / 碎裂退场）、`cursor`、`bar`、`safe`。**部件包**（`--pack`）：`layoutsA`–`D`、`typo`、`kinetic`、
+`horror`、`x2layA`… 每个部件来自哪一包。**情绪**（`--mood`）：`calm` `editorial` `emotional`（安静一侧）、`pop` `graphic`
+`glitch` `horror`（张扬一侧）。**占画面多少**（`--covers ">=30"`）：试看时加 `--measure` 量出来的（第 4 节），没量过的部件
+没有这个数，不猜。
+
+## 4. 试看工具：`ave lyric try`
+
+一条命令：把一批部件套在**这首歌的插画和一句真实歌词**上，每个部件出一帧（或入场 / 保持 / 退场三帧），拼成带名字的
+联系表。片子要先 `apply` 过（它用 film.json 里那一句所在的歌词片段：风格、配色、框）。
 
 ```sh
-ave lyric show film.json --time 48
+ave lyric try film.json --line 15 --parts layout --random 48 --seed 11 --measure -o out/try-chorus.png
 ```
 ```
-00:48.000 (frame 1440) · clip "lyric-3" at 00:08.033 · line #17 "…" · shot 2 of 3
-    shot 2/3  00:07.904–00:08.586  layout knRhythmCuts · enter cut · hold breathe · exit cut · decor plusGrid · treatment none · background none · camera push · effect trackingNoise  → morph
+…\out\try-chorus.png  (48 parts on line #15, 48 frames)
+    1. layout:justified            版面 / Justified  covers 23 %
+    3. layout:poster               ポスター / Poster  covers 35 %
+   …
+pin one: ave lyric pin film.json --clip lyric-4 --line 15 <category>=<id>   · or give a part pool to a section ("allow" / "deny")
+done in 13.12s
 ```
-联系表里某一帧难看（字碎了、盖住了画、一块色幕），先用它查是哪个部件，再决定：排除它（第 4 节），或给这一句钉别的部件
-（第 7 节）。看一个片段的全部句子：`ave lyric show film.json --clip lyric-3`；一句：`--line 17`（`#17` 是整首歌的行号）。
+48 个部件 13 秒。每张缩略图下面：序号、`类别:id`、量出的占画面比例、引擎的名字（日文 / 英文）。
 
-## 4. 白名单和黑名单：引擎能挑哪些部件
-
-**白名单 `allow`**：随机只从这些部件里挑（只限它点到的类别，没点到的类别照旧）。静止系默认 `["@readable"]`：
-
-```sh
-ave list lyric-parts @readable
-```
-```
-@readable — words readable at once in every frame: … (a still MV's default) (…): 34 parts in this engine, for "allow": ["@readable"]
-  layout (2): center quote
-  enter (9): fadeStagger blur blurStagger riseMask trackIn wipe slideL type tyLineWipe
-  hold (6): still breathe drift float zoomSlow trackBreathe
-  exit (5): blur riseOut sinkMask wipe trackOutWide
-  decor (2): cropMarks rulerEdge
-  …
-```
-它只留横排的 `center`（居中）和 `quote`（一对角括号里的一句）；整字淡入、模糊、擦除、平移的入场退场；安静的保持；
-慢镜头；几种细线装饰；没有画面特效、背景、镜头间转场。故意不收的：竖排 `vcols`（把一句在几列里淡淡地重复）、
-`tyBaseline` / `justified`（字小、或底下一层重复的字纹）、`tyFullTrack`（长句被拉成一整行细字，打字入场和擦除退场时
-每个字各带一个色块 / 竖条）、装饰 `tyTextRule`（一条由这句的小字排成的线）。这些都是在整首歌的联系表里看出来、再逐个
-钉在一句上确认过的。
-
-想多一点变化，**明确地**放开：分镜表 `lyricEngine.allow` 改成 `["@readable", "layout:vcols"]`（加一个）或 `[]`（全部），
-`apply`，然后**必须**重看联系表。只想某一句特别：钉住那一句（第 7 节），不用放开整首。
-
-**黑名单 `deny`**：部件 id（`"slideL"`）、`"类别:模式"`（`"layout:kn*"`、`"effect:vhsRoll"`）、或命名列表：
-
-| 列表 | 内容 |
+| 选项 | 作用 |
 |---|---|
-| `@opaque` | 不透明卡片、底板、整屏色幕和整屏转场——会盖住下面的画（含 `curtain` 色幕、`crossBands` 警示胶带） |
-| `@slates` | SCENE / CUT 字牌、REC、时间码、数据栏、新闻滚动条 `ticker` |
-| `@3d` | 假 3D 立方体、圆柱、透视墙 |
-| `@ui` | App / 网页界面：搜索栏、聊天、通知、进度条…… |
-| `@flashes` | 整屏闪光特效、扫过画面的大色块（会让 `ave check` 的闪烁检查不过） |
-| `@still-mv` | 静止系专用：在插画上显得廉价或把字打碎的部件——底板、胶带、标签、胶囊；被切开、拆开、叠放、重复、旋转、沿路径飞的字；盖住主角的巨字；计数器、日期、二维码、下三分之一字幕条；闪、烧、色调分离、变色的特效；碎裂、旋转、坠落、由碎片拼成的入场退场，拖影（`zoomFar`、`drift` 退场）。57 个，来自一次整首实做里逐个确认过的 38 项，再加上自测里看到的同类 |
+| `--line 15` / `--line "那一句"` / `--time 0:40` | 哪一句（`ave lyric show` 的编号；或那一刻屏幕上的那句） |
+| `--parts layout` | 一个类别的全部；`layout:ty*`（通配）、`huge`（一个 id）、`@opaque`（一个名单），可以写多次 |
+| `--search` `--pack` `--set` `--mood` `--flag` `--covers` | 在选中的里面再筛（对 `--parts` 选中的**全部**生效） |
+| `--random 48 --seed 3` | 从选中的里面随机抽 48 个（换 seed 换一批） |
+| `--frames hold`（默认）/ `enter,hold,exit` / `all` | 每个部件一帧，或入场 / 保持 / 退场各一帧（挑入场、退场时用） |
+| `--rest film`（默认）/ `plain` / `random` | 其他类别：照片子里这一句现在的样子 / 最朴素的 / 引擎随机 |
+| `--look sunset` `--mode full` | 换一个风格试；`full` = 整屏文字卡的样子 |
+| `--measure` | 记下每个部件占画面多少（存进缓存，`ave list lyric-parts --covers` 用） |
+
+一张表最多 400 帧。看表时问三件事：**这个字在我的画上读得出吗；它像不像这首歌；它适合哪一段**。把适合的 id 记到那一段
+的候选池里。例：主歌一句 `--parts layout --random 48` 里挑出的安静版式 `dropCap` `elastic` `xdSlowSpread` `tzHook` `xaBrace`
+`xbArcPoster` `orbit` `xdCyclic` `tySplitType`；副歌一句里挑出的大字 `huge` `halftoneBig` `columnsBig` `tyCropGiant` `condensed`
+`xdTide` `xbShapeLens` `poster` `xaTabStops` `xdKaraoke` `panels` `tySquare` `splitHalves` `tile` `xaThumbIndex` `xbDiagSplit`。
+
+## 5. 目录：`ave list lyric-parts`
+
+```sh
+ave list lyric-parts layout --pack typo            # 一个部件包
+ave list lyric-parts layout --mood pop --flag busy  # 张扬、铺满画面的版式
+ave list lyric-parts layout --covers ">=30"        # 量过的、占画面三成以上的
+ave list lyric-parts huge                          # 一个部件：名字、包、标记、情绪、占画面多少
+```
+每行：id、引擎的名字（日 / 英 / 中）、需要的开关、情绪标签、（包、标记、占画面多少）。
+
+## 6. 写进分镜表：每一段的方向
+
+```jsonc
+"lyricEngine": {
+  "deny": ["@flashes", "effect:strobe", "decor:lightLeak"],          // 全片：会闪的不要（ave check 的闪烁检查）
+  "parts": {
+    "verse":  { "allow": ["layout:dropCap", "layout:elastic", "layout:xdSlowSpread", "layout:tzHook", "layout:xaBrace"],
+                "moods": ["calm", "editorial", "emotional"], "backgrounds": false },
+    "chorus": { "allow": ["layout:huge", "layout:halftoneBig", "layout:columnsBig", "layout:tyCropGiant", "layout:poster", "layout:panels"],
+                "moods": ["pop", "graphic", "emotional"] },
+    "bridge": { "allow": ["layout:xbArcPoster", "layout:orbit"], "seed": 42 }
+  },
+  "lines": []
+},
+"shots": [ …, { "from": 150.662, "to": 159.5, "part": "bridge", …, "engine": { "mode": "full" } }, … ]
+```
+| 字段 | 作用 |
+|---|---|
+| `allow` | 随机只从这些部件里挑（只限点到的类别：只写了版式，入场等照旧全量） |
+| `deny` | 不要这些（全片的 + 段落的 + 镜头的，**加起来**） |
+| `moods` | 只用带这些情绪标签的部件 |
+| `schemes` | `"light-text"` / `"dark-text"` / `[索引]`；默认跟镜头的 `text`（亮画面深色字） |
+| `fx` | 引擎的量（`motion` `glitch` `chroma` `decor` `density` …）；默认引擎的，只有它自己的全屏闪关着（`flash: false`） |
+| `seed` | 换一组随机结果 |
+| `unify` | 引擎的统一感（第 8 节）；默认关，和引擎一样 |
+| `mode` | `"layer"`（字叠在画上，默认）/ `"full"`（**整屏文字卡**：引擎接管整个画面，自己的底色、背景、镜头、效果全开） |
+| `place` | `"frame"`（默认：引擎用整个画面）/ `"quiet"`（字放进这个镜头的安静区，太小时垫一层晕；`fill` 会为它挑取景） |
+| `backgrounds: false` | 不要引擎的背景图形（字直接在画上） |
+| `cameras: false` | 镜头只用慢推 |
+| `centerFree` `centerDir` `colors` `fontRoles` `lang` `parts` | 原样给片段（见 docs/lyric-motion.md） |
+
+顺序：全片的 `lyricEngine` → `lyricEngine.parts.<段落>` → 镜头自己的 `engine`，后面的覆盖前面的（`deny` 累加、`fx` 按键合并）。
+`fill` 不碰这些字段，`apply` 原样带进每个歌词片段，重跑不丢。
+
+**整屏文字卡**：哪个镜头写 `"engine": { "mode": "full" }`，那个镜头的歌词由引擎接管整个画面（插画被盖住），下一个镜头
+插画回来。只想让一句做卡：把那一行复制成两行、在那句前后的小节线上切开（`03-storyboard.md` 第 2 节），只给中间那行写 `mode`。
+用在决め行、桥段开头、最后一次副歌的第一句——一首歌一两处，多了就不是卡了。
+
+## 7. 名单（可选，按需用，不是默认）
+
+| 名单 | 用在 | 是什么 | 什么时候可能想用 |
+|---|---|---|---|
+| `@readable` | `allow` | 横排 `center` / `quote`、整字的淡入模糊擦除平移、安静的保持、慢镜头、几种细线装饰；没有效果、背景、衔接（34 个） | 某一段要极安静、字很长、画很满时；不要给全片 |
+| `@still-mv` | `deny` | 一次整首实做里在插画上显得廉价或把字打碎的 57 个：底板、胶带、标签；被切开、叠放、旋转、沿路径飞的字；盖住主角的巨字；计数器、二维码；烧、色调分离的效果；碎裂坠落的入场退场 | 某一段要克制、又不想一个个挑时的粗筛；它也删掉了一些在副歌里好看的（`huge` 就在里面） |
+| `@opaque` | `deny` | 会盖住下面画面的卡片、底板、整屏转场（量出来的） | 某一段一定要看见画（主角的特写） |
+| `@slates` | `deny` | SCENE / CUT 字牌、REC、时间码、数据栏、滚动条 | 不想要“拍摄现场”味道 |
+| `@3d` | `deny` | 假 3D 立方体、圆柱、透视墙 | 平面插画风 |
+| `@ui` | `deny` | 搜索栏、聊天、通知、进度条…… | 不是网络 / 手机题材的歌 |
+| `@flashes` | `deny` | 整屏闪、扫过画面的大色块 | `ave check out/film.mp4` 报闪烁时（建议全片都加：这是安全，不是口味） |
 
 ```sh
 ave list lyric-parts @still-mv
 ```
-`@still-mv` 只给静止系用，其他列表的含义没变。白名单和黑名单同时写时，黑名单在白名单之上再排除。列表名只能用在
-它那一边：`"allow": ["@still-mv"]` 会报错（`@still-mv` 是黑名单），反之亦然。
 
-找部件：`ave list lyric-parts effect`（全部特效，带情绪标签）、`ave list lyric-parts --search wipe`。
-自己发现新的“盖画 / 难看”的部件：把 `"类别:id"` 加进分镜表的 `lyricEngine.denyMore`，再 apply。
+## 8. 统一感（`unify`）和“变形时两句叠在一起”
 
-## 5. 深浅配色子集
+上一轮一首歌里 195 个镜头有 67 处“变形”（`→ morph`），变形的那几帧两种排法叠在一起。查清楚了：**这是引擎的本意，
+不是 ave 的驱动造成的**。引擎的统一感模式（`unify`，引擎默认关）在**同一句的几个镜头之间**以 40 % 的概率（反复出现的
+句子 85 %）做一次 0.28–0.6 秒的变形：两个镜头共有的字从旧位置滑到新位置，旧镜头其余的字“融化”（下坠、膨胀、模糊着
+消失），新镜头的字从模糊里凝出来（引擎源码 `src/08_planner.js` 的モーフ、`src/09_render.js` 的 `drawMorph`）。ave 没有改动
+这段画法。在引擎自己的底色上它读作一个过渡；叠在插画上、字又大时，它看起来像两句压在一起。
 
-每个风格有 2–4 套配色（字色 + 底色），引擎逐句切换。`"schemes": "light-text"` 只用浅色字的，`"dark-text"` 只用深色字的
-（亮的画面：黎明、白天）。色板的 `text` 字段决定用哪个（`scene.json` 的 `palettes`），分镜脚本自动设。
+所以：分镜脚本默认不开（和引擎一样）。想要统一感（反复的句子每次一样、决め行、粗细变化）就开 `"unify": true`，然后在
+联系表里看变形那几帧：某一处变形不好看，`ave lyric show` 里那一镜的末尾写着 `→ morph`，把它钉成普通的切：
+`ave lyric pin film.json --clip <片段> --line <n> --shot <那一镜> transition=none`。
 
-没有某种配色的风格，`validate` 会说：
-```
-warning: tracks[4].clips[0].schemes: the style "crimson" has no colour scheme with dark text (0: text #FFFFFF on #C8103F (light text), …): the engine's own choice is kept — pick another "look", or give the text colour with "colors": { "fg": … }
-```
-→ 换一个 `look`。实测好用的组合：浅色字 `ocean`（安静）/ `sunset`（副歌）；深色字 `paper`（安静）/ `sumi`（副歌）。
-`rouge`（红色胶囊底板）、`sakura`（整屏粉色幕）在插画上太抢，不用。
+## 9. 镜头检查器、逐句钉
 
-## 6. 情绪过滤
-
-部件带情绪标签（`calm` `editorial` `emotional` `glitch` `graphic` `horror` `pop`，`ave list lyric-parts hold` 每行末尾）。
-`"moods": ["calm", "emotional", "editorial"]` = 只从带其中之一的部件里挑。安静段用这三个；副歌加 `graphic` `pop`；
-**不要**加 `glitch` / `horror`（除非歌就是那种气氛）。
-
-## 7. 逐句钉部件
-
-某一句难看或想特别处理：
 ```sh
-ave lyric pin film.json --clip lyric-3 --line 17 layout=center enter=fadeStagger
-ave lyric show film.json --clip lyric-3 --line 17
-ave validate film.json
+ave lyric show film.json --time 3:40
 ```
 ```
-film.json: pinned layout=center enter=fadeStagger — line #17 of "lyric-3" (2 lines of the file changed)
-#17  00:06.463–00:09.913  …  [lines[0]]
-    shot 1/3  …  layout center* · enter fadeStagger* · hold noiseDrift · …
-warning: tracks[4].clips[2].lines[0].enter: line #17 at 00:46.43 shot 2: the entrance "fadeStagger" is not shown: "unify" morphs the shot out of the one before
+03:40.000 (frame 6600) · clip "lyric-19" at 00:04.100 · line #69 "…" · shot 2 of 4
+    shot 2/4  00:03.525–00:04.186  layout tile · enter stamp · hold jelly · exit tyLineFeed · decor brushStroke · treatment none · background noiseField · camera handheld · effect strobe  → none
 ```
-`*` = 钉住的。`validate` 会说钉的部件为什么没显示（例：开了 `unify` 时第 2、3 镜从前一镜变形过来，入场不显示）。
-撤销：`ave lyric unpin film.json --clip lyric-3 --line 17`。先冻结一个满意的结果再改一句：`ave lyric pin film.json --clip lyric-3 --all`。
+联系表里某一帧难看，先查是哪个部件，再决定：这一句换掉（钉），或这个部件这一段都不要（加进那一段的 `deny`）。
+看一个片段的全部句子：`ave lyric show film.json --clip lyric-3`；一句：`--line 17`（`#17` 是整首歌的行号）。
 
-钉的内容写在片段的 `"lines"` 里。**之后再跑 `storyboard.mjs apply` 不会丢**：apply 先把 film.json 里所有片段的
-`"lines"` 抄进分镜表的 `lyricEngine.lines`（输出 `2 pinned lines found in film.json kept in storyboard.json
-("lyricEngine.lines")`），再按每句在哪个片段把它们写回去（同一句唱了几遍时，`"nth"` 指第几遍）。也可以直接在分镜表里
-写：`"lyricEngine": { "lines": [{ "text": "<那一句>", "layout": "center", "enter": "fadeStagger" }] }`。不需要、也不要写补丁脚本。
-最朴素、最稳的钉法：`layout=center enter=fadeStagger exit=blur decor=`。
+```sh
+ave lyric pin film.json --clip lyric-19 --line 69 layout=columnsBig enter=stamp effect=none
+ave lyric try film.json --line 69 --parts layout:columnsBig --frames all -o out/t.png    # 钉之前先看
+```
+`*` = 钉住的；`validate` 会说钉的部件为什么没显示（例：`the layout "columnsBig" is not meant for 12 characters` = 那一句太长，
+引擎照画，可能放不下——看帧决定）。钉的内容写在片段的 `"lines"` 里，**之后再跑 `apply` 不会丢**：apply 把 film.json 里
+钉的、改钉的、`ave lyric unpin` 撤掉的都同步进分镜表的 `lyricEngine.lines`（输出 `… found in film.json kept in
+storyboard.json` / `… unpinned in film.json … taken out of storyboard.json too`），再写回对应的片段（同一句唱几遍时 `"nth"`
+指第几遍）。也可以直接在分镜表里加、改、删。分镜表里的 `lyricEngine.applied` 记着上一次 apply 写进去的样子（不要改），
+apply 靠它分清是哪边改的。不需要、也不要写补丁脚本。`decor=`（空）= 不要装饰。
 
-## 8. 多风格分段
+## 10. 深浅配色、情绪
 
-分镜脚本已经做了：每个有歌词的镜头一个片段，`"range": "clip"`，`offset` = 片段起点。手动加一段：在两个片段之间切开，
-后一个片段的 `start` 放在**一句歌词开始前**（`ave lyric show` 列出每句的时间），`validate` 会说有没有句子被截断：
-`line #3 "…" starts in this clip … but ends 1.50 s after it: lengthen the clip by that, or let the next clip start where the line starts`。
-长间奏前的片段，脚本会把它截在最后一句结束处（否则引擎会在空档里放一张“间奏”字卡）。
+每个风格有 2–4 套配色（字色 + 底色），引擎逐句切换。字叠在画上时（`mode` 不是 `full`），分镜按镜头的 `text` 给
+`"schemes": "light-text"`（暗画面）或 `"dark-text"`（亮画面）——这是读得出的前提，不是口味；整屏文字卡用引擎自己的配色。
+没有某种配色的风格 `validate` 会说，换一个 `look`。
 
-## 9. 竖屏
+部件的情绪标签：`calm` `editorial` `emotional`（安静）、`pop` `graphic`（张扬）、`glitch` `horror`（特殊）。`"moods"` = 只从
+带其中之一的部件里挑——给一段定气质最快的办法，比一个个挑粗，但不会把全片锁死。
+
+## 11. 多风格分段、竖屏
+
+分镜脚本已经做了：每个有歌词的镜头一个片段，`"range": "clip"`，`offset` = 片段起点；每句只属于一个片段。手动加一段：在
+两个片段之间切开，后一个片段的 `start` 放在**一句歌词开始前**。长间奏前的片段，脚本会把它截在最后一句结束处。
 
 ```sh
 node <skill>/scripts/vertical.mjs film.json -o vertical.json --title "<歌名>" --sub "<作者>"
 ave validate vertical.json
 ave frame vertical.json --at 3,50,120,200 --cols 4 --width 270 -o out/vertical.png
 ```
-脚本把横版的歌词片段复制过来，改成 9:16 设计、`centerFree` + `"centerDir": "tb"`（字在上下两条带里，中间是横版画面
-的带子；横版的框 `size` / `position` 去掉）。输出：`the film's 20 lyric engine clips laid out for 9:16 (bands above and below the picture)`。检查：字不压在中间
-的带子上；`ave layout vertical.json --every 2`。
+脚本把横版的歌词片段复制过来，改成 9:16 设计、`centerFree` + `"centerDir": "tb"`（字在上下两条带里，中间是横版画面的带子）。
+检查：字不压在中间的带子上；`ave layout vertical.json --every 2`。

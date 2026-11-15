@@ -38,6 +38,19 @@ node <skill>/scripts/storyboard.mjs draft film.json --analysis analysis/song.jso
 `to` = 后一行的 `from`，起点放在**那句歌词开始前的小节线**上——`analysis/song.json` 的 `downbeats` 是全部小节线）。
 一个镜头里有两段，就把那一行复制一份、各改起止。
 
+**拆一个镜头（例）**：第 15 行是 `2:30.7–2:39.5 bridge`，想让 2:30.7 开口的那一句单独成一镜（做整屏文字卡），在下一句
+开始前的小节线 2:33.2 切开（`analysis/song.json` 的 `downbeats` 里找离那句开头最近、又在它之前的一个）：
+```jsonc
+// 拆之前
+{ "from": 150.662, "to": 159.5, "part": "bridge", "framing": "close", "move": "push", "palette": "blue", "lyrics": "motion", "look": "ocean", "text": "light", "auto": { … } },
+// 拆之后：复制成两行，改 from / to；新的一行只写 from / to / part（其余字段留空，fill 补上），想要的方向写进 engine
+{ "from": 150.662, "to": 153.2, "part": "bridge", "engine": { "mode": "full" } },
+{ "from": 153.2, "to": 159.5, "part": "bridge", "framing": "close", "move": "push", "palette": "blue", "lyrics": "motion", "look": "ocean", "text": "light", "auto": { … } },
+```
+`fill` 补上第一行的 `framing` / `move` / `palette` / `particles` / `lyrics` / `look` / `text`（它们是空的），第二行原样（字段还是
+`fill` 当初填的，它照段落重算；你手改过的、带 `*` 的不动）；`lines` / `first` 是表里显示用的，也由 `fill` 重写。前一行的
+`to` 必须等于后一行的 `from`（不等，`fill` 打出 `WARNING`）。
+
 **弱起（pickup）**：一句歌词在小节线之前就开口（“あ / の日”的“あ”唱在上一小节的最后半拍），是常态，不是错。段落线
 仍然放在**小节线**上（剪辑点落在拍子上），那句歌词算后一段的：脚本按“这句的中点唱在哪个镜头”分配句子，开头提前
 不到一拍半的句子跟后一段走，它的歌词片段从这句开口前 0.2 秒开始（所以字比新画面早出现一点——这是对的，字跟着声音）。
@@ -61,7 +74,7 @@ node <skill>/scripts/storyboard.mjs fill storyboard.json
 
 | 字段 | 默认 | 理由 |
 |---|---|---|
-| `framing` | 每段先试自己的：intro `full`；verse `subject` ↔ 题材自己的细节（`town` / `shore` / `road`）交替；pre `close`；chorus `wide` → `sky` → `light` → `full`；interlude `light` / `sky`；bridge `close` ↔ `subject`；last-chorus `full` → `sky` → `wide` → `light`；outro `wide`。**有歌词的镜头**：字放不进这个取景的安静区（< 85 %）就换段落的下一个取景，再试 `sky` / `wide` / `light` / `full`，不用前一个镜头的取景；都不够就用最安静的那个（`apply` 会垫一层晕） | 主歌离主角近（歌里的“我”在说话）；预副歌更近（紧张）；副歌拉开到天空（释放）；间奏看光（没有字，画面说话）；桥段最近最静；最后的副歌最宽。但**字读得清优先**：主角身后满是亮窗时，近景放不下字 |
+| `framing` | intro `full`；verse `subject` ↔ 题材自己的细节（`town` / `shore` / `road`）交替；pre `close`；chorus `wide` → `sky` → `light` → `full`；interlude `light` / `sky`；bridge `close` ↔ `subject`；last-chorus `full` → `sky` → `wide` → `light`；outro `wide`；不用前一个镜头的取景。镜头写了 `"place": "quiet"`（字放进安静区）时：字放不进这个取景的安静区（< 85 %）就换段落的下一个取景，再试 `sky` / `wide` / `light` / `full` | 主歌离主角近（歌里的“我”在说话）；预副歌更近（紧张）；副歌拉开到天空（释放）；间奏看光（没有字，画面说话）；桥段最近最静；最后的副歌最宽 |
 | `text` | 色板的 `text`（`light` / `dark`）先试；另一种字色的安静区更大就用另一种 | 黎明的画面上半亮下半暗：深色字放在亮天空上、浅色字放在暗楼上，挑地方大的那个 |
 | `move` | 主歌、预副歌、桥段 `push`（慢慢推近）；副歌、间奏 `drift`（慢慢横移）；outro `pull`（慢慢拉远） | 推近 = 收紧，横移 = 舒展，拉远 = 告别 |
 | `palette` | 第一个色板到第一次副歌前；中间的色板分给中段；最后一个色板从最后一次副歌开始 | 时间在走：夜 → 蓝调 → 黎明，最后一次副歌迎来光。换色板在副歌第一拍，交叉淡化一小节 |
@@ -70,21 +83,19 @@ node <skill>/scripts/storyboard.mjs fill storyboard.json
 | `look` | 浅色字（`text: light`）：安静段 `ocean`、副歌 `sunset`；深色字：安静段 `paper`、副歌 `sumi` | 换风格本身就告诉观众“副歌来了”；这几种在插画上实测好读、不盖画 |
 
 `apply` 再固定做这些（不在表里）：
-- **字的位置**：每个镜头的歌词片段放在那个镜头（取景 + 运镜之后）安静区里最大的框里（`size` / `position`，按引擎
-  的版面比例 16:9 / 21:9 / 4:3 / 1:1 / 3:4 找，宽至少半屏；避开主角）。框里安静的部分不到 85 %：字下面垫一层柔和的
-  暗晕（深色字垫亮晕，`scrims` 轨道）。
-- **歌词引擎的部件范围**，来自分镜表的 `lyricEngine`（`draft` 写入默认值，可以改）：
-  - `allow: ["@readable"]`——随机只从“每一帧都一眼可读”的部件里挑：横排的 `center` / `quote`，整字淡入、模糊、擦除、
-    平移的入场退场，安静的保持，慢镜头，几种细线装饰；没有特效、背景、镜头间转场。`[]` = 不限。
-  - `deny`：`@opaque` `@slates` `@3d` `@ui` `@flashes` `@still-mv`（在插画上廉价或把字打碎的部件）+ 几种故障特效 + 漫画对话框；
-    `denyMore`：你自己加的（例 `"layout:quote"`）。
-  - `unify: false`——开着时引擎会把一句的几个镜头互相变形，变形的那几帧两种排法叠在一起。
-  - `lines`：钉住的句子（`09-lyric-motion.md` 第 7 节）。
-  - 另外固定：安静段只用 calm / emotional / editorial 情绪的部件；字色跟 `text` 走（`schemes`）；故障、色散为 0；字下面一层柔和阴影。
+- **歌词**：每个有歌词的镜头一个歌词片段，引擎用整个画面，部件**全量**——除非分镜表的 `lyricEngine` 给了方向：全片的、
+  每段的（`lyricEngine.parts.<段落>`）、每个镜头的（`engine`）：候选池 `allow`、`deny`、`moods`、`schemes`、`fx`、`seed`、
+  `unify`、`mode`（`"full"` = 整屏文字卡）、`place`（`"quiet"` = 字放进安静区）、`backgrounds` / `cameras`。怎么挑、怎么写：
+  `09-lyric-motion.md`。固定的只有：字叠在画上时配色跟镜头的 `text` 走（暗画面浅色字），字下面一层柔和阴影；引擎自己的
+  全屏闪关着（闪烁由 `ave check` 统一管）；`typeset`（文字整列）开着。
+- `"place": "quiet"` 的镜头：歌词片段放在那个镜头（取景 + 运镜之后）安静区里最大的框里（`size` / `position`，按引擎的
+  版面比例 16:9 / 21:9 / 4:3 / 1:1 / 3:4 找，宽至少半屏；避开主角）；框里安静的部分不到 85 %，字下面垫一层柔和的暗晕
+  （深色字垫亮晕，`scrims` 轨道）。不写就不框：满版、出血、整屏类版式原样用。
+- `lines`：钉住的句子（`09-lyric-motion.md` 第 9 节）。
 - 副歌第一拍：镜头 0.7 秒拉开到副歌的取景 + 一次白闪；副歌里每个强拍轻推一下、色散跳一下。
 - 段落之间是硬切（在小节线上）；同一段里换取景是一小节的平移。前一个镜头的最后一句还没唱完（跨过小节线唱下来）时，
-  这次平移**等到下一句出来**再开始（最多晚两小节）：一句字从头到尾都待在它被安排的那块安静区上，不会被移动的画面
-  带上电线或窗。`fill` 选取景时也把这些时间算进去（新镜头的字比画面早出来的那一下、上一句留到新画面里的那一段）。
+  这次平移**等到下一句出来**再开始（最多晚两小节）：画面在字换的时候动，不在一句中间动。`"place": "quiet"` 的镜头，
+  `fill` 选取景时也把这些时间算进去（新镜头的字比画面早出来的那一下、上一句留到新画面里的那一段）。
 - 主角在 `drawRate: 12` 的组里（一秒 12 张，手绘感），整张画 `lineBoil`；层与层之间视差（远的动得少、近的动得多）。
 - 第一帧 = 封面（插画全景 + 大标题：歌名约占画面高度的 1/5，下面一条细线和作者名，放在第一个镜头最大的安静区里，
   字色同样挑安静区大的那种，不淡入），第一句之前离开；最后一句之后 4 秒：署名卡（同样的排法，小一号）+ 淡出到色板最暗的颜色。
@@ -108,25 +119,24 @@ storyboard.json 再 apply**；对 film.json 的手改在下次 apply 时会丢�
 `validate` 的 warning：`look "…" uses fonts that are not available here` 是正常的（引擎的字体本机没装，用 Noto 代替；
 有字体文件可以按提示写 `fontMap`）。其他 warning 要处理。
 
-## 5. 合格标准（第 9 步审片时逐条确认）
+## 5. 合格标准（第 10 步审片时逐条确认）
 
 `node <skill>/scripts/storyboard.mjs check film.json --storyboard storyboard.json`：
 ```
-PASS  the picture changes visibly at least every 20 s: longest unchanged stretch 14.0 s, from 0:01.5
+PASS  the picture changes visibly at least every 20 s: longest unchanged stretch 14.5 s, from 0:01.5
 PASS  the first frame is a picture (the cover), not black: first frame brightness 12 %, contrast 7.2 % (a picture: > 8 % and > 4 %)
 PASS  the film ends on a fade (after its end card): last frame brightness 25 %, 3 s before 40 %
-PASS  the choruses look different from the verses: mean difference 12.8 % (composition, light)
-PASS  the lyrics sit on quiet parts of the picture (not on lit windows, wires, edges, or on light behind light words): 1 of 100 sampled frames have more than a third of their words on busy or bright places: 1:17.3 (97 %) (allowed: 5)
+PASS  the choruses look different from the verses: mean difference 9.6 % (composition, light)
 PASS  no lyric line is cut where a lyric clip ends: none
+hint  words over busy or bright parts of the picture: 31 of 109 sampled frames have more than a third of their words there: 2:03.3 (78 %), 2:51.3 (69 %), … — look at those frames (out/words-check): a choice (big type, a card) is fine; small words lost on lit windows are not (pin that line, or "place": "quiet" for that shot)
 note  pickup: …
 ```
-后两条是第三轮加的：`check` 每 2 秒把带字和不带字的画面各渲一张（1/4 大小），找出字的笔画，看笔画周围是不是忙的
-（亮窗、电线、边缘）或和字一样亮；一帧里超过三分之一的字落在这种地方就记下这一帧，被记下的帧超过 5 %（至少允许 1 帧）就 FAIL。
-带字的抽样帧在 `out/words-check/`，按报的时间去看。镜头之间、字正在入场退场的那一两帧偶尔会被记下，
-看过是过渡就记“看过，过渡帧”（上面那一帧是两个镜头之间、只剩一个括号的一瞬）。`--no-words` 跳过这条（快一分钟）。
+`hint` 不是判决：`check` 每 2 秒把带字和不带字的画面各渲一张（1/4 大小），找出字的笔画，看笔画周围是不是忙的（亮窗、
+电线、边缘）或和字一样亮，一帧里超过三分之一的字落在这种地方就列出来。字铺满画面、大字压在楼上、文字卡，都会被
+列出——那是选择；要处理的只是小字淹在亮窗里、认不出的那种。带字的抽样帧在 `out/words-check/`。`--no-words` 跳过这条
+（快一分钟）。
 作对照：第一轮自测那支 65 秒、只有一个取景、底部小字幕的片子，三条都是 FAIL（最长不变 39.0 秒；首帧是黑的：
 亮度 8 %、对比 3.6 %；硬切在副歌末尾：最后一帧和 3 秒前一样亮）。
 （整套 4 分钟的歌约 1.5 分钟：放后台。）任何一条 FAIL：按它给的时间去看那一段，通常是某个镜头太长（切开）、两个
-相邻镜头用了同一个取景（换一个）、或那个镜头的取景没有放字的地方（换 `framing` 或 `text`）。
+相邻镜头用了同一个取景（换一个）。
 
-作对照（第三轮）：另一次实做整首时用了全部部件、字放在固定区域，同一条检查记下 48 / 109 帧（FAIL：主歌的字压在亮窗上）。

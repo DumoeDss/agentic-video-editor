@@ -8,8 +8,8 @@
   //     "lyrics" track is rewritten; the styles "lyric", "lyricEmph", "lyricKime" below are the look)
   //   - your picture: art/*.svg (layers drawn by a script, or your own images: same names, or change src)
   // The whole-song way (skills/vocaloid-style-mv, scripts/storyboard.mjs) rewrites these tracks from a storyboard:
-  // with the lyric motion engine (ave doctor), one lyricMotion clip per shot in the shot's quiet area, with
-  // "allow": ["@readable"] (words readable in every frame) and "deny": [..., "@still-mv"] — open more on purpose.
+  // with the lyric motion engine (ave doctor), one lyricMotion clip per shot, the whole engine, steered per section
+  // after trying parts on the picture (ave lyric try) — big type, full-screen text cards and all.
   "schemaVersion": 1,
   "name": "still-mv",
   "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#0b0712" },

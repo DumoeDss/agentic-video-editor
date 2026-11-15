@@ -81,9 +81,9 @@ light at [0.696, 0.579]; subject at [0.586, 0.75]; lyrics: sky-left [0.05, 0.08,
 framings: full, wide, sky, light, subject, close, town; quiet areas measured
 ```
 `quiet areas measured`：脚本把每个色板的预览渲成小图，按 96×54 的格子标出哪里是“安静的”（大片平整的暗处 / 亮处）、
-哪里是“忙的”（亮窗、电线、楼的边缘、星点、光源），写进 `scene.json` 的 `quiet`。分镜脚本靠它把字放进安静的地方、选
-字色（第 7 步）。没有这一行（ave 或 ffmpeg 找不到）：设好 `AVE_CMD` 再跑一次 scenery——否则字的位置只能靠题材给的
-`lyrics` 区域，容易压到窗上。
+哪里是“忙的”（亮窗、电线、楼的边缘、星点、光源），写进 `scene.json` 的 `quiet`。它是**辅助信息**：分镜脚本用它挑字色
+（浅字放暗处、深字放亮处）；某个镜头写了 `"place": "quiet"` 时，把那个镜头的字放进安静区；`check` 用它提示哪些帧的字
+压在亮处。没有这一行（ave 或 ffmpeg 找不到）：设好 `AVE_CMD` 再跑一次 scenery。
 - **题材**（默认规则见 `02-taste.md` 第 1 节）：`dusk-city`（屋顶、城市、电线、栏杆边的人）、`night-sea`（月夜的海、
   栈桥尽头坐着的人和提灯、灯塔）、`summer-field`（夏天的田野、积雨云、乡间路、戴草帽的人、公交站）。
 - **色板**：按第 5 步的时间顺序列 2–3 个（`--list` 列出每个题材有哪些）。同一个 `--seed` = 同一张画的不同时刻。
@@ -95,15 +95,16 @@ framings: full, wide, sky, light, subject, close, town; quiet areas measured
 ```sh
 node <skill>/scripts/storyboard.mjs draft film.json --analysis analysis/song.json --scene art/scene.json --lyrics lyrics/mv.lrc --title "<歌名>" --artist "<作者>" -o storyboard.json
 ```
-**对照歌词改 `part`**（`draft` 是按响度猜的，后半首常错），段落起点不在镜头边界上就改 `from` / `to`，然后：
+**对照歌词改 `part`**（`draft` 是按响度猜的，后半首常错），段落起点不在镜头边界上就改 `from` / `to`（拆一个镜头的写法：
+`03-storyboard.md` 第 2 节），然后：
 ```sh
 node <skill>/scripts/storyboard.mjs fill storyboard.json
 ```
 ```
   #   from    to      part         framing  move   palette  lyrics  look     text   first line
-  2   0:01.3  0:15.6  verse        sky      push   night    motion  ocean    light  …
-  19  3:18.7  3:27.6  last-chorus  light    drift  dawn     motion  sumi     dark   …
-  21  3:36.4  3:48.9  last-chorus  wide*    drift  dawn     motion  sumi     dark   …
+  2   0:01.3  0:15.6  verse        subject  push   night    motion  ocean    light  …
+  5   0:40.4  0:54.7  chorus       wide     drift  blue     motion  sunset   light  …
+  21  3:36.4  3:48.9  last-chorus  light*   drift  dawn     motion  sumi     dark   …
   (* = changed by hand: fill keeps it; fill --force sets it again)
 longest shot 14.3 s
 ```
@@ -112,15 +113,11 @@ longest shot 14.3 s
 | 命令 | 能不能重跑 | 会动什么 |
 |---|---|---|
 | `draft` | 只跑一次 | 重写整个 `storyboard.json`（你改的都没了） |
-| `fill` | 随时 | 只重填它自己上次填的字段（记在每行的 `auto` 里）；你改过的字段不动，表里带 `*`。`fill --force` = 全部重填 |
-| `apply` | 随时 | 按分镜表整份重写 film.json 的轨道；`ave lyric pin` 钉的句子先抄回分镜表（第 11 步） |
+| `fill` | 随时 | 只重填它自己上次填的字段（记在每行的 `auto` 里）；你改过的字段、`lyricEngine`、镜头的 `engine` 不动，表里带 `*`。`fill --force` = 全部重填 |
+| `apply` | 随时 | 按分镜表整份重写 film.json 的轨道；`ave lyric pin` 钉的句子先抄回分镜表（第 12 步） |
 | `check` | 随时 | 只读 |
 
-`fill` 给每个有歌词的镜头选取景时，先看字能不能落进那个取景的安静区：段落自己的取景放得下（安静区占字框
-85 % 以上）就用它，放不下就试段落的下一个取景，再试 `sky` / `wide` / `light` / `full`，但**不用前一个镜头的取景**
-（画面要一直变）；字色（`text`）在浅、深之间选安静区更大的那个。所以主歌不一定是 `subject`——城市的夜景里主角
-身后全是亮窗，字放不下。怎么认段落、弱起句、每个默认值的理由：`03-storyboard.md`。合格：每行的 part 对，
-`longest shot` ≤ 16 秒。
+怎么认段落、弱起句、每个默认值的理由：`03-storyboard.md`。合格：每行的 part 对，`longest shot` ≤ 16 秒。
 
 ## 8. 生成工程
 
@@ -132,65 +129,82 @@ ave validate film.json
 ```
 2 lyric clips end where their last line does (an instrumental part follows)
 …\film.json: 23 shots, 3 palettes (night → blue → dawn), 3 open parts, 20 lyric clips, film end 4:08.2
-ok: …\film.json — 1920x1080 @ 30 fps, 248.200s (7446 frames), 9 tracks, 76 clips in 12 group(s), 20 warning(s)
+ok: …\film.json — 1920x1080 @ 30 fps, 248.200s (7446 frames), 8 tracks, 71 clips in 12 group(s), 20 warning(s)
 ```
 那 20 个 warning 都是 `look "…" uses fonts that are not available here`（引擎风格的字体本机没装，用 Noto 代替）：可以接受。
-每个有歌词的镜头一个歌词片段，框在那个镜头的安静区里；安静区不够大的镜头，字下面垫一层柔和的暗（或亮）晕
-（`scrims` 轨道）。
+每个有歌词的镜头一个歌词片段，引擎用整个画面，部件全量随机——**这是起点**：`ave frame film.json --every 5 --width 320
+--cols 6 -o out/baseline.png` 看一眼，会看到好看的大字，也会看到票据、搜索栏、整屏色块这些和这首歌无关的东西。下一步选。
 
-## 9. 审片（必做，至少两轮）
+## 9. 选歌词的样子（必做）
+
+细节在 `09-lyric-motion.md`。一首 4 分钟的歌的实际做法：
+
+1. **气质**（写进 `notes.md`）：主歌——夜里一个人在讲，字安静、有排印感，不要背景图形；预副歌——加速；副歌——放开，
+   大字、满版、图形、引擎的背景和大镜头都可以；桥段——换一口气，第一句做成整屏文字卡；最后的副歌——最大，决め行
+   那一镜做成整屏文字卡。
+2. **试看**：主歌挑一句、副歌挑一句，各看 48 个随机版式，副歌再看一批大字类的入场 / 保持 / 退场：
+   ```sh
+   ave lyric try film.json --line 6 --parts layout --random 48 --seed 3 --measure -o out/try-verse-layout.png
+   ave lyric try film.json --line 15 --parts layout --random 48 --seed 11 --measure -o out/try-chorus-layout.png
+   ave lyric try film.json --line 15 --parts layout:huge --parts layout:columnsBig --parts layout:tyCropGiant --frames all -o out/try-chorus-big.png
+   ```
+   每张 48 个约 13 秒。打开看，记下适合的 id（例：主歌 `dropCap` `elastic` `xdSlowSpread` `tzHook` `xaBrace` `xbArcPoster`；
+   副歌 `huge` `halftoneBig` `columnsBig` `tyCropGiant` `poster` `xdKaraoke` `panels` `tySquare` `tile` `xbDiagSplit`）。
+3. **写进分镜表**：`lyricEngine.parts.verse` / `.chorus` / … 的 `allow`（候选池）、`moods`、`backgrounds`；整屏文字卡的镜头写
+   `"engine": { "mode": "full" }`；全片 `deny` 只放会闪的（`@flashes` 等，见第 11 步）。
+4. `fill`、`apply`、`ave frame film.json --every 5 …` 看联系表。乱的地方 `ave lyric show film.json --time <t>` 查部件：
+   自测里 0:05、1:20、2:40 三处两句叠在一起，都是同一个版式 `knReflow`（竖横切换时上一句还在）——从主歌的候选池里拿掉
+   这**一个**；4:00 一帧整屏洋红是 `panels` 版式的入场，保留（它是这一句的设计，闪烁检查也过了）。
+
+## 10. 审片（必做，至少两轮）
 
 ```sh
-node <skill>/scripts/storyboard.mjs check film.json --storyboard storyboard.json
-ave layout film.json --every 2 > out/layout.txt
+node <skill>/scripts/storyboard.mjs check film.json --storyboard storyboard.json > out/check.txt 2>&1
 ave frame film.json --at <每个镜头的中点> --cols 6 --width 320 -o out/shots.png
 ave check film.json --no-flashes
 ```
-`check` 约 1.5 分钟（放后台）。逐条过 `08-review.md` 的清单，每条写结论。改：改 `storyboard.json`（或色板、种子）→
-`apply` → 再审。
+`check` 约 1.5 分钟（放后台）。逐条过 `08-review.md` 的清单，每条写结论。改：改 `storyboard.json` → `apply` → 再审。
 
-## 10. 出片（后台跑）
+## 11. 出片（后台跑）
 
 ```sh
 ave render film.json -o out/film.mp4 > out/render.log 2>&1
 ```
-4 分 8 秒的 1080p，带歌词引擎，本机 403 秒（`… 04:08.200 (7446 frames)  161.51 MB  in 403.08s (1.62s per video
-second)`，约 18 帧 / 秒）。一般按“片长 × 1.5–2”估。**不要在前台等**：放到后台，日志里每几秒一行
-`render 5025/7446 frames  18.5 fps  eta 131s`；等的时候做别的（第 9 步的自查表、竖版工程、`ave frame film.json`
-看工程帧），结束后再看日志最后两行（`EXIT 0` 或报错）。只想先看整体：`--preview`（一半大小，快几倍）；只重渲一段：
-`--from 1:50 --to 2:20`。
+4 分 8 秒的 1080p，带歌词引擎，本机 380–415 秒（`… 04:08.200 (7446 frames)  161.51 MB  in 403.08s (1.62s per video
+second)`，约 18–20 帧 / 秒）。一般按“片长 × 1.5–2”估。**不要在前台等**：放到后台，日志里每几秒一行
+`render 5025/7446 frames  18.5 fps  eta 131s`；等的时候做别的（自查表、竖版工程、`ave frame film.json` 看工程帧），结束后
+再看日志最后两行（`EXIT 0` 或报错）。只想先看整体：`--preview`（一半大小，快几倍）；只重渲一段：`--from 1:50 --to 2:20`。
 
 ```sh
 ave check out/film.mp4
 ave audio out/film.mp4
 ```
-`ave check out/film.mp4` 必须是 `flashes: ok`——不是就用 `ave lyric show film.json --time <时间>` 查是哪个部件，加进
-分镜表的 `lyricEngine.denyMore`（`09-lyric-motion.md` 第 4 节），`apply` 后再出片。响度看 `07-delivery.md` 第 1 节。
+`ave check out/film.mp4` 必须是 `flashes: ok`——不是就用 `ave lyric show film.json --time <报的时间>` 查是哪个部件，把它加进
+分镜表 `lyricEngine.deny`（或那一段的 `deny`），`apply` 后再出片。响度看 `07-delivery.md` 第 1 节。
 
-## 11. 看成片、钉最乱的句子、重渲（必做）
+## 12. 看成片、处理真正读不出的句子、重渲（必做）
 
-自动检查抓不全“这一帧难看”。出片后：
+自动检查抓不全“这一帧读不出”。出片后：
 ```sh
 ave frame out/film.mp4 --every 5 --width 320 --cols 6 -o out/review.png
 ```
-**打开图看**，挑出最难读的 3–5 句：两句叠在一起、字碎成块或竖条、字太小、压在亮处 / 电线上。每一句：
+**打开图看**。字大、字满、字压在画上、整屏文字卡都是选择；要处理的是**真正读不出**的：两句叠在一起、碎得认不出、
+小到看不见、淹在亮窗里。每一句：
 ```sh
-ave lyric show film.json --time 3:50
+ave lyric show film.json --time 3:40
 ```
 ```
-03:50.000 (frame 6900) · clip "lyric-19" at 00:14.100 · line #71 "…" · shot 3 of 3
-    shot 3/3  00:12.620–00:14.370  layout center · enter wipe · hold zoomSlow · exit trackOutWide · decor rulerEdge · …  → none
+03:40.000 (frame 6600) · clip "lyric-19" at 00:04.100 · line #69 "…" · shot 2 of 4
+    shot 2/4  00:03.525–00:04.186  layout tile · enter stamp · hold jelly · exit tyBracketClose · decor brushStroke · …  → none
 ```
-记下片段（`lyric-19`）和行号（`#71`；整首歌的行号），钉成最朴素的样子（`decor=` 后面不写 = 不要装饰；几句可以一起钉：
-`--line 69 --line 71`）：
+记下片段（`lyric-19`）和行号（`#69`；整首歌的行号），先看几个替代，再钉：
 ```sh
-ave lyric pin film.json --clip lyric-19 --line 71 layout=center enter=fadeStagger exit=blur decor=
-ave frame film.json --time 3:50 -o out/t.png
+ave lyric try film.json --line 69 --parts layout:columnsBig --parts layout:huge --parts layout:tySquare --frames all -o out/t69.png
+ave lyric pin film.json --clip lyric-19 --line 69 layout=columnsBig background=none
 ```
-看 `out/t.png` 确认读得清。全部钉完 `apply` 一次（输出 `4 pinned lines found in film.json kept in storyboard.json
-("lyricEngine.lines")`：钉的句子抄进分镜表，以后再 apply 也在；同一句唱几遍时带 `"nth"`），再按第 10 步出片、再看一遍
-联系表。交付的自查表里写上钉了哪几句、为什么。自测里钉的 4 句：两句 `quote` 的退场 `sinkMask` 把字缩成一小条、一句
-`trackOutWide` 退场把字拉散在亮天空上、一句打字入场的光标块落在云上。
+全部钉完 `apply` 一次（输出 `N pinned lines found in film.json kept in storyboard.json ("lyricEngine.lines")`：钉的句子抄进
+分镜表，以后再 apply 也在；同一句唱几遍时带 `"nth"`），`ave frame film.json --time <t>` 确认，再按第 11 步出片、再看一遍
+联系表。交付的自查表里写上钉了哪几句、为什么。
 
 ## 常见失败
 
@@ -199,10 +213,12 @@ ave frame film.json --time 3:50 -o out/t.png
 | `draft` 把桥段 / 最后的副歌标错 | 后半首一样响 | 按歌词改 `part`（`03-storyboard.md` 第 2 节），`fill` |
 | `apply` 说 `could not ask ave where the lyric shots end` | 脚本找不到 `ave` 命令 | 设 `AVE_CMD="node <ave 目录>/ave.mjs"` 再 apply |
 | 读 film.json 报 `Unexpected token '/'` | film.json 是 JSONC（第一行是注释） | `node <skill>/scripts/jsonc.mjs film.json <字段路径>`；不要写脚本改 film.json |
+| `ave lrc check --project` 说 `(the project is 24 s long so far …)` | 还没跑 `ave beats --project`，工程还是模板的长度 | 不是错；跑完第 3 步就没了 |
+| 全片看起来像一堆无关的东西（票据、搜索栏、色块） | 还没选：引擎全量随机 | 第 9 步：每段一个候选池 |
+| 全片都是一种字幕、主歌副歌分不出 | 选得太窄（一个“安全”白名单给了全片） | 每段一个池；副歌用大字 / 整屏类 |
 | `check` 说某段太久不变 | 镜头太长或取景重复 | 切开那一行、换 `framing` |
-| `check` 说字压在忙的地方 | 那个镜头没有够大的安静区 | 按它给的时间看图；换那个镜头的 `framing`（`sky` / `light`）或 `text`，`apply`；scenery 没量安静区就重跑 scenery |
-| 一帧里两句叠在一起 | 引擎在一句的几个镜头之间做变形（`unify`） | 分镜默认已关；手动开过就把 `lyricEngine.unify` 改回 `false` |
-| 字碎成方块 / 竖条 | 随机到了 `@readable` 之外的部件（手动放开过） | `ave lyric show --time` 查部件，从 `allow` 去掉或钉住那句（第 11 步） |
-| `ave check out/film.mp4` 报 `saturated red flash` | 歌词引擎的大色块扫过画面 | 查部件、加进 `denyMore`（`@flashes` 已含常见的） |
+| `check` 的 `hint` 列出字压在亮处的帧 | 字叠在亮窗 / 电线上 | 看那几帧：大字、文字卡是选择，留着；小字淹在窗里的，钉那一句，或那个镜头 `"engine": { "place": "quiet" }` |
+| 一帧里两句叠在一起 | 某个版式自己的过渡，或开了 `unify` 的变形（`→ morph`） | `ave lyric show --time` 查；版式问题从那一段的池里拿掉那一个；变形见 `09-lyric-motion.md` 第 8 节 |
+| `ave check out/film.mp4` 报闪烁 | 闪光效果、扫过画面的大色块 | 查部件、加进 `deny`（`@flashes` 含常见的） |
 | 歌词片段之间漏了一句 / 一句被截断 | 段落边界放在一句中间 | `check` 和 `validate` 会指出；把 `from` 放到那句开始前的小节线（弱起见 `03-storyboard.md`） |
 | 片子没做完就停了 / 一直在等 | 前台跑长任务 | 渲染和 check 放后台，写日志，做别的事，结束再看 |
