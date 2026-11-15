@@ -170,7 +170,7 @@ ave check film.json --no-flashes
 ```sh
 ave render film.json -o out/film.mp4 > out/render.log 2>&1
 ```
-4 分 8 秒的 1080p，带歌词引擎，本机 380–415 秒（`… 04:08.200 (7446 frames)  161.51 MB  in 403.08s (1.62s per video
+4 分 8 秒的 1080p，带歌词引擎，本机 380–495 秒（引擎的背景、镜头、效果用得多时在上限；`… 04:08.200 (7446 frames)  161.51 MB  in 403.08s (1.62s per video
 second)`，约 18–20 帧 / 秒）。一般按“片长 × 1.5–2”估。**不要在前台等**：放到后台，日志里每几秒一行
 `render 5025/7446 frames  18.5 fps  eta 131s`；等的时候做别的（自查表、竖版工程、`ave frame film.json` 看工程帧），结束后
 再看日志最后两行（`EXIT 0` 或报错）。只想先看整体：`--preview`（一半大小，快几倍）；只重渲一段：`--from 1:50 --to 2:20`。

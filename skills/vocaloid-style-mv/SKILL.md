@@ -23,7 +23,7 @@ description: >-
   会失败，也**不要**写补丁脚本去改它（`storyboard.json`、`scene.json` 是普通 JSON）。读一个字段：
   `node <skill>/scripts/jsonc.mjs film.json markers.filmEnd`（点路径，数字是数组下标；不给路径 = 整份转成 JSON）；自己的脚本里 `import { readJsonc } from '<skill>/scripts/jsonc.mjs'`；看工程概况：
   `ave info film.json`。改工程：改 `storyboard.json` 再 `apply`，选歌词部件见第 9 步，钉句子用 `ave lyric pin`（第 12 步）。
-- 长任务（`ave render` 整首约 7 分钟、`storyboard.mjs check` 约 1.5 分钟）**放到后台跑**，把输出写进日志文件；
+- 长任务（`ave render` 整首 7–8 分钟、`storyboard.mjs check` 约 1.5 分钟）**放到后台跑**，把输出写进日志文件；
   等的时候做别的（看工程帧、写自查表、准备竖版），不要空等、不要每隔几秒去读进度。进度在日志里：
   `render 3360/7446 frames  18.6 fps  eta 220s`；结束那行是 `… in 403.08s (1.62s per video second)`。
 
@@ -79,7 +79,7 @@ description: >-
     副歌与主歌的差别、有没有句子被片段边界截断；字压在亮处的帧作为提示列出）、`ave frame` 每个镜头一张联系表**逐张看**、
     `ave check`（闪烁）。清单里每一条都要有结论（通过 / 不通过 + 改了什么）。
 11. **出片**（后台跑，见上面的工具须知）：`ave render film.json -o out/film.mp4 > out/render.log 2>&1`。4 分钟 1080p
-    约 7 分钟。完了：`ave check out/film.mp4`（闪烁；不过就把报的时间点上的部件加进 `deny`）、`ave audio out/film.mp4`
+    约 7–8 分钟。完了：`ave check out/film.mp4`（闪烁；不过就把报的时间点上的部件加进 `deny`）、`ave audio out/film.mp4`
     （交付用这个文件的响度）。
 12. **看成片、处理真正读不出的句子、重渲（必做）**：`ave frame out/film.mp4 --every 5 --width 320 --cols 6 -o out/review.png`
     **打开看**；挑出真正读不出的几句（不是“字很大很满”——那是选择；是两句叠住、碎得认不出、小到看不见、淹在亮处），
