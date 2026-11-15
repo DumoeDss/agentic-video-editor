@@ -46,7 +46,8 @@ const USAGE = {
   lyric:
     'ave lyric show <project.json> [--clip <id>] [--line <n|text>]… [--time <t>]… [--json]\n' +
     '       ave lyric pin <project.json> [--clip <id>] (--line <n|text>… | --all) [<category>=<id> …] [--shot <k>] [--only <category,…>]\n' +
-    '       ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>]',
+    '       ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>]\n' +
+    '       ave lyric try <project.json> (--line <n|text> | --time <t>) --parts <category | category:pattern | id | @list>… [--random N] [--frames hold|all] [--rest film|plain|random] [--measure] -o <sheet.png>',
   beats: 'ave beats <audio or video file> [--accents <n>] [--json]\n       ave beats <audio or video file> --map [--json] [--write <analysis.json>] [--project <project.json> [--offset s]] [--click <out.wav>]',
   fonts: 'ave fonts [<text>] [--json] | ave fonts --project <project.json> [--json]',
   matte: 'ave matte <picture> -o <out.png> [--key auto|#rrggbb] [--tolerance 0.16] [--softness 0.14] [--connected] [--trim px] [--preview sheet.png] [--json]',
@@ -86,7 +87,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   fonts: { run: lazy('fonts', 'fontsCmd'), usage: USAGE.fonts, about: 'font families installed on this machine with their files; the fonts of a project and where each comes from' },
   scope: { run: lazy('scope', 'scopeCmd'), usage: USAGE.scope, about: 'video scopes of frames (waveform, RGB parade, vectorscope, histogram) as an image and as numbers (levels, clipping, casts, skin tones)' },
   color: { run: lazy('color', 'colorCmd'), usage: USAGE.color, about: 'color grading helpers: trace a color through a clip\'s grade, copy grades, presets, default windows' },
-  lyric: { run: lazy('lyric', 'lyricCmd'), usage: USAGE.lyric, about: 'lyric motion clips line by line: the parts the engine picked for each line and shot (or at a time), pin parts on lines, unpin them' },
+  lyric: { run: lazy('lyric', 'lyricCmd'), usage: USAGE.lyric, about: 'lyric motion clips line by line: the parts the engine picked for each line and shot (or at a time), pin parts on lines, unpin them, try a batch of parts on a line over its picture (a labelled contact sheet)' },
   lut: { run: lazy('lut', 'lutCmd'), usage: USAGE.lut, about: '.cube LUTs: what a file holds; bake a clip\'s grade into a .cube' },
 };
 

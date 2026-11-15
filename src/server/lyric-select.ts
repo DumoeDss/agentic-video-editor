@@ -173,9 +173,14 @@ export function rangeKeep(plan: any, spec: RangeSpec | undefined, offset: number
   let inRange: (l: any, i: number) => boolean;
   let title: boolean;
   if (spec === 'clip') {
+    // clips back to back: a line that starts where one clip ends and the next begins belongs to the next one.
+    // Half a frame either way: a clip's start is on a whole frame and its "offset" may not be quite (3 decimals),
+    // and the engine's 0.2 s lead (typeset) puts a line exactly on the boundary — it was counted in both clips
+    // (the first one cut it before a frame of it was shown: a warning about nothing)
+    const half = Math.max(1e-6, frame / 2);
     const a = offset;
     const b = offset + duration;
-    inRange = (l) => l.start >= a - 1e-6 && l.start < b - 1e-6;
+    inRange = (l) => l.start >= a - half && l.start < b - half;
     title = 0.1 >= a - 1e-6 && 0.1 < b;
   } else if (spec.fromLine !== undefined || spec.toLine !== undefined) {
     const a = spec.fromLine ?? 1;

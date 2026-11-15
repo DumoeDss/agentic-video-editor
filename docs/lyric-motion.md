@@ -63,7 +63,7 @@ Besides the [common fields of visual clips](schema.md#common-fields-of-visual-cl
 | `aspect` | `"auto"`, `"16:9"`, `"9:16"`, `"1:1"`, `"4:5"`, `"21:9"`, `"4:3"`, `"3:4"` | `"auto"` | the engine's design size; `auto` = the clip box's. Another box aspect is drawn centred (a warning says so) |
 | `lang` | `"auto"`, `"ja"`, `"zh-Hans"`, `"zh-Hant"`, `"ko"`, `"en"` | `"auto"` | lyric language: font faces and how lines are cut into phrases |
 | `typeset` | bool | `false` | 文字整列: kana set tighter, particles smaller, first character larger, lines shown 0.2 s before their time |
-| `unify` | bool | `false` | 統一感: one look per section, repeated lines shown the same way, the `!` line becomes a big hit, morphs |
+| `unify` | bool | `false` | 統一感: one look per section, repeated lines shown the same way, the `!` line becomes a big hit, morphs ([what a morph looks like](#unify-morphs)) |
 | `centerFree`, `centerDir` | bool, `"tb"`/`"lr"` | `false`, `"tb"` | keep the centre free: lyrics in side bands |
 | `title`, `artist` | string | – | a title card before the first line (when there is room) |
 | `parts` | `{ extra, extra2, wa, typo, kinetic, horror }` (bools) | engine defaults | part sets random picks may use |
@@ -271,10 +271,47 @@ $ ave lyric show film.json --time 3.0
 Every lyric clip on screen at that time (film time; several `--time`, `--json`). Between two shots (a
 pause) it names the line and says so.
 
+### Unify: morphs
+
+With `"unify": true` the engine joins the shots of one line now and then (40 % of the joins, 85 % on a line
+that comes back) with a morph of 0.28–0.6 s: the characters both shots share glide from their old place to
+the new one, the rest of the old shot melts away (drips, swells, blurs out) and the new characters condense
+out of a blur (the engine's `src/08_planner.js` and `drawMorph` in `src/09_render.js`; ave draws it as the
+engine does). On the engine's own background it reads as a transition; over a picture, with big type, the
+middle of a morph looks like two settings of the line on top of each other. `ave lyric show` marks the shot
+before it `→ morph`; `ave lyric pin … --line <n> --shot <that shot> transition=none` makes that join a plain cut.
+
+### Trying parts on a line: `ave lyric try`
+
+Which of 364 layouts suits this picture and this line? Look, on your own film:
+
+```
+$ ave lyric try film.json --line 15 --parts layout --random 48 --seed 11 --measure -o out/try.png
+…\out\try.png  (48 parts on line #15, 48 frames)
+    1. layout:justified            版面 / Justified  covers 23 %
+    3. layout:poster               ポスター / Poster  covers 35 %
+    …
+done in 13.12s
+```
+
+One labelled contact sheet: the line (`--line <n|text>` as `show` numbers it, or `--time t`: the line on screen
+then) once per part, over the picture under it in the film (rendered once, the tracks with words left out),
+in the clip's look, mode and box. `--parts` picks what to try: a category (`layout`), `"category:pattern"`
+(`layout:ty*`), a part id (`huge`), a named list (`@opaque`, `@readable`) — repeatable; `--search`, `--pack`,
+`--set`, `--mood`, `--flag`, `--covers` narrow all of it; `--random N` (`--seed`) draws N. `--frames hold` (one
+frame each, the default) or `enter,hold,exit` / `all`. The other categories of the line: as the film shows
+them (`--rest film`, default), plain (`--rest plain`: centre, fade in, blur out, nothing else) or the engine's
+draw (`--rest random`). `--look`, `--mode full` try another look, or a full-screen card. `--measure` records
+how much of the frame each part covers (its hold frame against the picture: text, plates, backgrounds) for
+`ave list lyric-parts --covers`. How: a temporary project next to the film — the picture as an image and one
+lyric clip that sings the line once per part with that part pinned (`"lines"` with `nth`), planned once,
+rendered as one sheet; removed afterwards (`--keep` keeps it). At most 400 frames on a sheet.
+
 ## Choosing what the engine picks
 
-Over an illustration, a light picture or a calm song, some parts do not fit. Four clip fields narrow the
-engine's random picks; pinned parts (`lines`) are used whatever they say.
+Without them a clip draws from all of the engine's parts. Four clip fields steer its random picks — for a
+section, a mood, a picture (try parts on it first: `ave lyric try`); pinned parts (`lines`) are used whatever
+they say.
 
 ```jsonc
 { "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 60, "lyricsFile": "song.lrc", "look": "sakura",
@@ -295,10 +332,11 @@ a part id (in every category that has it: `"cut"` is an entrance and an exit), `
 | `@3d` | faux-3D objects: cubes, cylinders, isometric stacks, a perspective wall, the cube transition | 9 |
 | `@ui` | app / web interface gimmicks: search bar, chat, notifications, browser windows, dialogs, progress bars, cursors, like counters | 25 |
 | `@flashes` | screen effects that flash the frame, and entrances / exits / transitions that sweep it with a block of the style's colour — they can fail the flash-safety check of `ave check` (in a whole-song test the diagonal wipe's orange block was a saturated red flash) | 6 effects, 1 entrance, 1 exit, 1 transition |
-| `@still-mv` | for still MVs (one illustration, the lyrics over it): parts that look cheap or break the words apart there — plates, tapes, tags and capsules; text cut, split, stacked, repeated, rotated or flown along a path; giant glyphs over the subject; counters, dates, QR codes, lower thirds; effects that flash, burn, posterize or shift the hue; entrances and exits that shatter, spin, fall or assemble glyphs, or leave trailing copies. Found making whole songs that way and checked one by one, each pinned on a line over a picture. Not a judgement of the parts in other films | 26 layouts, 1 entrance, 5 exits, 11 decorations, 4 backgrounds, 10 effects |
+| `@still-mv` | parts that looked cheap or broke the words apart over one illustration in a whole-song still MV — plates, tapes, tags and capsules; text cut, split, stacked, repeated, rotated or flown along a path; giant glyphs over the subject; counters, dates, QR codes, lower thirds; effects that flash, burn, posterize or shift the hue; entrances and exits that shatter, spin, fall or assemble glyphs, or leave trailing copies; checked one by one, each pinned on a line over a picture. A coarse filter for a section that should stay restrained; it also takes away parts that make a chorus (`huge` is in it). Not a judgement of the parts in other films | 26 layouts, 1 entrance, 5 exits, 11 decorations, 4 backgrounds, 10 effects |
 
 `ave list lyric-parts @opaque` lists what a list holds in your engine (ids another version lacks are left out).
-The lists are curated for JIZURA 0.13.0: parts a later version adds are not in them.
+The lists are curated for JIZURA 0.13.0: parts a later version adds are not in them. None of them is used
+unless a clip names it.
 
 **`allow`** — the other way round: random picks only from these parts, in each category an entry names
 (the categories it does not name stay as they are). Same entries as `deny` (ids, `"<category>:<pattern>"`,
@@ -308,7 +346,7 @@ nothing falls back to its plain part (`validate` warns — unless the plain part
 
 | list | what | in 0.13.0 |
 |---|---|---|
-| `@readable` | words you can read at once in every frame: plain horizontal settings (`center`, and `quote`: the line between corner brackets), entrances and exits that fade, blur, wipe or slide whole words, quiet holds, slow camera moves, a few thin rules; no effects, backgrounds or transitions. What a still MV starts from (its storyboard puts it on every lyric clip); open more on purpose, by adding ids to `allow` or pinning a part on a line. Left out on purpose: the vertical setting `vcols` (it repeats the line in faded columns), `tyBaseline` and `justified` (small, or under a texture of repeated lines), `tyFullTrack` (a long line spread thin across the frame, every glyph with its own block or bar when it types in or wipes out), the decoration `tyTextRule` (a rule of tiny copies of the line) | 2 layouts, 9 entrances, 5 exits, 6 holds, 2 decorations, 3 treatments, 6 camera moves (34 parts; and "none" for decoration, background, effect, transition) |
+| `@readable` | words you can read at once in every frame: plain horizontal settings (`center`, and `quote`: the line between corner brackets), entrances and exits that fade, blur, wipe or slide whole words, quiet holds, slow camera moves, a few thin rules; no effects, backgrounds or transitions. A choice for a quiet section, a long line, a busy picture — not a default for a whole film (it makes one kind of subtitle of everything). Left out on purpose: the vertical setting `vcols` (it repeats the line in faded columns), `tyBaseline` and `justified` (small, or under a texture of repeated lines), `tyFullTrack` (a long line spread thin across the frame, every glyph with its own block or bar when it types in or wipes out), the decoration `tyTextRule` (a rule of tiny copies of the line) | 2 layouts, 9 entrances, 5 exits, 6 holds, 2 decorations, 3 treatments, 6 camera moves (34 parts; and "none" for decoration, background, effect, transition) |
 
 A list name is for one field: `"allow": ["@still-mv"]` is an error (it names a `deny` list), and the other way
 round.

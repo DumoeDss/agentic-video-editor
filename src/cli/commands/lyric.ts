@@ -1,5 +1,5 @@
-// `ave lyric show | pin | unpin`: the parts of lyric motion clips line by line (docs/lyric-motion.md,
-// "Parts of a line"; docs/cli.md, "lyric").
+// `ave lyric show | pin | unpin | try`: the parts of lyric motion clips line by line (docs/lyric-motion.md,
+// "Parts of a line"; docs/cli.md, "lyric"). `try` (./lyric-try.ts): parts tried on a line of the film.
 //   show    what the engine picked for every line of a clip, shot by shot (pinned ones marked); with
 //           --time: which line and shot is on screen at a time, and its parts
 //   pin     write parts into the clip's "lines": given ones (layout=vcols enter=slideL …), or what the
@@ -20,6 +20,7 @@ export const usage =
   'ave lyric show <project.json> [--clip <id>] [--line <n|text>]… [--time <t>]… [--json]\n' +
   '       ave lyric pin <project.json> [--clip <id>] (--line <n|text>… | --all) [<category>=<id> …] [--shot <k>] [--only <category,…>] [--json]\n' +
   '       ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>] [--json]\n' +
+  '       ave lyric try <project.json> (--line <n|text> | --time <t>) --parts <category | category:pattern | id | @list>… [--random N] [--frames hold|all] [--rest film|plain|random] [--measure] -o <sheet.png>\n' +
   '  categories: layout enter hold exit decor treatment background camera effect transition (= the field "transitionOut")\n' +
   '  --line 5 · --line 3,7-9 · --line "the line\'s text" (numbers as ave lyric show prints them)';
 
@@ -265,5 +266,6 @@ export async function lyricCmd(argv: string[]): Promise<number> {
   if (sub === 'show') return show(rest);
   if (sub === 'pin') return pinCmd(rest, false);
   if (sub === 'unpin') return pinCmd(rest, true);
+  if (sub === 'try') return (await import('./lyric-try.ts')).lyricTryCmd(rest);
   throw new UsageError(`${sub ? `unknown "ave lyric" command "${sub}"` : 'which one?'}\nusage: ${usage}`);
 }

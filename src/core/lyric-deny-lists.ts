@@ -16,12 +16,14 @@
 //   @3d      faux-3D objects: cubes, cylinders, isometric stacks, a perspective wall, the cube transition.
 //   @ui      app / web interface gimmicks: search bar, chat, notifications, browser windows, dialogs,
 //            progress bars, cursors, like counters …
-//   @still-mv parts that look cheap or break the words apart over an illustration — found making whole songs as
-//            still MVs (one illustration, the lyrics over it) and checked one by one, each pinned on a line over a
-//            picture: plates, tapes, tags and capsules; text cut, split, stacked, repeated, rotated or flown along a
-//            path; giant glyphs that cover the subject; counters, dates, QR codes, lower thirds; screen effects that
-//            flash, burn, posterize or shift the hue; entrances and exits that shatter, spin, fall or assemble
-//            glyphs from pieces; trailing copies (exit zoomFar, drift). Not a judgement of the parts in other films.
+//   @still-mv parts that looked cheap or broke the words apart over one illustration in a whole-song still MV,
+//            checked one by one, each pinned on a line over a picture: plates, tapes, tags and capsules; text cut,
+//            split, stacked, repeated, rotated or flown along a path; giant glyphs that cover the subject; counters,
+//            dates, QR codes, lower thirds; screen effects that flash, burn, posterize or shift the hue; entrances
+//            and exits that shatter, spin, fall or assemble glyphs from pieces; trailing copies (exit zoomFar,
+//            drift). A coarse filter an agent may choose for a restrained section — it also removes parts that make
+//            a chorus (huge) — never a default. Not a judgement of the parts in other films.
+// None of these lists is used unless a clip names it.
 //   @flashes screen effects that flash the frame, and entrances / exits / transitions that sweep it with a block
 //            of the style's colour — they can fail ave check's flash safety: in a whole-song test the diagonal
 //            wipe's orange block (sunset style, 40 % of the frame for a few frames) was a saturated red flash.
@@ -107,7 +109,7 @@ export const DENY_LISTS: Record<string, DenyList> = {
 /**
  * Named lists for "allow" (random picks only from these parts, in the categories a list names). Curated for
  * JIZURA 0.13.0 by watching the parts over illustrations; parts a later version adds are not in them.
- *   @readable  a still MV's default: words you can read at once in every frame — plain horizontal settings (the
+ *   @readable  words you can read at once in every frame (a choice for a quiet section, not a default for a film) — plain horizontal settings (the
  *              vertical one, vcols, repeats the line in faded columns; tyBaseline and justified set it small or
  *              under a texture of repeated lines; tyFullTrack spreads a long line thin across the frame and gives
  *              every glyph its own block or bar when it types in or wipes out), entrances and exits that fade, blur, wipe
@@ -118,8 +120,8 @@ export const DENY_LISTS: Record<string, DenyList> = {
  */
 export const ALLOW_LISTS: Record<string, DenyList> = {
   readable: {
-    en: 'words readable at once in every frame: plain horizontal settings, fades, blurs, wipes and slides, quiet holds, slow camera moves, no screen effects (a still MV\'s default)',
-    zh: '每一帧都一眼可读：横排的简洁版式、淡入淡出 / 模糊 / 擦除 / 平移、安静的保持、慢镜头运动、不加画面特效（静止系默认）',
+    en: 'words readable at once in every frame: plain horizontal settings, fades, blurs, wipes and slides, quiet holds, slow camera moves, no screen effects (for a quiet section)',
+    zh: '每一帧都一眼可读：横排的简洁版式、淡入淡出 / 模糊 / 擦除 / 平移、安静的保持、慢镜头运动、不加画面特效（给安静的段落）',
     ids: {
       layout: ['center', 'quote'],
       enter: ['fadeStagger', 'blur', 'blurStagger', 'riseMask', 'trackIn', 'wipe', 'slideL', 'type', 'tyLineWipe'],

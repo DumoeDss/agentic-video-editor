@@ -12,7 +12,7 @@ export const usage =
   '  ave list effects softBlur        one entry (several names: several entries)\n' +
   '  ave list blurDissolve            a name alone is looked up in every list\n' +
   '  ave list effects --names         only the names\n' +
-  '  ave list lyric-parts [<category> | <part id> …] [--search <text>] [--set <set>]   parts of lyric motion clips';
+  '  ave list lyric-parts [<category> | <part id> | @list …] [--search <text>] [--set <set>] [--pack <pack>] [--mood <tag>]… [--flag <mark>]… [--covers ">=30"]   parts of lyric motion clips';
 
 /** Short human description of a zod schema (params of plugins). */
 export function describeSchema(s: any): string {
@@ -70,11 +70,35 @@ function params(shape: Record<string, any>): Record<string, string> {
 const engine = (e: { gpu?: unknown; custom?: unknown }) => (e.gpu || e.custom ? 'gpu' : '2d');
 
 export async function listCmd(argv: string[]): Promise<number> {
-  const { values, positionals } = parse(argv, { json: { type: 'boolean' }, project: { type: 'string' }, names: { type: 'boolean' }, search: { type: 'string' }, set: { type: 'string' } }, usage);
+  const { values, positionals } = parse(
+    argv,
+    {
+      json: { type: 'boolean' },
+      project: { type: 'string' },
+      names: { type: 'boolean' },
+      search: { type: 'string' },
+      set: { type: 'string' },
+      pack: { type: 'string' },
+      mood: { type: 'string', multiple: true },
+      flag: { type: 'string', multiple: true },
+      covers: { type: 'string' },
+    },
+    usage,
+  );
   // the parts of lyric motion clips come from the user's local engine too (src/cli/lyric-parts-list.ts)
   if (positionals[0] === 'lyric-parts')
-    return (await import('../lyric-parts-list.ts')).lyricPartsList(positionals.slice(1), { json: !!values.json, names: !!values.names, search: values.search, set: values.set });
-  if (values.search !== undefined || values.set !== undefined) throw new UsageError('--search and --set are options of "ave list lyric-parts"');
+    return (await import('../lyric-parts-list.ts')).lyricPartsList(positionals.slice(1), {
+      json: !!values.json,
+      names: !!values.names,
+      search: values.search,
+      set: values.set,
+      pack: values.pack,
+      mood: values.mood,
+      flag: values.flag,
+      covers: values.covers,
+    });
+  if (values.search !== undefined || values.set !== undefined || values.pack !== undefined || values.mood || values.flag || values.covers !== undefined)
+    throw new UsageError('--search, --set, --pack, --mood, --flag and --covers are options of "ave list lyric-parts"');
   const r = reg();
   const all = {
     transitions: r.transitions.list().map((e) => ({

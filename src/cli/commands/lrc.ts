@@ -26,13 +26,14 @@ function readFile(f: string): string {
   return fs.readFileSync(f, 'utf8').replace(/^﻿/, '');
 }
 
-async function gridOf(project: string | undefined): Promise<{ grid: BeatGrid | null; duration?: number; canvas?: { width: number; height: number } }> {
+async function gridOf(project: string | undefined): Promise<{ grid: BeatGrid | null; duration?: number; musicEnd?: number; canvas?: { width: number; height: number } }> {
   if (!project) return { grid: null };
   const l = await loadProject(project);
   if (!l.project) throw new UsageError(`${project}: the project does not load (ave validate ${project})`);
   const t = l.project.timing;
   const grid: BeatGrid | null = t && (t.beats?.length || t.bpm) ? { bpm: t.bpm, offset: t.beatOffset, beatsPerBar: t.beatsPerBar, fps: l.project.fps, map: t.beats } : null;
-  return { grid, duration: l.project.duration, canvas: { width: l.project.width, height: l.project.height } };
+  const musicEnd = t?.markers?.musicEnd;
+  return { grid, duration: l.project.duration, ...(typeof musicEnd === 'number' ? { musicEnd } : {}), canvas: { width: l.project.width, height: l.project.height } };
 }
 
 /**
@@ -105,10 +106,12 @@ export async function lrcCmd(argv: string[]): Promise<number> {
 
   // ------------------------------------------------------------ check
   if (sub === 'check') {
-    const { grid, duration } = await gridOf(values.project);
-    const E = ends(f, offset, 6, duration);
-    // lines after the project's end: the project is shorter than the song (still the template's length?)
-    const after = duration !== undefined ? f.lines.filter((l) => l.time + offset >= duration) : [];
+    const { grid, duration, musicEnd } = await gridOf(values.project);
+    // where the song ends: the "musicEnd" marker ave beats writes; else the project's length (before ave beats
+    // it may still be a template's placeholder length — then later lines are simply counted to their own length)
+    const songEnd = musicEnd !== undefined ? Math.max(musicEnd, duration ?? 0) : duration;
+    const E = ends(f, offset, 6, songEnd);
+    const after = songEnd !== undefined ? f.lines.filter((l) => l.time + offset >= songEnd) : [];
     const rows = f.lines.map((l, i) => {
       const start = l.time + offset;
       const shown = E[i] - start;
@@ -123,7 +126,7 @@ export async function lrcCmd(argv: string[]): Promise<number> {
     });
     const issues = f.issues;
     if (values.json) {
-      printJson({ ok: !issues.some((i) => i.severity === 'error'), file: path.resolve(file), lines: rows, untimed: f.untimed, skipped: f.skipped, issues, ...(after.length ? { projectEnd: r3(duration!), linesAfterProjectEnd: after.length } : {}) });
+      printJson({ ok: !issues.some((i) => i.severity === 'error'), file: path.resolve(file), lines: rows, untimed: f.untimed, skipped: f.skipped, issues, ...(after.length ? { projectEnd: r3(songEnd!), linesAfterProjectEnd: after.length } : {}) });
       return issues.some((i) => i.severity === 'error') ? EXIT.INVALID : EXIT.OK;
     }
     out(`lrc      ${path.resolve(file)}: ${rows.length} timed lines${f.untimed.length ? `, ${f.untimed.length} without a time (rows ${f.untimed.join(', ')}: give them one)` : ''}`);
@@ -138,8 +141,10 @@ export async function lrcCmd(argv: string[]): Promise<number> {
     if (short) out(`${short} line(s) are on screen for less than they take to read (max(0.7 s, 0.09 s per character)): show two short lines together, or let a line stay over the next one's start`);
     if (after.length)
       out(
-        `note: the project ends at ${r3(duration!)}s, before ${after.length === f.lines.length ? 'every line' : `${after.length} line(s) (from #${f.lines.indexOf(after[0]) + 1} at ${mmss(after[0].time + offset)})`}: ` +
-          `the last line is counted to its own length. Give the project the song's length first (ave beats <song> --project ${values.project} writes "musicEnd"; the film's end comes from its markers)`,
+        musicEnd !== undefined
+          ? `note: ${after.length} line(s) start after the song ends (its "musicEnd" marker, ${mmss(songEnd!)}): from #${f.lines.indexOf(after[0]) + 1} at ${mmss(after[0].time + offset)} — is the LRC for this recording?`
+          : `(the project is ${r3(songEnd!)} s long so far — a placeholder length, nothing wrong with the lyrics: the ${after.length === f.lines.length ? 'lines' : `${after.length} line(s) from #${f.lines.indexOf(after[0]) + 1}`} after it are counted to their own length. ` +
+              `It goes away when the project has the song's length: ave beats <song> --project ${values.project} writes "musicEnd")`,
       );
     if (!grid && values.project) out(`(the project has no beat grid: ave beats <song> --project ${values.project} writes one, then the beat of each line is shown)`);
     return issues.some((i) => i.severity === 'error') ? EXIT.INVALID : EXIT.OK;

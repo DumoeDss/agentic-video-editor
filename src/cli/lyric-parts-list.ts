@@ -5,9 +5,25 @@ import { EXIT, UsageError, err, out, printJson } from './util.ts';
 import { didYouMean } from '../core/strings.ts';
 import { CAT_KEYS, PART_CATEGORIES, PART_SETS, fieldOf } from '../core/lyric-parts.ts';
 
-export async function lyricPartsList(args: string[], o: { json: boolean; names: boolean; search?: string; set?: string }): Promise<number> {
+export interface PartsListOptions {
+  json: boolean;
+  names: boolean;
+  search?: string;
+  set?: string;
+  /** the engine's part pack (layoutsA, typo, x2entA …) */
+  pack?: string;
+  /** the engine's mood tags: any of them */
+  mood?: string[];
+  /** the engine's marks (busy, subtle, strong …): all of them */
+  flag?: string[];
+  /** measured coverage (ave lyric try --measure): ">=30", "<10" (percent of the frame) */
+  covers?: string;
+}
+
+export async function lyricPartsList(args: string[], o: PartsListOptions): Promise<number> {
   const { locateEngine } = await import('../server/lyric-engine.ts');
-  const { partsCatalog, searchText } = await import('../server/lyric-catalog.ts');
+  const { partsCatalog, searchText, PART_FLAGS } = await import('../server/lyric-catalog.ts');
+  const { measuredCovers, coversFilter } = await import('../server/lyric-measure.ts');
   const { engine, error } = locateEngine();
   if (!engine) {
     if (o.json) printJson({ 'lyric-parts': [], error });
@@ -16,6 +32,15 @@ export async function lyricPartsList(args: string[], o: { json: boolean; names: 
   }
   const cat = partsCatalog(engine);
   if (o.set !== undefined && !(PART_SETS as readonly string[]).includes(o.set)) throw new UsageError(`--set "${o.set}": the sets are ${PART_SETS.join(', ')}${didYouMean(o.set, [...PART_SETS])}`);
+  const packs = [...new Set(cat.parts.map((p) => p.pack).filter((x): x is string => !!x))].sort();
+  if (o.pack !== undefined && !packs.includes(o.pack)) throw new UsageError(`--pack "${o.pack}": the engine's packs are ${packs.join(', ')}${didYouMean(o.pack, packs)}`);
+  const moods = [...new Set(cat.parts.flatMap((p) => p.tags))].sort();
+  for (const m of o.mood ?? []) if (!moods.includes(m)) throw new UsageError(`--mood "${m}": the engine's mood tags are ${moods.join(', ')}${didYouMean(m, moods)}`);
+  for (const f of o.flag ?? []) if (!PART_FLAGS[f]) throw new UsageError(`--flag "${f}": the engine's marks are ${Object.keys(PART_FLAGS).join(', ')}${didYouMean(f, Object.keys(PART_FLAGS))}`);
+  const measured = measuredCovers(cat.engine.version);
+  const coversOk = o.covers !== undefined ? coversFilter(o.covers) : null;
+  if (o.covers !== undefined && !coversOk) throw new UsageError(`--covers "${o.covers}": write a comparison with a percentage of the frame, e.g. ">=30" or "<10"`);
+  const coverOf = (p: { category: string; id: string }) => measured.get(`${p.category}:${p.id}`);
   // a named list for "deny" (@opaque …): its parts in this engine
   const named = args.filter((a) => a.startsWith('@'));
   if (named.length) {
@@ -62,12 +87,20 @@ export async function lyricPartsList(args: string[], o: { json: boolean; names: 
       (!cats.length || cats.includes(p.category)) &&
       (!ids.length || ids.some((id) => id.toLowerCase() === p.id.toLowerCase())) &&
       (!o.set || p.set === o.set || (p.switches as string[]).includes(o.set)) &&
+      (!o.pack || p.pack === o.pack) &&
+      (!o.mood?.length || o.mood.some((m) => p.tags.includes(m))) &&
+      (!o.flag?.length || o.flag.every((f) => (p.flags ?? []).includes(f))) &&
+      (!coversOk || (coverOf(p) !== undefined && coversOk(coverOf(p)!.covers))) &&
       (!q || searchText(p).includes(q)),
   );
   const head = `local JIZURA ${cat.engine.version} engine in ${cat.engine.folder} (not part of ave)`;
-  const filtered = !!(cats.length || ids.length || q || o.set);
+  const filtered = !!(cats.length || ids.length || q || o.set || o.pack || o.mood?.length || o.flag?.length || coversOk);
+  const withCovers = <T extends { category: string; id: string }>(p: T) => {
+    const m = coverOf(p);
+    return m ? { ...p, covers: m.covers, coversTried: m.n } : p;
+  };
   if (o.json) {
-    printJson({ engine: cat.engine, categories: cat.categories, sets: PART_SETS, 'lyric-parts': filtered ? parts : cat.parts });
+    printJson({ engine: cat.engine, categories: cat.categories, sets: PART_SETS, packs, flags: PART_FLAGS, measured: measured.size, 'lyric-parts': (filtered ? parts : cat.parts).map(withCovers) });
     return EXIT.OK;
   }
   if (!filtered) {
@@ -88,12 +121,17 @@ export async function lyricPartsList(args: string[], o: { json: boolean; names: 
     out('  ave list lyric-parts --search petal       search ids, names, sets and mood tags (also: --search 花)');
     out('  ave list lyric-parts layout --set wa      one category, one set (--names: ids only)');
     out('  ave list lyric-parts slideL               one part');
+    out('  ave list lyric-parts layout --pack typo   one of the engine\'s part packs (--pack lists them when wrong)');
+    out('  ave list lyric-parts layout --mood pop    the engine\'s mood tags (calm editorial emotional — glitch graphic horror pop)');
+    out('  ave list lyric-parts layout --flag busy   the engine\'s own marks: ' + Object.keys(PART_FLAGS).join(', '));
+    out(`  ave list lyric-parts layout --covers ">=30"   measured share of the frame (ave lyric try --measure; ${measured.size} parts measured so far)`);
+    out('  ave lyric try <project.json> --line 12 --parts layout --random 40 -o out/try.png   try parts on your own picture and line');
     out('  ave lyric show <project.json>             what the engine picked for each line of a clip, shot by shot');
     out('Pin parts on a line: "lines": [{ "text": "<the line>", "enter": "<id>", "layout": "<id>" }] (docs/lyric-motion.md, "Parts of a line")');
     return EXIT.OK;
   }
   if (!parts.length) {
-    err(`no lyric part matches${q ? ` "${o.search}"` : ''}${o.set ? ` in set ${o.set}` : ''}${cats.length ? ` among ${cats.join(', ')}` : ''}`);
+    err(`no lyric part matches${q ? ` "${o.search}"` : ''}${o.set ? ` in set ${o.set}` : ''}${o.pack ? ` in pack ${o.pack}` : ''}${cats.length ? ` among ${cats.join(', ')}` : ''}${coversOk && !measured.size ? ' (nothing measured yet: ave lyric try … --measure)' : ''}`);
     return EXIT.INVALID;
   }
   if (o.names) {
@@ -113,7 +151,9 @@ export async function lyricPartsList(args: string[], o: { json: boolean; names: 
     for (const p of ps) {
       const names = [p.name, p.en, p.zh].filter(Boolean).join(' / ');
       const set = p.switches.length ? p.switches.join('+') : 'base';
-      out(`  ${p.id.padEnd(w)}  ${names}  [${set}${p.byDefault ? '' : ', not picked by default'}]${p.tags.length ? `  ${p.tags.join(' ')}` : ''}`);
+      const m = coverOf(p);
+      const extra = [p.pack ? `pack ${p.pack}` : '', ...(p.flags ?? []), m ? `covers ${Math.round(m.covers * 100)} %` : ''].filter(Boolean).join(', ');
+      out(`  ${p.id.padEnd(w)}  ${names}  [${set}${p.byDefault ? '' : ', not picked by default'}]${p.tags.length ? `  ${p.tags.join(' ')}` : ''}${extra ? `  (${extra})` : ''}`);
     }
   }
   return EXIT.OK;

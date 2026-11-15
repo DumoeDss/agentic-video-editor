@@ -171,6 +171,13 @@ test('range: "clip" — each line in the clip where it starts; a line that runs 
   assert.deepEqual(partsOf(mid, 0).map((p) => p.n), [1, 2, 3]);
   assert.deepEqual(partsOf(mid, 1).map((p) => p.n), [4, 5]);
   assert.match(mid.issues.find((i) => i.path === 'tracks[1].clips[0].range')!.message, /line #3 "風が少しだけ冷たい" starts in this clip \(lyric time 00:05\.00\) but ends 1\.50 s after it: lengthen the clip by that, or let the next clip start where the line starts/);
+  // the next clip starts 0.2 s before line 3 (typeset shows lines 0.2 s early: exactly on the boundary), the first
+  // one at a time of 3 decimals between two frames: line 3 in b only, no warning (it was in both, and a warned)
+  const at30 = (p: any) => ({ ...p, canvas: { ...p.canvas, fps: 30 } });
+  const lead = await loadProject(write('lead.json', at30(film([clip('a', 0.034, 4.766, { typeset: true }), clip('b', 4.8, 6.7, { typeset: true })]))));
+  assert.deepEqual(partsOf(lead, 0).map((p) => p.n), [1, 2]);
+  assert.deepEqual(partsOf(lead, 1).map((p) => p.n), [3, 4, 5]);
+  assert.deepEqual(lead.issues.filter((i) => /range/.test(i.path)), []);
   // a span of lines, a span of time
   const lines = await loadProject(write('lines.json', film([clip('a', 0, 11.5, { range: { fromLine: 2, toLine: 3 } })])));
   assert.deepEqual(partsOf(lines).map((p) => p.n), [2, 3]);

@@ -26,7 +26,28 @@ export interface PartInfo {
   zh?: string;
   /** moods the engine tags it with (glitch, calm, pop, graphic, editorial, emotional, horror) */
   tags: string[];
+  /** the engine's part pack it was added in (layoutsA, typo, x2entA …), when it says */
+  pack?: string;
+  /** the engine's own marks on it (PART_FLAGS), when it has any */
+  flags: string[];
 }
+
+/**
+ * Marks the engine's parts carry, read from its registry (nothing added by ave): what each one means in
+ * the engine's own code.
+ */
+export const PART_FLAGS: Record<string, { en: string; zh: string }> = {
+  busy: { en: 'a layout that fills the frame itself (the engine then puts no background and no decoration behind it, except subtle ones)', zh: '本身就铺满画面的版式（引擎不再在它后面放背景和后层装饰，subtle 的除外）' },
+  subtle: { en: 'a quiet background / decoration (the one kind the engine allows behind a busy layout)', zh: '安静的背景 / 装饰（引擎唯一允许放在 busy 版式后面的那类）' },
+  back: { en: 'a decoration drawn behind the text', zh: '画在字后面的装饰' },
+  strong: { en: 'a strong camera move (picked more with more motion and on emphasised lines)', zh: '强烈的镜头运动（动作量越大、越是强调句越常被选）' },
+  glitchy: { en: 'a glitch effect (picked more with more "glitch")', zh: '故障类效果（fx.glitch 越大越常被选）' },
+  pieces: { en: 'an entrance that builds the glyphs from pieces', zh: '把字从碎片拼起来的入场' },
+  shatter: { en: 'an exit that shatters the glyphs', zh: '把字打碎的退场' },
+  cursor: { en: 'draws a cursor', zh: '带光标' },
+  bar: { en: 'draws a bar', zh: '带色条' },
+  safe: { en: 'a text treatment safe on every layout', zh: '在任何版式上都安全的文字加工' },
+};
 
 export interface Catalog {
   engine: { name: 'JIZURA'; version: string; folder: string };
@@ -67,7 +88,7 @@ export function partsCatalog(e: Engine): Catalog {
       }
     })
     .join('|');
-  const key = crypto.createHash('sha1').update(`${e.sig}|${labelSig}|catalog 1`).digest('hex').slice(0, 16);
+  const key = crypto.createHash('sha1').update(`${e.sig}|${labelSig}|catalog 2`).digest('hex').slice(0, 16);
   const have = built.get(key);
   if (have) return have;
   const file = path.join(cacheSubdir('lyric-parts'), `${key}.json`);
@@ -97,8 +118,11 @@ export function partsCatalog(e: Engine): Catalog {
       if (d.x2 && !switches.includes('extra2')) switches.push('extra2');
       if (d.wa) switches.push('wa');
       const ja = String(d.name ?? id);
-      const p: PartInfo = { id, category: c.key, set, switches, byDefault: J.randomOk ? !!J.randomOk(defaults, c.group, id) : true, name: ja, tags: Array.isArray(d.tags) ? d.tags.map(String) : [] };
-      const enName = en?.get(`${c.group}:${id}`);
+      const flags = Object.keys(PART_FLAGS).filter((f) => (f === 'back' ? d.layer === 'back' : d[f] === true));
+      const p: PartInfo = { id, category: c.key, set, switches, byDefault: J.randomOk ? !!J.randomOk(defaults, c.group, id) : true, name: ja, tags: Array.isArray(d.tags) ? d.tags.map(String) : [], flags };
+      if (typeof d.pack === 'string') p.pack = d.pack;
+      // the English edition's label; else the English name the engine's own registry gives newer parts
+      const enName = en?.get(`${c.group}:${id}`) ?? (typeof d.en === 'string' ? d.en : undefined);
       if (enName && enName !== ja) p.en = enName;
       const zhName = zh?.get(`${c.group}:${id}`);
       if (zhName && zhName !== ja) p.zh = zhName;
@@ -118,4 +142,4 @@ export function partsCatalog(e: Engine): Catalog {
 }
 
 /** Search text of a part (id, names, set, tags), lower case. */
-export const searchText = (p: PartInfo) => `${p.id} ${p.name} ${p.en ?? ''} ${p.zh ?? ''} ${p.set} ${p.switches.join(' ')} ${p.tags.join(' ')}`.toLowerCase();
+export const searchText = (p: PartInfo) => `${p.id} ${p.name} ${p.en ?? ''} ${p.zh ?? ''} ${p.set} ${p.switches.join(' ')} ${p.tags.join(' ')} ${p.pack ?? ''} ${(p.flags ?? []).join(' ')}`.toLowerCase();

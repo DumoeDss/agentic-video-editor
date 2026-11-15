@@ -675,7 +675,7 @@ the line to choose `--size`. Accuracy and the `lut` grade layer: [color.md](colo
 
 ```
 ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|lyric-parts|templates] [<name> …] [--names] [--project p.json] [--json]
-ave list lyric-parts [<category> | <part id> …] [--search <text>] [--set <set>] [--names] [--json]
+ave list lyric-parts [<category> | <part id> | @list …] [--search <text>] [--set <set>] [--pack <pack>] [--mood <tag>]… [--flag <mark>]… [--covers ">=30"] [--names] [--json]
 ave list effects softBlur                   # one entry (several names: several entries)
 ave list blurDissolve                       # a name alone: looked up in every list
 ave list effects --names                    # only the names, one line
@@ -698,7 +698,14 @@ entrance — id, the engine's names (Japanese; English and Chinese when the engi
 Chinese editions), the switches random picks need (`[extra2+typo, not picked by default]`), mood tags.
 `--search <text>` (ids, names, sets, tags), `--set <set>` (base extra extra2 wa typo kinetic horror), a part
 id (`ave list lyric-parts slideL`), `--names`, `--json` (`category`, `set`, `switches`, `byDefault`, `name`,
-`en`, `zh`, `tags`). Cached per engine version in `.cache/lyric-parts/`. `ave list lyric-parts @opaque`: the
+`en`, `zh`, `tags`, `pack`, `flags`, `covers`). Cached per engine version in `.cache/lyric-parts/`. What the
+engine itself says about a part, nothing added: `--pack <pack>` (the part pack it came in: `layoutsA`, `typo`,
+`x2entA` …; a wrong name lists them), `--mood <tag>` (any of the engine's mood tags), `--flag <mark>` (all of
+the marks the engine puts on parts: `busy` — a layout that fills the frame itself, `subtle` — a quiet
+background / decoration, `back` — a decoration behind the text, `strong` — a big camera move, `glitchy`,
+`pieces` / `shatter` — glyphs built from or broken into pieces, `cursor`, `bar`, `safe`). And measured:
+`--covers ">=30"` — the share of the frame a part covered when it was tried with `ave lyric try --measure`
+(median over the looks it was tried in; parts nobody tried have no number and are not listed). `ave list lyric-parts @opaque`: the
 parts a named list holds in this engine (for `"deny"`: `@opaque @slates @3d @ui @flashes @still-mv`; for
 `"allow"`: `@readable`). See
 [lyric-motion.md](lyric-motion.md#parts-of-a-line).
@@ -721,6 +728,9 @@ ave lyric show <project.json> [--clip <id>] [--line <n|text>]… [--json]       
 ave lyric show <project.json> --time <t> [--time <t>]… [--clip <id>] [--json]  # the line and shot on screen at a time
 ave lyric pin <project.json> [--clip <id>] (--line <n|text>… | --all) [<category>=<id> …] [--shot <k>] [--only <category,…>] [--json]
 ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>] [--json]
+ave lyric try <project.json> (--line <n|text> | --time <t>) [--clip <id>] --parts <what>… [--search <text>] [--pack <pack>] [--set <set>] [--mood <tag>]… [--flag <mark>]… [--covers ">=30"]
+              [--random <N> [--seed <n>]] [--frames hold|enter,hold,exit|all] [--rest film|plain|random] [--look <look>] [--mode layer|full]
+              [--cols <n>] [--width <px>] [--measure] [--keep] -o <sheet.png> [--json]
 ```
 
 What the engine picked for each line of a [lyric motion clip](lyric-motion.md#parts-of-a-line), shot by shot,
@@ -744,6 +754,17 @@ without pairs, what the lines show now — all categories, or `--only enter,layo
 like, then change one thing). `unpin` removes pins (`--only` some categories; `--all` the whole `"lines"`).
 The categories: `layout enter hold exit decor treatment background camera effect transition`.
 A project with several lyric clips needs `--clip`.
+
+`try` puts a batch of parts on one line of the film, over the picture under it, and makes one labelled contact
+sheet: every part once (`--frames hold`), or at its entrance, hold and exit. `--parts`: a category (`layout`),
+`"category:pattern"` (`layout:ty*`), a part id, a named list (`@opaque`, `@readable`); repeatable. The filters
+narrow everything `--parts` chose; `--random N` draws N of it (`--seed`). `--rest film` (default): the line's
+other parts as the film shows them; `plain`: centre, fade in, blur out, nothing else; `random`: the engine's
+draw. The clip's look, mode and box are kept (`--look`, `--mode full` to try others). `--measure` remembers how
+much of the frame each part covers (`ave list lyric-parts --covers`). Each label: number, `category:id`, the
+measured share, the phase, the engine's names; the list is printed too (`--json`: `parts[].part / name /
+covers`). 48 parts, one frame each: about 13 s. At most 400 frames. See
+[lyric-motion.md](lyric-motion.md#trying-parts-on-a-line-ave-lyric-try).
 
 ## fonts — the fonts of this machine and of a project
 

@@ -108,5 +108,13 @@ test('lrc check: a project shorter than the song never gives a negative time on 
   assert.equal(j.linesAfterProjectEnd, 3);
   assert.match(j.issues.find((i: any) => i.severity === 'warning').message, /time \[00:30\.00\] is earlier than line 2/);
   const t = ave('lrc', 'check', path.join(dir, 'song.lrc'), '--project', proj);
-  assert.match(t.stdout, /note: the project ends at 24s, before 3 line\(s\) \(from #2 at 0:30\.00\)/);
+  assert.match(t.stdout, /\(the project is 24 s long so far — a placeholder length, nothing wrong with the lyrics: the 3 line\(s\) from #2 after it/);
+  assert.doesNotMatch(t.stdout, /^note:/m, 'a placeholder length is not a problem of the lyrics');
+  // with the song's length ("musicEnd", written by ave beats --project): nothing to say
+  const withEnd = JSON.parse(fs.readFileSync(proj, 'utf8'));
+  withEnd.markers = { musicEnd: 244 };
+  fs.writeFileSync(proj, JSON.stringify(withEnd));
+  const u = ave('lrc', 'check', path.join(dir, 'song.lrc'), '--project', proj, '--json');
+  assert.equal(JSON.parse(u.stdout).linesAfterProjectEnd, undefined);
+  assert.deepEqual(JSON.parse(u.stdout).lines.map((l: any) => l.shown), [6, 6, 6, 4], 'the last line until the song ends');
 });
