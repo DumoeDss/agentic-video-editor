@@ -115,6 +115,7 @@ done in 13.12s
 | `--rest film`（默认）/ `plain` / `random` | 其他类别：照片子里这一句现在的样子 / 最朴素的 / 引擎随机 |
 | `--look sunset` `--mode full` | 换一个风格试；`full` = 整屏文字卡的样子 |
 | `--measure` | 记下每个部件占画面多少（存进缓存，`ave list lyric-parts --covers` 用） |
+| （默认）/ `--all-parts` | 默认只试这个片段的随机**抽得到**的部件：它的 `deny`、`sets`、`moods` 滤掉的不上表（输出一行 `left out N parts … (n in "deny"; n part set … off; …)`）；`allow` 不算——试的就是要不要放进池子。`--all-parts`：全都上表，抽不到的格子上写 `✕ not drawn at random here: <原因>` |
 
 一张表最多 400 帧。看表时问三件事：**这个字在我的画上读得出吗；它像不像这首歌；它适合哪一段**。把适合的 id 记到那一段
 的候选池里。例：主歌一句 `--parts layout --random 48` 里挑出的安静版式 `dropCap` `elastic` `xdSlowSpread` `tzHook` `xaBrace`
@@ -150,24 +151,20 @@ ave list lyric-parts layout --project film.json --clip lyric-3   # 这个片段�
 },
 "shots": [ …, { "from": 150.662, "to": 159.5, "part": "bridge", …, "engine": { "mode": "full" } }, … ]
 ```
-| 字段 | 作用 |
-|---|---|
-| `allow` | 随机只从这些部件里挑（只限点到的类别：只写了版式，入场等照旧全量） |
-| `deny` | 不要这些（全片的 + 段落的 + 镜头的，**加起来**） |
-| `moods` | 只用带这些情绪标签的部件 |
-| `sets` | 部件包开关，默认全开：`{ "extra2": false }` 关掉一个包（第 3 节）；按键合并（全片 → 段落 → 镜头） |
-| `schemes` | `"light-text"` / `"dark-text"` / `[索引]`；默认跟镜头的 `text`（亮画面深色字） |
-| `fx` | 引擎的量（`motion` `glitch` `chroma` `decor` `density` …）；默认引擎的，只有它自己的全屏闪关着（`flash: false`） |
-| `seed` | 换一组随机结果 |
-| `unify` | 引擎的统一感（第 9 节）；默认关，和引擎一样 |
-| `mode` | `"layer"`（字叠在画上，默认）/ `"full"`（**整屏文字卡**：引擎接管整个画面，自己的底色、背景、镜头、效果全开） |
-| `place` | `"frame"`（默认：引擎用整个画面）/ `"quiet"`（字放进这个镜头的安静区，太小时垫一层晕；`fill` 会为它挑取景） |
-| `backgrounds: false` | 不要引擎的背景图形（字直接在画上） |
-| `cameras: false` | 镜头只用慢推 |
-| `centerFree` `centerDir` `colors` `fontRoles` `lang` | 原样给片段（见 docs/lyric-motion.md） |
+三层的顺序：全片的 `lyricEngine` → `lyricEngine.parts.<段落>` → 镜头自己的 `engine`。每个字段**怎么合并**不一样：
 
-顺序：全片的 `lyricEngine` → `lyricEngine.parts.<段落>` → 镜头自己的 `engine`，后面的覆盖前面的（`deny` 累加、`fx` / `sets`
-按键合并）。`fill` 不碰这些字段，`apply` 原样带进每个歌词片段，重跑不丢。
+| 字段 | 作用 | 三层怎么合并 |
+|---|---|---|
+| `allow` | 随机只从这些部件里挑（只限点到的类别：只写了版式，入场等照旧全量） | **按类别**：后一层写到哪一类，就只替换那一类，其余类别继承前一层（全片限定了入场 / 退场 / 保持，副歌只写版式 → 副歌的版式换成自己的，入场 / 退场 / 保持仍是全片的）。前一层一条跨几类的（`@readable`、裸 id）只保留没被替换的那几类（`apply` 写成 `enter:@readable` …）。要整个替换：那一层加 `"allowReplace": true` |
+| `deny` | 不要这些 | **加起来**（全片的 + 段落的 + 镜头的） |
+| `moods` | 只用带这些情绪标签的部件——**也作用在 `allow` 上**：池里写了、不带这些情绪的抽不到（`apply` 会点名） | 后一层整个替换 |
+| `sets` | 部件包开关，默认全开：`{ "extra2": false }` 关掉一个包（第 3 节） | 按键合并 |
+| `schemes` | `"light-text"` / `"dark-text"` / `[索引]`；默认跟镜头的 `text`（亮画面深色字） | 后一层替换 |
+| `fx` | 引擎的量（`motion` `glitch` `chroma` `decor` `density` `hud` `hideNo` …）；默认引擎的，只有它自己的全屏闪关着（`flash: false`） | 按键合并 |
+| `seed` `unify` `mode` `place` `split` `lineLook` `backgrounds` `cameras` `stars` `look` | 换一组随机结果 / 统一感（第 9 节，默认关）/ `"layer"` 或 `"full"`（**整屏文字卡**）/ `"frame"` 或 `"quiet"`（字放进安静区）/ 切法（第 8 节）/ `false` = 不要引擎的背景图形、镜头只用慢推 / `true` = 白天色板上也要引擎的星星（默认关，第 12 节） | 后一层替换 |
+| `centerFree` `centerDir` `colors` `fontRoles` `lang` | 原样给片段（见 docs/lyric-motion.md） | 后一层替换 |
+
+`fill` 不碰这些字段，`apply` 原样带进每个歌词片段，重跑不丢。
 
 **名字**：分镜表里 `parts` 指**歌的段落**（`lyricEngine.parts.chorus`、镜头的 `part`）；部件包开关叫 `sets`。旧写法把部件包
 开关也叫 `parts`（`"parts": { "extra2": true }`），在段落或镜头的方向里照样读作 `sets`，`lyricEngine.parts` 里的
@@ -175,7 +172,8 @@ ave list lyric-parts layout --project film.json --clip lyric-3   # 这个片段�
 
 **抽不到的会被点名**：`allow` 里写了、引擎却永远抽不到的部件——它的包被 `sets` 关了、它在 `deny` 里、它不带 `moods` 的
 情绪——`ave validate`、`apply`、`ave lyric show`、`ave lyric try` 都逐个说出来（以 `random picks:` 开头：哪个 id、被什么滤掉、
-怎么打开）。某一类被滤空（引擎每个镜头都退回 `center` / `cut` / `still` / `push`）是 **error**，片子不能渲染；只是某些镜头
+怎么打开）。同一个 id、同一个原因出现在好几个片段（一个段落就是好几个片段）只说一次，后面跟 `[in 7 lyric clips: …]`；
+`apply` 的汇总再按段落数（`7 clips (verse ×4, bridge ×3: …)`）。某一类被滤空（引擎每个镜头都退回 `center` / `cut` / `still` / `push`）是 **error**，片子不能渲染；只是某些镜头
 因为那句太长、池里没有放得下的版式而退回 `center`，是 warning，并列出是哪几句。`apply` 把这些放在输出最后一段：
 ```
 random picks — what the storyboard names that the lyric engine never draws (1 error, 2 warnings):
@@ -197,9 +195,25 @@ random picks — what the storyboard names that the lyric engine never draws (1 
 | `@3d` | `deny` | 假 3D 立方体、圆柱、透视墙 | 平面插画风 |
 | `@ui` | `deny` | 搜索栏、聊天、通知、进度条…… | 不是网络 / 手机题材的歌 |
 | `@flashes` | `deny` | 整屏闪、扫过画面的大色块；含实测会出红闪的衔接 `knCornerSwing`、效果 `posterize` | `ave check out/film.mp4` 报闪烁时（建议全片都加：这是安全，不是口味） |
+| `@stars` | `deny` | 夜空的星星和闪光：星星 / 闪烁装饰、星空背景、星芒效果 | 分镜在**白天色板**（黎明、白天）的镜头上**自动**加（第 12 节）；夜里不加 |
+
+**会让字读不出的部件**——下面六个名单是**渲染实测**出来的，不是按名字猜：`scripts/lyric-readability.ts` 把每个入场 / 退场 /
+保持 / 装饰 / 效果 / 衔接 / 版式钉在一句 10 个字、4 秒的歌词上（其余都是最朴素的），在它起作用的时刻让引擎画出来，用引擎自己
+的字形记录（每个字画在哪、多大、多不透明）加画面比对（去掉字之后字框里的像素变不变）判断：字全不全、透明不透明、被不被盖、
+顺序对不对。**不默认 deny**（全量原则不变）；某一段的句子短、或这一句必须一眼读懂时，把对应的名单加进那一段的 `deny`：
+
+| 名单 | 实测是什么（数量） | 多短的句子别用 |
+|---|---|---|
+| `@scramble` | 字序打乱：离场前 0.1–0.55 秒把字打乱 / 聚拢 / 旋转 / 散落的退场（`xhShuffle` `xhGather` `collapse` …19 个）、乱序落入的入场（2）、把字摆乱的版式（`scatter` `noren` `xdAxisAlt` …6）（28） | 显示不到约 2 秒的句子；版式那 6 个：要按顺序读的句子 |
+| `@slow-reveal` | 10 个字要 1.3 秒以上才出全的入场（逐字打出、迟到的上升、一个字一个字：`tyRetype` `tzCaretSet` `hzLateSnap` …）（14） | 显示时间短于“出全时间 + 1 秒”的（多为 2.3–3 秒以下）；字越多越慢 |
+| `@count-in` | 先显示别的再落成字：数字跳动、乱码、翻牌（`odometer` `tzCountSet` `scramble` `splitFlap` `matrixRain`）（5） | 显示不到约 1.5 秒的句子 |
+| `@occlude` | 镜头开头 0.05–0.35 秒把字所在的画面盖住 / 替换 / 挪开的画面效果（42）和衔接（10） | 显示不到约 1 秒的句子；一下就要打中的决め行 |
+| `@smear` | 离场前 0.3–0.55 秒就把字打碎、模糊、烧掉、坠落、擦掉的退场（62）；一直让部分字淡 / 被盖住的保持和版式（11） | 显示不到约 2 秒的句子 |
+| `@faint-copies` | 把同一句以差不多的大小再画几行、越来越淡的保持（`echoTrail` `xkDoubleVision` …4）和版式（`xdCyclic` `zoomRepeat` `tile` …20）：叠在画上那几行读不出 | 每个字都要读的地方；约 6 字以内的短语当纹理可以 |
 
 ```sh
 ave list lyric-parts @still-mv
+ave list lyric-parts @smear          # 实测名单：每个 id
 ```
 
 ## 8. 一句歌词几个镜头
@@ -259,12 +273,32 @@ ave lyric show film.json --time 3:40
 ave lyric pin film.json --clip lyric-19 --line 69 layout=columnsBig enter=stamp effect=none
 ave lyric try film.json --line 69 --parts layout:columnsBig --frames all -o out/t.png    # 钉之前先看
 ```
+**逐句检查能不能读**（每次出片前跑一次）：
+```sh
+ave lyric check film.json --sheet out/lines.png
+```
+每句（被 `/` 切开的就每一镜）在**唱到一半**和**离场开始前的最后一刻**各看一次——引擎自己的字形记录加画面比对：字有没有
+全画出来（还没出全 / 已经走了）、透明不透明、有没有被不透明的东西盖住或碎到别处、出没出画、顺序对不对、是不是另一串字
+（数字）、小不小。读不出的逐句列出时间和那一镜的部件：
+```
+#10  "…"  (clip lyric-2)  [layout tzHook · enter tzCountSet · hold wzFurin · exit cut]
+    00:25.225 middle: 1 of 5 characters not drawn (yet / any more)
+    00:25.620 before it leaves: reads
+75 lines (77 shots) checked in 20 lyric clips: 71 shots read at both moments, 6 do not (above); 44 draw faint copies of their words around them (a note: the words themselves read)
+```
+在同一句周围画了几行更淡的副本（`@faint-copies` 那类）只记一笔 note，不算读不出。`--sheet` 每镜取中点一帧拼成联系表
+（标着 `#行号 歌词`），比每 5 秒一帧的联系表更适合逐句看。读不出的那一句：钉别的部件，或把那个部件从那一段拿掉。
+
 `*` = 钉住的；`validate` 会说钉的部件为什么没显示（例：`the layout "columnsBig" is not meant for 12 characters` = 那一句太长，
 引擎照画，可能放不下——看帧决定）。钉的内容写在片段的 `"lines"` 里，**之后再跑 `apply` 不会丢**：apply 把 film.json 里
 钉的、改钉的、`ave lyric unpin` 撤掉的都同步进分镜表的 `lyricEngine.lines`（输出 `… found in film.json kept in
 storyboard.json` / `… unpinned in film.json … taken out of storyboard.json too`），再写回对应的片段（同一句唱几遍时 `"nth"`
 指第几遍）。也可以直接在分镜表里加、改、删。分镜表里的 `lyricEngine.applied` 记着上一次 apply 写进去的样子（不要改），
 apply 靠它分清是哪边改的。不需要、也不要写补丁脚本。`decor=`（空）= 不要装饰。
+
+`apply --no-import-pins`（从旧工程起步时）不把 film.json 的钉子抄进分镜表——这时你刚用 `ave lyric pin` 钉的句子**也会被丢掉**，
+`apply` 会打出 `WARNING: … dropped now`，后面附上可以直接粘进 `lyricEngine.lines` 的 JSON。先把它们收进分镜表再 apply：
+`node <skill>/scripts/storyboard.mjs pins film.json --merge storyboard.json`（不加 `--merge` 只打印）。
 
 ## 11. 深浅配色、情绪
 
@@ -290,6 +324,8 @@ graphic，主歌的情绪是 calm / editorial / emotional，两个都没出现�
 | 字周围的小图形：括号、角标、星、线、胶带、印章…… | 装饰（decor 类部件，每个镜头 0–3 个） | 少一点：`"fx": { "decor": 0.2 }`（0 = 不加；它也决定文字加工和背景图形出现得多不多）；不要某一种：`deny` 那个 `decor:<id>` |
 | 字后面满屏的图形（网点、条纹、格子） | 背景（background 类部件） | `"backgrounds": false`（分镜表）；或 `deny` 那一个 |
 | `poster` 的黄色大圆盘、抬头那一行和细线；其他版式自带的框、格子、标签 | **版式自己的一部分**（不是装饰，开关管不到） | 那一句换版式（`ave lyric pin … layout=…`），或那一段 `deny` 这个版式 |
+| 字数小字：`10 字`、`No.3 ／ 01:23.45 ／ 10字`、`10 GLYPHS`、`10 p. ; 21 cm.`、`10 / 24` | 版式自己画的“这句几个字”（查了引擎源码：`xaBrace`、`magazine`、`headlineDeck`、`dictionary`、`xaReceipt`、`xaCatalogCard`、`xaFormCombs`） | `hideNo` / `hideTime` **管不到**（它们只藏字母不超过 5 个、不含汉字假名的数字串；`10 字` 含汉字、`10 GLYPHS` 字母太多）。不要：那一段 `deny` 这几个版式，或钉别的版式 |
+| 黎明 / 白天画面上的星星和闪光 | 三个来源：插画的星星（`scenery.mjs` 的色板）、分镜的粒子（`particles` 轨道）、引擎的星星装饰 / 星空背景 / 星芒效果 | 都已按色板处理：白天色板（`dawn`、`day`、`evening`）的插画没有星星；粒子用色板自己的（几粒暖色的尘，安静段落没有）；分镜给那几个镜头的歌词片段自动 `deny: ["@stars"]`。某一镜确实要星星：它的 `engine` 写 `"stars": true` |
 
 查一帧里的东西是哪个部件：`ave lyric show film.json --time <t>`（第 10 节）——列出的 decor / background / layout 就是它。
 
@@ -297,7 +333,8 @@ graphic，主歌的情绪是 calm / editorial / emotional，两个都没出现�
 
 字体：每个风格指定了自己的字体（Dela Gothic One、Zen Old Mincho、IBM Plex Mono……）。本机没有的会在渲染、试看时自动从
 Google Fonts 取（只取开源字体），存进工具目录的字体库、给当前用户装上；先做一次：`ave fonts install --engine`（引擎
-所有风格的字体），或 `ave fonts install --project film.json`（这部片用到的）。`ave fonts --project film.json` 看每个字体
+所有风格的字体），或 `ave fonts install --project film.json`（这部片用到的）；加 `--no-install` 只存进字体库、不装进系统
+（渲染照样用，别的软件看不到）。`ave fonts --project film.json` 看每个字体
 从哪来；`validate` 的 `uses fonts that are not available here` 说明还有缺的。离线：`--no-font-download`
 （docs/fonts.md）。
 

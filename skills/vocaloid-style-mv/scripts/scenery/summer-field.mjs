@@ -18,6 +18,9 @@ export const palettes = {
     grass: '#3f8a34', grassLit: '#8ccc5a', flower: '#ffffff', ink: '#28402a',
     skin: '#f3c9a8', dress: '#ffffff', hair: '#2a2228', hat: '#e8cf8a', ribbon: '#3f6fb8', shadow: '#1f4a2a',
     text: 'dark',
+    day: true,
+    // daylight: a few warm motes in the open parts, nothing in the calm ones (no stars, no sparkles)
+    particles: { open: { kind: 'dust', count: 28, color: '#fff6e0', particleSize: 2 }, calm: null },
   },
   evening: {
     sky: [[0, '#2d4f9a'], [0.4, '#6a7fc0'], [0.7, '#e3a28a'], [0.9, '#ffd29a'], [1, '#fff0c8']],
@@ -29,6 +32,9 @@ export const palettes = {
     grass: '#5a7a2c', grassLit: '#d8c060', flower: '#fff4dc', ink: '#3a3020',
     skin: '#f0b890', dress: '#fff2e0', hair: '#2a2024', hat: '#f0cc80', ribbon: '#c04a3a', shadow: '#4a3a3a',
     text: 'dark',
+    day: true,
+    // daylight: a few warm motes in the open parts, nothing in the calm ones (no stars, no sparkles)
+    particles: { open: { kind: 'dust', count: 28, color: '#fff6e0', particleSize: 2 }, calm: null },
   },
   twilight: {
     sky: [[0, '#0f1c48'], [0.4, '#243a78'], [0.72, '#5a6aa8'], [0.9, '#c89aa8'], [1, '#f2c4a8']],

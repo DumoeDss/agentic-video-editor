@@ -43,6 +43,8 @@ export const palettes = {
     windowWarm: '#ffd690', windowCool: '#a8ccff', windowDark: '#16255b', windowsLit: 0.4,
     star: '#f0f4ff', starOpacity: 0.35, subject: '#070d24', rim: '#f2c4d4',
     text: 'light',
+    // the last stars before sunrise: fewer sparkles than the night
+    particles: { open: { kind: 'sparkles', count: 50, color: '#f2f0ff', particleSize: 3 } },
   },
   dawn: {
     // 朝焼け: another light, not a paler blue — a warm sky (peach and gold from the horizon up to a soft blue at the
@@ -55,6 +57,9 @@ export const palettes = {
     windowWarm: '#ffe6b0', windowCool: '#e6f0ff', windowDark: '#3e3760', windowsLit: 0.06,
     star: '#ffffff', starOpacity: 0, subject: '#2a2441', rim: '#fff0d8',
     text: 'dark',
+    day: true,
+    // daylight: a few warm motes of dust in the open parts, nothing in the calm ones (no stars, no sparkles)
+    particles: { open: { kind: 'dust', count: 28, color: '#fff3e2', particleSize: 2 }, calm: null },
   },
 };
 export const palette = palettes.dusk;

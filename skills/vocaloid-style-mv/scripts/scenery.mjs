@@ -92,7 +92,9 @@ async function main() {
     }
     resetIds();
     fs.writeFileSync(path.join(dir, 'preview.svg'), svgDoc(w, h, order.map((n) => `<g id="${n}">${res.layers[n]}</g>`).join('\n')));
-    folders.push({ name, folder: many ? name : '.', text: pal.text ?? 'light' });
+    // day: a bright sky (no stars: the storyboard gives its shots no starry particles and keeps the lyric engine's star
+    // decorations off); particles: the palette's own (open / calm parts of the song; null = none)
+    folders.push({ name, folder: many ? name : '.', text: pal.text ?? 'light', ...(pal.day ? { day: true } : {}), ...(pal.particles ? { particles: pal.particles } : {}) });
   }
   const order = Object.keys(res.layers);
   const scene = {

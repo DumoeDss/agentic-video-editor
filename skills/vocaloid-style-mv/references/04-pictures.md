@@ -41,6 +41,10 @@ ave frame art/<色板1>/preview.svg --time 0 -o out/art-1.png
 `node storyboard.mjs check film.json --storyboard storyboard.json` 量（“time moves on”：每次换色板，前后两段的平均色
 ΔE 至少 20，带取景的变化一起算；旧的蓝调 → 黎明在一整首片子里只有 17.5）。自己调的色板（`--palette 色板.json`）也过这一关；不过就把两个色板的亮度或冷暖拉开。
 
+**白天色板**（`dusk-city` 的 `dawn`、`night-sea` 的 `dawn`、`summer-field` 的 `day` / `evening`）在 `scene.json` 里标着 `"day": true`：
+插画里没有星星；分镜给这些镜头用色板自己的粒子（副歌几粒暖色的尘，安静段落没有，不撒闪光），并让歌词引擎不抽星星类的装饰
+（`@stars`）。旧的 `art`（这一版之前画的）没有这个标记：重画一次。
+
 **种子**：`--seed` 改变布局（楼的高低、云的位置、人的位置、太阳 / 月亮的位置），同一种子同一张图（所有色板一样）。
 
 **自己调色**：`--palette 色板.json`（键见 `--list`，没写的键用题材的默认）。规则：`sky` 是 `[[位置 0..1, 颜色], …]`

@@ -208,7 +208,8 @@ test('storyboard apply --no-import-pins: the pins of a film.json copied from ano
   fs.writeFileSync(path.join(dir, 'film.json'), JSON.stringify(film));
   const r = sb(dir, 'apply', '--no-import-pins', 'storyboard.json', 'film.json');
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.match(r.stdout, /1 pinned line in film\.json not imported \(--no-import-pins\)/);
+  // the film's pin is dropped: said, with the entry to paste into the storyboard
+  assert.match(r.stdout, /WARNING: 1 pinned line of film\.json is not in storyboard\.json and is dropped now \(--no-import-pins\)/);
   assert.deepEqual(readJ(path.join(dir, 'storyboard.json')).lyricEngine.lines, []);
   assert.deepEqual(lyr(readJ(path.join(dir, 'film.json'))).flatMap((c: any) => c.lines ?? []), []);
 });
@@ -235,9 +236,10 @@ test('storyboard apply: last, what the storyboard names that the engine never dr
   const r = sb(dir, 'apply', 'storyboard.json', 'film.json');
   assert.equal(r.status, 1, r.stdout + r.stderr);
   const tail = r.stdout.slice(r.stdout.indexOf('random picks —'));
-  assert.match(tail, /^random picks — what the storyboard names that the lyric engine never draws \(1 error, 3 warnings\):/);
+  assert.match(tail, /^random picks — what the storyboard names that the lyric engine never draws \(1 error, 2 warnings\):/);
   assert.match(tail, /\n {2}ERROR lyric-1 \(verse, 0:02\.8\) allow: no layout is left for random picks: the engine would draw "center" for every shot — "allow" names xdSlowSpread \(its part set 追加分2 \(extra2\) is off/);
-  assert.match(tail, /\n {2}lyric-2 \(chorus, 0:14\.8\) allow\[0\]: "layout:xdSlowSpread" is never drawn at random here/);
+  // the same id kept out for the same reason in two clips: said once, by part of the song
+  assert.match(tail, /\n {2}2 clips \(verse ×1, chorus ×1: lyric-1, lyric-2\): "layout:xdSlowSpread" is never drawn at random here/);
   // the chorus keeps "huge", which takes lines of up to 8 characters: the longer lines are drawn with "center"
   assert.match(tail, /\n {2}lyric-2 \(chorus, 0:14\.8\) allow: 2 shots are drawn with "center" — line #3 \(shot 1, 9 characters\), line #4 \(shot 1, 10 characters\): none of the layouts random picks may use here takes lines that long \(huge: up to 8\)/);
   assert.match(tail, /fix the storyboard \("sets", "allow", "deny", "moods"\) and apply again/);
@@ -248,4 +250,62 @@ test('storyboard apply: last, what the storyboard names that the engine never dr
   const ok = sb(dir, 'apply', 'storyboard.json', 'film.json');
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   assert.match(ok.stdout, /random picks: every part the storyboard names can be drawn/);
+});
+
+test('storyboard apply: "allow" merges category by category — a part that names layouts keeps the film\'s entrances; "allowReplace" replaces all', { skip: !fs.existsSync(path.resolve('ave.mjs')) && 'no ave' }, () => {
+  const dir = setup({ allow: ['enter:blur', 'exit:blur', 'layout:center', '@readable'], parts: { chorus: { allow: ['layout:huge'] }, verse: { allow: ['layout:poster'], allowReplace: true } }, lines: [] });
+  assert.equal(sb(dir, 'fill', 'storyboard.json').status, 0);
+  const r = sb(dir, 'apply', 'storyboard.json', 'film.json');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const clips = lyr(readJ(path.join(dir, 'film.json')));
+  const verse = clips.find((c: any) => c.start < 5);
+  const chorus = clips.find((c: any) => c.start > 12);
+  // the chorus: its layouts; the film's entrances, exits and the rest of @readable stay
+  assert.deepEqual(chorus.allow.filter((x: string) => x.startsWith('layout')), ['layout:huge']);
+  assert.ok(chorus.allow.includes('enter:blur') && chorus.allow.includes('exit:blur'), chorus.allow.join(' '));
+  assert.ok(chorus.allow.includes('enter:@readable') && chorus.allow.includes('hold:@readable'), 'a list of several categories keeps its other categories');
+  assert.ok(!chorus.allow.includes('layout:center') && !chorus.allow.includes('@readable'), 'the film\'s layouts are replaced');
+  // "allowReplace": only the part's own
+  assert.deepEqual(verse.allow, ['layout:poster']);
+});
+
+test('storyboard: --no-import-pins names the film\'s pins it drops, ready to paste; pins prints them and --merge writes them into the storyboard', () => {
+  const dir = setup({ lines: [] });
+  assert.equal(sb(dir, 'fill', 'storyboard.json').status, 0);
+  assert.equal(sb(dir, 'apply', 'storyboard.json', 'film.json').status, 0);
+  const film = readJ(path.join(dir, 'film.json'));
+  lyr(film)[0].lines = [{ text: 'first line', enter: 'blur' }];
+  fs.writeFileSync(path.join(dir, 'film.json'), JSON.stringify(film));
+  // pins: printed, then merged
+  const printed = sb(dir, 'pins', 'film.json');
+  assert.deepEqual(JSON.parse(printed.stdout), [{ text: 'first line', enter: 'blur' }]);
+  const r = sb(dir, 'apply', 'storyboard.json', 'film.json', '--no-import-pins');
+  assert.match(r.stdout, /WARNING: 1 pinned line of film\.json is not in storyboard\.json and is dropped now \(--no-import-pins\)\. To keep it, add to "lyricEngine\.lines" of storyboard\.json:\n {2}\{"text":"first line","enter":"blur"\},/);
+  lyr(film)[0].lines = [{ text: 'first line', enter: 'blur' }];
+  fs.writeFileSync(path.join(dir, 'film.json'), JSON.stringify(film));
+  const m = sb(dir, 'pins', 'film.json', '--merge', 'storyboard.json');
+  assert.match(m.stdout, /1 pinned line added, 0 replaced/);
+  assert.deepEqual(readJ(path.join(dir, 'storyboard.json')).lyricEngine.lines, [{ text: 'first line', enter: 'blur' }]);
+  assert.equal(sb(dir, 'apply', 'storyboard.json', 'film.json', '--no-import-pins').stdout.includes('WARNING'), false);
+});
+
+test('storyboard apply: a daylight palette has no stars — its own particles (a few motes, none in calm parts) and the engine\'s star parts off', () => {
+  const dir = setup({ lines: [] });
+  const scene = readJ(path.join(dir, 'scene.json'));
+  scene.palettes = [{ name: 'dawn', folder: '.', text: 'light', day: true, particles: { open: { kind: 'dust', count: 28, color: '#fff3e2', particleSize: 2 }, calm: null } }];
+  scene.quiet = { dawn: scene.quiet.night };
+  fs.writeFileSync(path.join(dir, 'scene.json'), JSON.stringify(scene));
+  const s = readJ(path.join(dir, 'storyboard.json'));
+  s.palettes = ['dawn'];
+  fs.writeFileSync(path.join(dir, 'storyboard.json'), JSON.stringify(s));
+  assert.equal(sb(dir, 'fill', 'storyboard.json').status, 0);
+  assert.equal(sb(dir, 'apply', 'storyboard.json', 'film.json').status, 0);
+  const f = readJ(path.join(dir, 'film.json'));
+  const parts = f.tracks.find((t: any) => t.id === 'particles').clips;
+  assert.ok(parts.length >= 1);
+  for (const c of parts) assert.equal(c.kind, 'dust', 'no sparkles in daylight');
+  const sbf = readJ(path.join(dir, 'storyboard.json'));
+  const calm = sbf.shots.filter((x: any) => x.particles === 'calm').length;
+  assert.equal(parts.length, sbf.shots.filter((x: any) => x.particles === 'open').length, `none in the calm parts (${calm})`);
+  for (const c of lyr(f)) assert.ok(c.deny?.includes('@stars'), 'the engine\'s stars off');
 });

@@ -131,7 +131,10 @@ storyboard.json 再 apply**；对 film.json 的手改在下次 apply 时会丢�
 node <skill>/scripts/storyboard.mjs apply storyboard.json film.json --no-import-pins   # 只用分镜表自己的 lyricEngine.lines
 ave lyric unpin film.json --all                                                         # 或先清掉 film.json 全部歌词片段的钉子
 ```
-（分镜表自己的 `lyricEngine.lines` / `applied` 里如果也有旧钉子，一起删掉。）
+（分镜表自己的 `lyricEngine.lines` / `applied` 里如果也有旧钉子，一起删掉。）`--no-import-pins` 也会丢掉你**这次**用
+`ave lyric pin` 新钉的句子：`apply` 打出 `WARNING: N pinned lines of film.json … dropped now`，后面附上可以直接粘进
+`lyricEngine.lines` 的 JSON。先收进分镜表：`node <skill>/scripts/storyboard.mjs pins film.json --merge storyboard.json`
+（不加 `--merge` 只打印）。
 
 `apply` 最后一段是 **random picks**：分镜表点名、引擎却永远抽不到的部件（`allow` 里被 `sets` / `deny` / `moods` 滤掉的，
 逐个点名、说怎么打开）；某一类整个被滤空（引擎每个镜头都退回 `center` 之类）是 `ERROR`，片子不合格、`apply` 返回 1。
@@ -150,7 +153,7 @@ PASS  the film ends on a fade (after its end card): last frame brightness 25 %, 
 PASS  the choruses look different from the verses: mean difference 9.6 % (composition, light)
 PASS  time moves on: every change of palette is another light: night → blue at 0:40.4: ΔE 25.7, brightness +16.3 L*; blue → dawn at 3:04.4: ΔE 37.7, brightness +26.7 L* (…)
 PASS  no lyric line is cut where a lyric clip ends: none
-PASS  the last line is on screen until it is sung: #75 "…" from 3:59.9 to 4:05.0, sung until 4:05.2
+PASS  the last line is on screen until it is sung: #75 "…" from 3:59.9 to 4:05.0, sung until 4:05.2 (the music's end)
 hint  words over busy or bright parts of the picture: 31 of 109 sampled frames have more than a third of their words there: 2:03.3 (78 %), 2:51.3 (69 %), … — look at those frames (out/words-check): a choice (big type, a card) is fine; small words lost on lit windows are not (pin that line, or "place": "quiet" for that shot)
 note  pickup: …
 ```
@@ -158,6 +161,10 @@ note  pickup: …
 电线、边缘）或和字一样亮，一帧里超过三分之一的字落在这种地方就列出来。字铺满画面、大字压在楼上、文字卡，都会被
 列出——那是选择；要处理的只是小字淹在亮窗里、认不出的那种。带字的抽样帧在 `out/words-check/`。`--no-words` 跳过这条
 （快一分钟）。
+`the last line …`：“sung until” 后面括号里写着这个时间从哪来——取三者里**最早**的：歌词里最后一句后面的结束标记
+（`the lyrics' end mark`）、分镜表的 `end`（`the music's end`：声音停下处）、这句开口后 8 秒（`8 s after it starts`）。结束标记
+晚于音乐结束（播放器的结束标记常常晚一两秒）时取音乐结束，括号里写 `the music's end (the lyrics' end mark is later)`——片子
+不会为了一个标记跑到音乐之后。
 `time moves on`：每次换色板，前后两段画面的平均色（CIELAB，去掉交叉淡化）至少差 ΔE 20；FAIL = 两个色板在片子里看起来
 是同一种光（例：旧的 `dusk-city` 色板在一整首片子里：夜 → 蓝调 14.0、蓝调 → 黎明 17.5），换更远的色板（`04-pictures.md` 的表）。`the last line …`：见第 3 节。
 作对照：第一轮自测那支 65 秒、只有一个取景、底部小字幕的片子，三条都是 FAIL（最长不变 39.0 秒；首帧是黑的：

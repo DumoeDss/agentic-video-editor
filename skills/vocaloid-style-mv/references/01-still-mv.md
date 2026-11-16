@@ -140,6 +140,8 @@ ave fonts install --project film.json
 font "Dela Gothic One" fetched from https://raw.githubusercontent.com/google/fonts/main/ofl/delagothicone/ (OFL, 1 file, 2.4 MB) into …\.cache\fonts\delagothicone
 font "Dela Gothic One": installed for this user in C:\Users\…\AppData\Local\Microsoft\Windows\Fonts
 ```
+`--no-install`：只存进工具目录的字体库（`.cache/fonts/`），**不**装进当前用户的系统字体（不写 C 盘的用户字体目录和注册表）。
+渲染、试看照样从字体库的文件读，片子一样；只是别的软件看不到这些字体。换一台机器要再取一次（渲染时会自动取）。
 之后 `validate` 不再报字体（`ave fonts --project film.json` 每个都是 `from the font store` 或 `installed`）。只取开源字体
 （OFL / Apache），带许可文本；离线就加 `--no-font-download`，那样会用替代字体（docs/fonts.md）。
 每个有歌词的镜头一个歌词片段，引擎用整个画面，部件全量随机——**这是起点**：`ave frame film.json --every 5 --width 320
@@ -233,7 +235,10 @@ ave lyric pin film.json --clip lyric-19 --line 69 layout=columnsBig background=n
 | 歌词片段之间漏了一句 / 一句被截断 | 段落边界放在一句中间 | `check` 和 `validate` 会指出；把 `from` 放到那句开始前的小节线（弱起见 `03-storyboard.md`） |
 | 片子没做完就停了 / 一直在等 | 前台跑长任务 | 渲染和 check 放后台，写日志，做别的事，结束再看 |
 | `check` 打出 `note: … exited with 0xC0000409 …; retried once` | 子进程（Node / Chrome）在 Windows 上退出时中止（libuv 的 `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`，退出码 0xC0000409），活通常已经做完 | 脚本自动重跑一次，不用管；连着两次才报错（`= 0xC0000409, twice`），再跑一遍那条命令 |
-| `validate` 说 `uses fonts that are not available here` | 风格要的字体本机没有 | `ave fonts install --project film.json`（只取 Google Fonts 的开源字体，docs/fonts.md）；离线时会用替代字体 |
+| `validate` 说 `uses fonts that are not available here` | 风格要的字体本机没有 | `ave fonts install --project film.json`（只取 Google Fonts 的开源字体，docs/fonts.md）：存进工具目录的字体库并**给当前用户装上**；只想存进字体库、不装进系统：加 `--no-install`（渲染照样从字体库的文件读，别的软件看不到这些字体）；离线时会用替代字体 |
+| 联系表里某一句读不出，但不知道是哪一镜、哪个部件 | 每 5 秒一帧的联系表抽不到每句 | `ave lyric check film.json --sheet out/lines.png`：每句唱到一半和离场前各查一次，读不出的列出时间和部件；`lines.png` 每镜一帧（`09-lyric-motion.md` 第 10 节） |
+| 一个段落的 `allow` 让全片限定的入场 / 退场不见了 | （旧版的合并：段落的 `allow` 整个盖掉全片的） | 现在按类别合并：段落只写版式就只换版式。要整个替换：那一段加 `"allowReplace": true`（09 第 6 节） |
+| 黎明的画面上星光闪闪 | 粒子、插画、引擎装饰三处都可能出星星 | 已按色板处理（白天色板没有）：用新的 `scenery.mjs` 重画 `art`，再 `apply`（09 第 12 节） |
 | 一句歌词在几种样子之间快速换、有半秒的镜头 | 那一段交给了引擎的切法（`"split": "engine"`）或歌词里 `/` 太多 | 回到默认 `"split": "line"`；或那一句写 `single`（`09-lyric-motion.md` 第 8 节） |
 | `apply` 最后有 `random picks — … (1 error …)`，`apply` 返回 1 | 某一段的 `allow` 被 `sets` / `deny` / `moods` 滤空：引擎会每个镜头都退回 `center` | 照那条消息做：打开那个部件包、从 `deny` / `moods` 里放出来，或换池子（`09-lyric-motion.md` 第 6 节）；warning 逐条看是不是有意的 |
 | 池子里写的版式在片子里一次都没出现 | 被情绪（`moods`）、部件包开关或 `deny` 滤掉了 | `apply` 的 `random picks` 一段会点名；`ave list lyric-parts layout --project film.json --clip <片段>` 看每个版式在那个片段里抽不抽得到 |

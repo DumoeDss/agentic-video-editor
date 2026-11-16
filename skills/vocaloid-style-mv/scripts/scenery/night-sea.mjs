@@ -38,8 +38,11 @@ export const palettes = {
     cloudShadow: '#6c7fae', cloudBody: '#a2b4d8', cloudLit: '#ffe2cc', cloudRim: '#ffffff',
     haze: '#fff0e2', hazeOpacity: 0.32, air: '#c8d6ea',
     land: '#6d82ab', pier: '#26334f', ink: '#121a2c', lamp: '#fff0c8',
-    star: '#ffffff', starOpacity: 0.08, subject: '#1a2236', rim: '#fff4e6',
+    star: '#ffffff', starOpacity: 0, subject: '#1a2236', rim: '#fff4e6',
     text: 'dark',
+    day: true,
+    // daylight: a few warm motes of dust in the open parts, nothing in the calm ones (no stars, no sparkles)
+    particles: { open: { kind: 'dust', count: 28, color: '#fff3e2', particleSize: 2 }, calm: null },
   },
 };
 export const palette = palettes.night;

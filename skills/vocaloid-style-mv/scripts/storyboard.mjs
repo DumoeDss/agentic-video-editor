@@ -8,6 +8,7 @@
 //   node storyboard.mjs fill storyboard.json [--force]  (after correcting "part" / "from" / "to": the rest again)
 //   node storyboard.mjs apply storyboard.json film.json [--no-import-pins]
 //   node storyboard.mjs check film.json [--storyboard storyboard.json] [--window 20] [--no-words]
+//   node storyboard.mjs pins film.json [--merge storyboard.json]   (a film's pinned lines as "lyricEngine.lines")
 //
 // The order: draft → correct the parts → fill → change any field by hand → apply → choose the lyric engine's
 // direction per part (try parts with `ave lyric try`, write them into "lyricEngine") → apply → check → render →
@@ -125,9 +126,23 @@ const LAST_HOLD = 8;
  * storyboard: where the sound stops), at most LAST_HOLD s after the line starts.
  */
 function lastLineEnd(sb, lines) {
+  return lastLineEndOf(sb, lines)?.t ?? null;
+}
+
+/**
+ * The same, with where it comes from: the lyrics' end mark when it is the soonest; the music's end ("end", where the
+ * sound stops) — also when an end mark comes later than that (the film does not run past the music); or LAST_HOLD s
+ * after the line starts.
+ */
+function lastLineEndOf(sb, lines) {
   const last = lines[lines.length - 1];
   if (!last) return null;
-  return r3(Math.min(lines.endMark ?? Infinity, sb.end, last.time + LAST_HOLD));
+  const c = [
+    { t: lines.endMark ?? Infinity, from: "the lyrics' end mark" },
+    { t: sb.end, from: lines.endMark != null && lines.endMark > sb.end ? "the music's end (the lyrics' end mark is later)" : "the music's end" },
+    { t: last.time + LAST_HOLD, from: `${LAST_HOLD} s after it starts (at most)` },
+  ].sort((a, b) => a.t - b.t)[0];
+  return { t: r3(c.t), from: c.from };
 }
 
 // ------------------------------------------------------------------ defaults (each with its reason)
@@ -597,7 +612,10 @@ function apply(o, pos) {
   const partClips = [];
   shots.forEach((s, i) => {
     if (!s.particles) return;
-    const def = (pk[s.particles] ?? (s.particles === 'open' ? { kind: 'sparkles', count: 90, color: '#fff2d8', particleSize: 3 } : { kind: 'dust', count: 45, color: '#ffe6c0', particleSize: 2 }));
+    // the palette's own particles first (a daylight palette: a few motes of dust, no sparkles; null = none)
+    const own = scene.palettes.find((x) => x.name === s.palette)?.particles;
+    if (own && s.particles in own && !own[s.particles]) return;
+    const def = own?.[s.particles] ?? pk[s.particles] ?? (s.particles === 'open' ? { kind: 'sparkles', count: 90, color: '#fff2d8', particleSize: 3 } : { kind: 'dust', count: 45, color: '#ffe6c0', particleSize: 2 });
     const fade = r3(Math.min(0.8, (s.to - s.from) / 3));
     partClips.push({ id: `particles-${i + 1}`, type: 'particles', start: s.from, end: i === shots.length - 1 ? '@filmEnd' : s.to, fadeIn: fade, fadeOut: fade, decorative: true, seed: i + 3, ...def });
   });
@@ -649,7 +667,17 @@ function apply(o, pos) {
   const rec = noImport ? { pins: eng.lines, fromFilm: 0, unpinned: 0, changed: false } : reconcilePins(eng.lines, previousPins(film), sb.lyricEngine?.applied);
   const pins = rec.pins;
   const say = (n, what) => n && console.log(`${n} pinned line${n > 1 ? 's' : ''} ${what}`);
-  if (noImport) say(previousPins(film).length, `in ${path.basename(film)} not imported (--no-import-pins): the lyric clips get "lyricEngine.lines" of ${path.basename(sbFile)} only`);
+  if (noImport) {
+    // the film's pins the storyboard does not have (made with ave lyric pin since the last apply) are gone after this
+    // apply: shown here, ready to paste, so none is lost by surprise
+    const same = (a, b) => textKey(a.text) === textKey(b.text) && (a.nth ?? '') === (b.nth ?? '');
+    const dropped = previousPins(film).filter((e) => !eng.lines.some((x) => same(x, e) && JSON.stringify(x) === JSON.stringify(e)));
+    if (dropped.length) {
+      console.log(`WARNING: ${dropped.length} pinned line${dropped.length > 1 ? 's' : ''} of ${path.basename(film)} ${dropped.length > 1 ? 'are' : 'is'} not in ${path.basename(sbFile)} and ${dropped.length > 1 ? 'are' : 'is'} dropped now (--no-import-pins). To keep ${dropped.length > 1 ? 'them' : 'it'}, add to "lyricEngine.lines" of ${path.basename(sbFile)}:`);
+      for (const e of dropped) console.log(`  ${JSON.stringify(e)},`);
+      console.log(`  (before this apply: node storyboard.mjs pins ${path.basename(film)} --merge ${path.basename(sbFile)} writes a film's pins into the storyboard)`);
+    } else say(previousPins(film).length, `in ${path.basename(film)} not imported (--no-import-pins): the lyric clips get "lyricEngine.lines" of ${path.basename(sbFile)} only`);
+  }
   say(rec.fromFilm, `found in ${path.basename(film)} kept in ${path.basename(sbFile)} ("lyricEngine.lines")`);
   say(rec.unpinned, `unpinned in ${path.basename(film)} (ave lyric unpin) taken out of ${path.basename(sbFile)} too`);
   const appliedNow = JSON.stringify(pins);
@@ -690,7 +718,10 @@ function apply(o, pos) {
     if (g.mode === 'motion') {
       // a pin goes to the clip that shows its line (the nth time it is sung, when "nth" says which)
       const clipPins = pins.filter((e) => g.own.some((l) => l.key === textKey(e.text) && (e.nth === undefined || e.nth === 'all' || e.nth === l.occ)));
-      const allow = [...(E.allow ?? []), ...(E.backgrounds === false ? ['background:none'] : []), ...(E.cameras === false ? ['camera:push'] : [])];
+      const allow = [...mergeAllow(E.allowLayers), ...(E.backgrounds === false ? ['background:none'] : []), ...(E.cameras === false ? ['camera:push'] : [])];
+      // a daylight palette has no stars: the engine's star decorations / starfield / glint stay off ("stars": true keeps them)
+      const day = scene.palettes.find((x) => x.name === g.palette)?.day === true;
+      const deny = day && E.stars !== true && !E.deny.includes('@stars') ? [...E.deny, '@stars'] : E.deny;
       const pass = Object.fromEntries(PASS.filter((k) => E[k] !== undefined).map((k) => [k, E[k]]));
       lyricClips.push({
         id: `lyric-${i + 1}`, type: 'lyricMotion', start: g.start, end, offset: g.start, range: 'clip',
@@ -704,7 +735,7 @@ function apply(o, pos) {
         ...(full ? { mode: 'full' } : {}),
         // the whole engine unless the storyboard narrows it (lyricEngine, its parts, the shot's engine)
         ...(allow.length ? { allow } : {}),
-        ...(E.deny.length ? { deny: E.deny } : {}),
+        ...(deny.length ? { deny } : {}),
         // every part set of the engine is on (ave's default); a direction may switch some off
         ...(Object.keys(E.sets).length ? { sets: E.sets } : {}),
         ...(E.moods?.length ? { moods: E.moods } : {}),
@@ -819,14 +850,27 @@ function picksSummary(film, groups, shots) {
     return 0;
   }
   const p = read(film);
+  // lyric-<n> is the n-th group of lines (see apply): its part of the song
+  const partOf = (id) => {
+    const g = groups[Number(/^lyric-(\d+)$/.exec(id)?.[1]) - 1];
+    return g ? shots[g.shot].part : null;
+  };
+  // where an issue is: its clip (or, said once for several clips, "[in 7 lyric clips: …]"), by part of the song
   const whose = (issue) => {
+    const many = /\[in (\d+) lyric clips: ([^\]]+)\]$/.exec(issue.message);
+    if (many) {
+      const ids = many[2].split(', ');
+      const byPart = new Map();
+      for (const id of ids) byPart.set(partOf(id) ?? '?', (byPart.get(partOf(id) ?? '?') ?? 0) + 1);
+      return `${ids.length} clips (${[...byPart].map(([pt, n]) => `${pt} ×${n}`).join(', ')}: ${ids.join(', ')})`;
+    }
     const m = /^tracks\[(\d+)\]\.clips\[(\d+)\]/.exec(issue.path ?? '');
     const c = m ? p.tracks[+m[1]]?.clips?.[+m[2]] : null;
     if (!c) return issue.path ?? '';
-    // lyric-<n> is the n-th group of lines (see apply)
-    const g = groups[Number(/^lyric-(\d+)$/.exec(c.id)?.[1]) - 1];
-    return `${c.id}${g ? ` (${shots[g.shot].part}, ${mmss(c.start)})` : ''} ${issue.path.replace(/^tracks\[\d+\]\.clips\[\d+\]\.?/, '')}`.trim();
+    const pt = partOf(c.id);
+    return `${c.id}${pt ? ` (${pt}, ${mmss(c.start)})` : ''} ${issue.path.replace(/^tracks\[\d+\]\.clips\[\d+\]\.?/, '')}`.trim();
   };
+  const bare = (i) => i.message.replace(/^random picks:\s*/, '').replace(/\s*\[in \d+ lyric clips: [^\]]+\]$/, '');
   const errs = (j.errors ?? []).filter((i) => /^random picks:/.test(i.message));
   const warns = (j.warnings ?? []).filter((i) => /^random picks:/.test(i.message));
   const other = (j.errors ?? []).filter((i) => !/^random picks:/.test(i.message));
@@ -838,8 +882,8 @@ function picksSummary(film, groups, shots) {
   console.log('');
   {
     console.log(`random picks — what the storyboard names that the lyric engine never draws (${errs.length} error${errs.length === 1 ? '' : 's'}, ${warns.length} warning${warns.length === 1 ? '' : 's'}):`);
-    for (const i of errs) console.log(`  ERROR ${whose(i)}: ${i.message.replace(/^random picks:\s*/, '')}`);
-    for (const i of warns) console.log(`  ${whose(i)}: ${i.message.replace(/^random picks:\s*/, '')}`);
+    for (const i of errs) console.log(`  ERROR ${whose(i)}: ${bare(i)}`);
+    for (const i of warns) console.log(`  ${whose(i)}: ${bare(i)}`);
   }
   if (other.length) console.log(`note: ave validate ${film} reports ${other.length} other error${other.length === 1 ? '' : 's'} (not about the lyric engine's picks)`);
   if (errs.length) console.log(`fix the storyboard ("sets", "allow", "deny", "moods") and apply again: ${film} does not render until then`);
@@ -911,12 +955,13 @@ const isSetMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Obj
 
 /**
  * A shot's lyric engine direction: the storyboard's "lyricEngine", then its part's ("lyricEngine.parts"), then
- * the shot's own ("engine") — a later value wins; "deny" (and the old "denyMore") add up; "fx" and "sets" merge
- * by key.
+ * the shot's own ("engine"). How each field merges (09-lyric-motion.md §6): "allow" category by category (a layer
+ * that names layouts replaces only the layouts of the layers before; "allowReplace": true replaces all of them);
+ * "deny" (and the old "denyMore") add up; "fx" and "sets" merge by key; every other field: the later wins.
  */
 function engineFor(sb, s) {
   const g = sb.lyricEngine ?? {};
-  const E = { deny: [], fx: {}, sets: {} };
+  const E = { deny: [], fx: {}, sets: {}, allowLayers: [] };
   // the film's "parts" holds the song's parts; set switches written there by mistake (the old name) count for the film
   Object.assign(E.sets, Object.fromEntries(Object.entries(g.parts ?? {}).filter(isSetSwitch)));
   const own = g.parts?.[s.part];
@@ -930,9 +975,86 @@ function engineFor(sb, s) {
       }
       if (k === 'deny' || k === 'denyMore') E.deny.push(...v.filter((x) => !E.deny.includes(x)));
       else if (k === 'fx' || k === 'sets') Object.assign(E[k], v);
+      else if (k === 'allow') E.allowLayers.push({ allow: v, replace: L.allowReplace === true });
+      else if (k === 'allowReplace') continue;
       else E[k] = v;
     }
   return E;
+}
+
+// ---- "allow", category by category: which categories each entry names, read from the engine (ave list lyric-parts)
+const CAT_KEYS = ['layout', 'enter', 'hold', 'exit', 'decor', 'treatment', 'background', 'camera', 'effect', 'transition'];
+let partsIndex = null;
+const listIndex = new Map();
+function aveJson(args) {
+  const r = spawnSync(aveCmd()[0], [...aveCmd().slice(1), ...args], { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true, shell: process.platform === 'win32' && aveCmd()[0] === 'ave' });
+  try {
+    return JSON.parse(r.stdout);
+  } catch {
+    return null;
+  }
+}
+/** [category, id] of every part of the engine, or null when ave cannot say */
+function enginePartsIndex() {
+  if (partsIndex === null) partsIndex = (aveJson(['list', 'lyric-parts', '--json'])?.['lyric-parts'] ?? []).map((p) => [p.category, p.id]);
+  return partsIndex.length ? partsIndex : null;
+}
+function listPartsOf(name) {
+  if (!listIndex.has(name)) listIndex.set(name, aveJson(['list', 'lyric-parts', `@${name}`, '--json'])?.lists?.[`@${name}`]?.parts ?? []);
+  return listIndex.get(name);
+}
+const globRe = (p) => new RegExp(`^${p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 'i');
+/** the categories an "allow" entry names: "layout:…", "enter:@readable", "@readable", "huge" (where that id is) */
+function catsOfEntry(e, idx) {
+  let m = /^([A-Za-z]+):@[\w-]+$/.exec(e);
+  if (m) return [m[1]];
+  m = /^@([\w-]+)$/.exec(e);
+  if (m) return [...new Set(listPartsOf(m[1]).map((x) => x.split(':')[0]))];
+  m = /^([A-Za-z]+|\*):(.+)$/.exec(e);
+  if (m && m[1] !== '*') return [m[1]];
+  const re = globRe(m ? m[2] : e);
+  return [...new Set(idx.filter(([, id]) => re.test(id)).map(([k]) => k))];
+}
+/** an entry limited to one category ("@readable" → "enter:@readable", "*:ty*" → "layout:ty*", "huge" → "layout:huge") */
+function scopeEntry(e, k) {
+  if (/^@[\w-]+$/.test(e)) return `${k}:${e}`;
+  const m = /^\*:(.+)$/.exec(e);
+  if (m) return `${k}:${m[1]}`;
+  return /^[A-Za-z]+:/.test(e) ? e : `${k}:${e}`;
+}
+/**
+ * The "allow" of a shot from its layers (film, part, shot): for each category the last layer that names it decides;
+ * an entry of an earlier layer that also names other categories is kept for those ("@readable" → "enter:@readable"
+ * …). A layer with "allowReplace": true drops everything the layers before it allowed.
+ */
+function mergeAllow(layers) {
+  if (!layers.length) return [];
+  if (layers.length === 1 && !layers[0].replace) return [...layers[0].allow];
+  const idx = enginePartsIndex();
+  if (!idx) {
+    console.log(`note: ave could not list the lyric parts: "allow" of a part replaces the film's whole (set AVE_CMD="node <ave>/ave.mjs")`);
+    return [...layers[layers.length - 1].allow];
+  }
+  const owner = new Map();
+  layers.forEach((L, li) => {
+    if (L.replace) owner.clear();
+    for (const e of L.allow) for (const k of catsOfEntry(e, idx)) owner.set(k, li);
+  });
+  const out = [];
+  layers.forEach((L, li) => {
+    for (const e of L.allow) {
+      const ks = catsOfEntry(e, idx);
+      // an entry that names no part stays where it is last written (ave names it)
+      if (!ks.length) {
+        if (li === layers.length - 1 || !layers.slice(li + 1).some((x) => x.replace)) out.push(e);
+        continue;
+      }
+      const mine = ks.filter((k) => owner.get(k) === li);
+      if (mine.length === ks.length) out.push(e);
+      else for (const k of mine) out.push(scopeEntry(e, k));
+    }
+  });
+  return [...new Set(out)];
 }
 
 /** "sets" of a direction that are not set switches (a typo), for apply to name. */
@@ -1419,12 +1541,14 @@ function check(o, pos) {
   if (sh?.last) {
     const clipOf = (id) => p.tracks.flatMap((t) => t.clips ?? []).find((c) => c.id === id);
     const lc = clipOf(sh.last.clip);
-    const sung = sbData && lyricLines.length ? lastLineEnd(sbData, lyricLines) : typeof lc?.lastLineEnd === 'number' ? lc.lastLineEnd - (lc.offset ?? 0) + lc.start : null;
+    const of = sbData && lyricLines.length ? lastLineEndOf(sbData, lyricLines) : null;
+    const sung = of ? of.t : typeof lc?.lastLineEnd === 'number' ? lc.lastLineEnd - (lc.offset ?? 0) + lc.start : null;
+    const from = of ? of.from : `the clip's "lastLineEnd"`;
     if (sung !== null) {
       const clipEnd = typeof lc?.end === 'number' ? lc.end : Infinity;
       const shown = Math.min(sh.last.shownEnd, clipEnd);
       const why = shown >= sung - 0.5 ? '' : clipEnd < sh.last.shownEnd - 1e-3 ? ` — the lyric clip "${lc.id}" ends at ${mmss(clipEnd)}: apply again (it runs the clips until the last line is sung)` : ` — the engine ended the line there: give the clip "lastLineEnd": ${r3(sung - lc.start + (lc.offset ?? 0))} (apply does), or an end mark after the last line in the lyrics ("[mm:ss.xx]-")`;
-      rule(shown >= sung - 0.5, 'the last line is on screen until it is sung', `#${sh.last.n} "${String(sh.last.text).slice(0, 16)}" from ${mmss(sh.last.start)} to ${mmss(shown)}, sung until ${mmss(sung)}${why}`);
+      rule(shown >= sung - 0.5, 'the last line is on screen until it is sung', `#${sh.last.n} "${String(sh.last.text).slice(0, 16)}" from ${mmss(sh.last.start)} to ${mmss(shown)}, sung until ${mmss(sung)} (${from})${why}`);
     }
   }
   for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}: ${r.detail}`);
@@ -1438,9 +1562,41 @@ function check(o, pos) {
   return results.every((r) => r.ok) ? 0 : 1;
 }
 
+// ------------------------------------------------------------------ pins
+
+/**
+ * The pinned lines of a film's lyric clips (what ave lyric pin wrote there), as entries of "lyricEngine.lines": printed
+ * (to paste into a storyboard), or with --merge storyboard.json written into it (an entry for the same line and
+ * "nth" is replaced; the next apply takes them from there).
+ */
+function pinsCmd(o, pos) {
+  const film = pos[0];
+  if (!film) die('usage: node storyboard.mjs pins film.json [--merge storyboard.json]');
+  const pins = previousPins(film);
+  if (!o.merge) {
+    console.log(JSON.stringify(pins, null, 2));
+    if (!pins.length) console.error(`${film}: no pinned line in its lyric clips`);
+    return 0;
+  }
+  const sb = read(o.merge);
+  const same = (a, b) => textKey(a.text) === textKey(b.text) && (a.nth ?? '') === (b.nth ?? '');
+  const lines = [...(sb.lyricEngine?.lines ?? [])];
+  let added = 0;
+  let replaced = 0;
+  for (const e of pins) {
+    const k = lines.findIndex((x) => same(x, e));
+    if (k < 0) (lines.push(e), added++);
+    else if (JSON.stringify(lines[k]) !== JSON.stringify(e)) (lines.splice(k, 1, e), replaced++);
+  }
+  sb.lyricEngine = { ...(sb.lyricEngine ?? {}), lines };
+  fs.writeFileSync(o.merge, JSON.stringify(sb, null, 2) + '\n');
+  console.log(`${o.merge}: ${added} pinned line${added === 1 ? '' : 's'} added, ${replaced} replaced from ${film} ("lyricEngine.lines", ${lines.length} in all)`);
+  return 0;
+}
+
 // ------------------------------------------------------------------ main
 
 const { pos, o } = args();
 const cmd = pos.shift();
-const code = cmd === 'draft' ? draft(o, pos) : cmd === 'fill' ? fill(o, pos) : cmd === 'apply' ? apply(o, pos) : cmd === 'check' ? check(o, pos) : die('usage: node storyboard.mjs draft | fill | apply | check …  (see the top of this file)');
+const code = cmd === 'draft' ? draft(o, pos) : cmd === 'fill' ? fill(o, pos) : cmd === 'apply' ? apply(o, pos) : cmd === 'check' ? check(o, pos) : cmd === 'pins' ? pinsCmd(o, pos) : die('usage: node storyboard.mjs draft | fill | apply | check | pins …  (see the top of this file)');
 process.exit(code);
