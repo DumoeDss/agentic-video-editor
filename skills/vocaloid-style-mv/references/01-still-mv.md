@@ -131,7 +131,17 @@ ave validate film.json
 …\film.json: 23 shots, 3 palettes (night → blue → dawn), 3 open parts, 20 lyric clips, film end 4:08.2
 ok: …\film.json — 1920x1080 @ 30 fps, 248.200s (7446 frames), 8 tracks, 71 clips in 12 group(s), 20 warning(s)
 ```
-那 20 个 warning 都是 `look "…" uses fonts that are not available here`（引擎风格的字体本机没装，用 Noto 代替）：可以接受。
+字体：风格要的字体本机没有时，`validate` 会说 `look "…" uses fonts that are not available here … it is fetched from Google
+Fonts (open fonts only) when the film is rendered or previewed`。先取来：
+```sh
+ave fonts install --project film.json
+```
+```
+font "Dela Gothic One" fetched from https://raw.githubusercontent.com/google/fonts/main/ofl/delagothicone/ (OFL, 1 file, 2.4 MB) into …\.cache\fonts\delagothicone
+font "Dela Gothic One": installed for this user in C:\Users\…\AppData\Local\Microsoft\Windows\Fonts
+```
+之后 `validate` 不再报字体（`ave fonts --project film.json` 每个都是 `from the font store` 或 `installed`）。只取开源字体
+（OFL / Apache），带许可文本；离线就加 `--no-font-download`，那样会用替代字体（docs/fonts.md）。
 每个有歌词的镜头一个歌词片段，引擎用整个画面，部件全量随机——**这是起点**：`ave frame film.json --every 5 --width 320
 --cols 6 -o out/baseline.png` 看一眼，会看到好看的大字，也会看到票据、搜索栏、整屏色块这些和这首歌无关的东西。下一步选。
 
@@ -218,7 +228,10 @@ ave lyric pin film.json --clip lyric-19 --line 69 layout=columnsBig background=n
 | 全片都是一种字幕、主歌副歌分不出 | 选得太窄（一个“安全”白名单给了全片） | 每段一个池；副歌用大字 / 整屏类 |
 | `check` 说某段太久不变 | 镜头太长或取景重复 | 切开那一行、换 `framing` |
 | `check` 的 `hint` 列出字压在亮处的帧 | 字叠在亮窗 / 电线上 | 看那几帧：大字、文字卡是选择，留着；小字淹在窗里的，钉那一句，或那个镜头 `"engine": { "place": "quiet" }` |
-| 一帧里两句叠在一起 | 某个版式自己的过渡，或开了 `unify` 的变形（`→ morph`） | `ave lyric show --time` 查；版式问题从那一段的池里拿掉那一个；变形见 `09-lyric-motion.md` 第 8 节 |
+| 一帧里两句叠在一起 | 某个版式自己的过渡，或开了 `unify` 的变形（`→ morph`） | `ave lyric show --time` 查；版式问题从那一段的池里拿掉那一个；变形见 `09-lyric-motion.md` 第 9 节 |
 | `ave check out/film.mp4` 报闪烁 | 闪光效果、扫过画面的大色块 | 查部件、加进 `deny`（`@flashes` 含常见的） |
 | 歌词片段之间漏了一句 / 一句被截断 | 段落边界放在一句中间 | `check` 和 `validate` 会指出；把 `from` 放到那句开始前的小节线（弱起见 `03-storyboard.md`） |
 | 片子没做完就停了 / 一直在等 | 前台跑长任务 | 渲染和 check 放后台，写日志，做别的事，结束再看 |
+| `check` 打出 `note: … exited with 0xC0000409 …; retried once` | 子进程（Node / Chrome）在 Windows 上退出时中止（libuv 的 `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`，退出码 0xC0000409），活通常已经做完 | 脚本自动重跑一次，不用管；连着两次才报错（`= 0xC0000409, twice`），再跑一遍那条命令 |
+| `validate` 说 `uses fonts that are not available here` | 风格要的字体本机没有 | `ave fonts install --project film.json`（只取 Google Fonts 的开源字体，docs/fonts.md）；离线时会用替代字体 |
+| 一句歌词在几种样子之间快速换、有半秒的镜头 | 那一段交给了引擎的切法（`"split": "engine"`）或歌词里 `/` 太多 | 回到默认 `"split": "line"`；或那一句写 `single`（`09-lyric-motion.md` 第 8 节） |

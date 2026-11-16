@@ -151,3 +151,22 @@ test('storyboard apply: a direction per part and per shot — pools, moods, fx; 
   const s1 = readJ(path.join(dir, 'storyboard.json'));
   assert.deepEqual(s1.shots[2].engine, { mode: 'full', cameras: false }, 'fill leaves a shot\'s direction alone');
 });
+
+test('storyboard apply: one shot a line and one look a line by default; a shot of no length is named, not left to the keyframes', () => {
+  const dir = setup({ parts: { chorus: { split: 'engine', fx: { density: 0.8 } } }, lines: [] });
+  assert.equal(sb(dir, 'fill', 'storyboard.json').status, 0);
+  assert.equal(sb(dir, 'apply', 'storyboard.json', 'film.json').status, 0);
+  const clips = lyr(readJ(path.join(dir, 'film.json')));
+  const verse = clips.find((c: any) => c.start < 5);
+  const chorus = clips.find((c: any) => c.start > 12);
+  assert.equal(verse.split, 'line');
+  assert.equal(verse.lineLook, 'line');
+  assert.equal(chorus.split, 'engine', 'a part can ask for the engine\'s cuts');
+  assert.equal(chorus.fx.density, 0.8);
+  const s = readJ(path.join(dir, 'storyboard.json'));
+  s.shots.splice(2, 0, { ...s.shots[1], from: s.shots[1].to, to: s.shots[1].to });
+  fs.writeFileSync(path.join(dir, 'storyboard.json'), JSON.stringify(s));
+  const r = sb(dir, 'apply', 'storyboard.json', 'film.json');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr + r.stdout, /shot 3 has no length: from 0:14\.0 to 0:14\.0 \(0 s\)/);
+});

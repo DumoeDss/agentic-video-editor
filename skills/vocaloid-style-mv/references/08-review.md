@@ -33,6 +33,8 @@ ave audio film.json
 | 8b | 没有真正读不出的句子 | 成片联系表 `out/review.png` 每一张 | 没有两句叠住、碎得认不出、小到看不见的；入场 / 退场正在进行的那一两帧不算；有就做 #17 |
 | 8d | 选过（不是全量随机） | `storyboard.json` 的 `lyricEngine` | 每种段落都有方向（`parts.<段落>` 的候选池 / 情绪），是看过 `ave lyric try` 的联系表后写的；至少一处整屏文字卡（`"mode": "full"`）；没有一个“安全”白名单盖住全片 |
 | 8c | 没有句子被截断 | `check` 的 `no lyric line is cut where a lyric clip ends` | PASS；`note  pickup:` 是弱起，看一眼字是不是跟声音一起出来（`03-storyboard.md` 第 2 节） |
+| 8e | 一句一个样子 | `check` 的 `note  lyric shots` 和两条 `hint`；`ave lyric show film.json` | 没有短于约 0.8 秒的镜头；没有一句在几种不相干的样子之间换（除非那一段明说了要快切）；有就：那一段回到 `"split": "line"`，或那一句写 `single` / `cuts`，或歌词里用 `/` 定切点（`09-lyric-motion.md` 第 8 节） |
+| 8f | 字体是风格指定的 | `ave fonts --project film.json`；`ave validate` | 没有 `MISSING`；`validate` 没有 `uses fonts that are not available here`（有就 `ave fonts install --project film.json`；离线时在自查表里写明用了替代字体） |
 | 9 | 字够大、主歌副歌分得出 | `out/shots.png`（320 宽） | 主歌的字在 320 宽的图里看得清每个字（约 ≥ 10 px 高）；副歌明显更大 / 更满 / 更有冲击 |
 | 10 | 主角不被字盖住 | 主歌 / 桥段的镜头 | 人物的头和上身没有被字压住 |
 | 11 | 副歌入口“打开” | 每段副歌第一拍后 0.3 秒那张 | 和前一张比：取景更宽、有白闪、字换了风格 |
@@ -50,9 +52,9 @@ ave audio film.json
 | 某段太久不变（#2） | `storyboard.json` 里把那个镜头切成两行（各改起止），换一个 `framing`，`apply` |
 | 首帧黑 / 没标题（#3） | `apply` 时 `--title` 有没有写；第一个镜头的 `framing` 用 `full` |
 | 副歌和主歌差不多（#5） | 副歌的 `framing` 用 `wide` / `sky`，`look` 用另一种风格，`particles` 用 `open` |
-| 字看不清（#7） | 深浅反了：镜头的 `text`（`light` / `dark`）对不对；还不行，`ave lyric try` 给那一句看几个版式，钉一个（`09-lyric-motion.md` 第 9 节） |
+| 字看不清（#7） | 深浅反了：镜头的 `text`（`light` / `dark`）对不对；还不行，`ave lyric try` 给那一句看几个版式，钉一个（`09-lyric-motion.md` 第 10 节） |
 | 小字淹在窗格 / 电线里（#8） | 那一句钉一个大的版式；或那个镜头 `"engine": { "place": "quiet" }`（字放进安静区，`fill` 为它挑取景）；或换那个镜头的 `framing` |
-| 两句叠在一起（#8b） | `ave lyric show --time` 查：某个版式自己的过渡（例 `knReflow`）——从那一段的候选池拿掉这一个；`→ morph`（开了 `unify`）——见 `09-lyric-motion.md` 第 8 节 |
+| 两句叠在一起（#8b） | `ave lyric show --time` 查：某个版式自己的过渡（例 `knReflow`）——从那一段的候选池拿掉这一个；`→ morph`（开了 `unify`）——见 `09-lyric-motion.md` 第 9 节 |
 | 字碎得认不出、太小（#8b） | `ave lyric show --time` 查部件；退场 / 入场正在进行的一两帧不算；一直认不出就钉那一句（#17） |
 | 全片像一堆无关的东西（票据、搜索栏、色块）（#8d） | 还没选：每段一个候选池（`09-lyric-motion.md` 第 2、6 节） |
 | 主歌副歌分不出 / 全片一种字幕（#8d、#9） | 选得太窄：副歌的池换成大字 / 满版 / 图形类，加整屏文字卡 |

@@ -60,6 +60,11 @@ ave doctor --no-browser
 `glitch` `horror`（张扬一侧）。**占画面多少**（`--covers ">=30"`）：试看时加 `--measure` 量出来的（第 4 节），没量过的部件
 没有这个数，不猜。
 
+**读序提醒**：`tySquare`（方形组）每次随机定横组还是竖组，三次里约有一次是竖组——字排成方块、从右往左一列一列读
+（「怖くて仕方ないけど」排成三列：右列 怖くて、中列 仕方な、左列 いけど）。这是正确的日文竖排，但观众一眼按行读，会读成
+「い仕怖 / け方く / どなて」。`tySplitType`（断ち割り）是横排、把字横着劈开错位，读序不会乱。唱得快、要一眼读懂的句子
+别用 `tySquare`（从那一段的池里去掉，或钉横排版式）；慢句、短语（3–6 字）用它没问题。
+
 ## 4. 试看工具：`ave lyric try`
 
 一条命令：把一批部件套在**这首歌的插画和一句真实歌词**上，每个部件出一帧（或入场 / 保持 / 退场三帧），拼成带名字的
@@ -128,7 +133,7 @@ ave list lyric-parts huge                          # 一个部件：名字、包
 | `schemes` | `"light-text"` / `"dark-text"` / `[索引]`；默认跟镜头的 `text`（亮画面深色字） |
 | `fx` | 引擎的量（`motion` `glitch` `chroma` `decor` `density` …）；默认引擎的，只有它自己的全屏闪关着（`flash: false`） |
 | `seed` | 换一组随机结果 |
-| `unify` | 引擎的统一感（第 8 节）；默认关，和引擎一样 |
+| `unify` | 引擎的统一感（第 9 节）；默认关，和引擎一样 |
 | `mode` | `"layer"`（字叠在画上，默认）/ `"full"`（**整屏文字卡**：引擎接管整个画面，自己的底色、背景、镜头、效果全开） |
 | `place` | `"frame"`（默认：引擎用整个画面）/ `"quiet"`（字放进这个镜头的安静区，太小时垫一层晕；`fill` 会为它挑取景） |
 | `backgrounds: false` | 不要引擎的背景图形（字直接在画上） |
@@ -152,13 +157,42 @@ ave list lyric-parts huge                          # 一个部件：名字、包
 | `@slates` | `deny` | SCENE / CUT 字牌、REC、时间码、数据栏、滚动条 | 不想要“拍摄现场”味道 |
 | `@3d` | `deny` | 假 3D 立方体、圆柱、透视墙 | 平面插画风 |
 | `@ui` | `deny` | 搜索栏、聊天、通知、进度条…… | 不是网络 / 手机题材的歌 |
-| `@flashes` | `deny` | 整屏闪、扫过画面的大色块 | `ave check out/film.mp4` 报闪烁时（建议全片都加：这是安全，不是口味） |
+| `@flashes` | `deny` | 整屏闪、扫过画面的大色块；含实测会出红闪的衔接 `knCornerSwing`、效果 `posterize` | `ave check out/film.mp4` 报闪烁时（建议全片都加：这是安全，不是口味） |
 
 ```sh
 ave list lyric-parts @still-mv
 ```
 
-## 8. 统一感（`unify`）和“变形时两句叠在一起”
+## 8. 一句歌词几个镜头
+
+引擎把每句歌词切成几个**镜头**（每个镜头一套版式、入场、退场……）。它的规则（`src/08_planner.js`）：先把一句分成词组
+（歌词里写了 `/` 就按 `/`，否则按它自己的分词），镜头数 = 这句显示的时长 ÷ 每镜 1.3 秒（`fx.density` 0）到 0.5 秒
+（density 1；引擎默认 0.55 约 0.86 秒），最多一个词组一个镜头；时长还有余时再加一个**整句重放镜头**（recap）。一首歌用
+引擎默认切，平均一句三个镜头，有的只有半秒，而且每个镜头各自随机抽样子——一句话还没唱完就换了两三套不相干的样子。
+
+**分镜脚本的默认**：每句一个镜头、一个样子，从出现保持到唱完（歌词片段 `"split": "line"`）；一句真被切开时（`/`、或你
+打开了引擎的切法），这几段保持同一个版式和背景（`"lineLook": "line"`）。三个控制手段：
+
+| 手段 | 写在哪 | 作用 |
+|---|---|---|
+| `/` | 歌词文件（`lyrics/mv.lrc`）：`風が少しだけ/冷たい夜に` | 这句在 `/` 处切成两镜（默认下唯一会切的情况）。长句、或想按词打节奏的那一句用它 |
+| `single` / `cuts` / `starts` | 分镜表 `lyricEngine.lines`，或 `ave lyric pin film.json --clip <片段> --line <n> cuts=3 starts=0.8,1.9` | 某一句：一个镜头 / 正好 n 个（没有重放镜头）/ 第 2、3 镜从这句开始后第几秒起 |
+| `split` + `fx.density` | 分镜表某一段：`"parts": { "chorus": { "split": "engine", "fx": { "density": 0.7 } } }` | 那一段交回引擎的切法：按时长切、逐词打点、会有重放镜头。副歌想要快节奏时用 |
+
+- 重放镜头**在引擎里没有单独的开关**：`cuts`（任何数）、`single`、`"split": "line"` 都不会有它。
+- 行尾 `!`：只有开着 `unify` 时才让这句成为一个大镜头（キメ）；默认 `"split": "line"` 下它本来就是一个镜头，`!` 只让它
+  更强调。
+- `"lineLook": "line"`：一句的几个镜头沿用第一镜的版式和背景（入场、退场、镜头运动仍各不相同），钉的部件优先。想让
+  一句的几个镜头各自不同：那一段写 `"lineLook": "shot"`。也可以开 `unify`（引擎自己的连贯手法），但它会在镜头之间做
+  变形，变形那几帧两套排法叠在一起（第 9 节），哪一处不好看就把那一处钉成 `transition=none`。
+- 什么时候该切：一句很长（超过约 4 秒、或一行放不下）；副歌想按词打节奏；决め行想先一个词再整句。不该切：主歌讲述的
+  句子、短句、唱得快的句子（一镜不到 0.8 秒就读不完）。
+
+**怎么看**：`ave lyric show film.json` 列出每句的镜头（`shot 1/3 …`，重放镜头标着 `(recap: the whole line again)`）；
+`storyboard.mjs check` 打出统计（`note  lyric shots: 75 lines in 79 shots (71 lines in one shot); the shortest 0.95 s`）和两条提示：
+短于 0.8 秒的镜头、一句换了几种版式的句子。
+
+## 9. 统一感（`unify`）和“变形时两句叠在一起”
 
 上一轮一首歌里 195 个镜头有 67 处“变形”（`→ morph`），变形的那几帧两种排法叠在一起。查清楚了：**这是引擎的本意，
 不是 ave 的驱动造成的**。引擎的统一感模式（`unify`，引擎默认关）在**同一句的几个镜头之间**以 40 % 的概率（反复出现的
@@ -170,7 +204,7 @@ ave list lyric-parts @still-mv
 联系表里看变形那几帧：某一处变形不好看，`ave lyric show` 里那一镜的末尾写着 `→ morph`，把它钉成普通的切：
 `ave lyric pin film.json --clip <片段> --line <n> --shot <那一镜> transition=none`。
 
-## 9. 镜头检查器、逐句钉
+## 10. 镜头检查器、逐句钉
 
 ```sh
 ave lyric show film.json --time 3:40
@@ -193,7 +227,7 @@ storyboard.json` / `… unpinned in film.json … taken out of storyboard.json t
 指第几遍）。也可以直接在分镜表里加、改、删。分镜表里的 `lyricEngine.applied` 记着上一次 apply 写进去的样子（不要改），
 apply 靠它分清是哪边改的。不需要、也不要写补丁脚本。`decor=`（空）= 不要装饰。
 
-## 10. 深浅配色、情绪
+## 11. 深浅配色、情绪
 
 每个风格有 2–4 套配色（字色 + 底色），引擎逐句切换。字叠在画上时（`mode` 不是 `full`），分镜按镜头的 `text` 给
 `"schemes": "light-text"`（暗画面）或 `"dark-text"`（亮画面）——这是读得出的前提，不是口味；整屏文字卡用引擎自己的配色。
@@ -202,7 +236,15 @@ apply 靠它分清是哪边改的。不需要、也不要写补丁脚本。`deco
 部件的情绪标签：`calm` `editorial` `emotional`（安静）、`pop` `graphic`（张扬）、`glitch` `horror`（特殊）。`"moods"` = 只从
 带其中之一的部件里挑——给一段定气质最快的办法，比一个个挑粗，但不会把全片锁死。
 
-## 11. 多风格分段、竖屏
+## 12. 多风格分段、竖屏、字体
+
+字体：每个风格指定了自己的字体（Dela Gothic One、Zen Old Mincho、IBM Plex Mono……）。本机没有的会在渲染、试看时自动从
+Google Fonts 取（只取开源字体），存进工具目录的字体库、给当前用户装上；先做一次：`ave fonts install --engine`（引擎
+所有风格的字体），或 `ave fonts install --project film.json`（这部片用到的）。`ave fonts --project film.json` 看每个字体
+从哪来；`validate` 的 `uses fonts that are not available here` 说明还有缺的。离线：`--no-font-download`
+（docs/fonts.md）。
+
+### 多风格分段、竖屏
 
 分镜脚本已经做了：每个有歌词的镜头一个片段，`"range": "clip"`，`offset` = 片段起点；每句只属于一个片段。手动加一段：在
 两个片段之间切开，后一个片段的 `start` 放在**一句歌词开始前**。长间奏前的片段，脚本会把它截在最后一句结束处。

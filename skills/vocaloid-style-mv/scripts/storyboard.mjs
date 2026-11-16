@@ -258,7 +258,8 @@ const HELP = {
     '統一感; default off as in the engine), "mode" — "layer" (words over the picture) or "full" (the engine takes the whole frame: its own ' +
     'background, a text card), "place" — "frame" (default: the engine uses the whole frame) or "quiet" (the words in the shot\'s quiet ' +
     'area, with a soft scrim when it is small), "backgrounds": false (no engine background graphics), "cameras": false (only the slow ' +
-    'push). "parts": { "<part>": { the same fields } } gives a part its own direction (verse, chorus, bridge …), a shot\'s "engine" ' +
+    'push), "split" — "line" (default: one shot a line; "/" in the lyrics cuts it there) or "engine" (the engine cuts by length and ' +
+    '"fx.density", with a recap shot), "lineLook" — "line" (default: a line\'s shots keep one layout) or "shot". "parts": { "<part>": { the same fields } } gives a part its own direction (verse, chorus, bridge …), a shot\'s "engine" ' +
     'its own — the later wins ("deny" adds up). "lines": parts pinned on lines ({ "text": "<the line>", "layout": "huge", … }); pins ' +
     'made with `ave lyric pin film.json …` are copied here by the next apply',
   applied: '"lyricEngine.applied": the pinned lines apply wrote last (do not edit): it tells a pin changed in film.json (ave lyric pin / unpin) from one changed here',
@@ -386,6 +387,7 @@ function table(sb, file) {
   const gaps = shots.slice(1).filter((s, i) => Math.abs(s.from - shots[i].to) > 0.01);
   console.log(`longest shot ${longest.toFixed(1)} s${longest > 16 ? ' — longer than 16 s: fill cuts it in two' : ''}`);
   if (gaps.length) console.log(`WARNING: shots must follow each other without gaps or overlaps: check the shot starting at ${gaps.map((s) => mmss(s.from)).join(', ')}`);
+  for (const z of shotLengthProblems(shots)) console.log(`WARNING: ${z}`);
 }
 
 function fill(o, pos) {
@@ -445,6 +447,8 @@ function apply(o, pos) {
   const fps = p.canvas.fps ?? 30;
   const pic = scene.size;
   const shots = sb.shots;
+  const badLen = shotLengthProblems(shots);
+  if (badLen.length) die(`${badLen.join('\n')}\nfix "from" / "to" in ${path.basename(sbFile)} (a shot's "to" is the next one's "from"), then fill and apply again`);
   for (const [i, s] of shots.entries()) {
     if (!scene.framings[s.framing]) die(`shot ${i + 1}: framing "${s.framing}" is not in ${sb.scene} (${Object.keys(scene.framings).join(', ')})`);
     if (!scene.palettes.find((x) => x.name === s.palette)) die(`shot ${i + 1}: palette "${s.palette}" is not in ${sb.scene} (${scene.palettes.map((x) => x.name).join(', ')})`);
@@ -647,6 +651,10 @@ function apply(o, pos) {
         id: `lyric-${i + 1}`, type: 'lyricMotion', start: g.start, end, offset: g.start, range: 'clip',
         ...box,
         lyricsFile: lyricsRel, look: E.look ?? g.look, seed: E.seed ?? 7 + i, typeset: E.typeset ?? true, beatSync: true,
+        // a line is one shot, from when it appears until it is sung ("/" in the lyrics cuts it there); a line the
+        // engine does cut keeps one layout — "split": "engine" (with "fx": { "density" }) for word-by-word cuts
+        split: E.split ?? 'line',
+        lineLook: E.lineLook ?? 'line',
         ...(E.unify !== undefined ? { unify: E.unify } : {}),
         ...(full ? { mode: 'full' } : {}),
         // the whole engine unless the storyboard narrows it (lyricEngine, its parts, the shot's engine)
@@ -776,6 +784,11 @@ const QUIET_NEED = 0.85;
 
 /** Light or dark words for a palette (scene.json "palettes"). */
 const textOf = (scene, pal) => scene.palettes.find((x) => x.name === pal)?.text ?? 'light';
+
+/** Shots of no length or running backwards (a row copied without changing "from" / "to"). */
+function shotLengthProblems(shots) {
+  return shots.flatMap((s, i) => (s.to > s.from ? [] : [`shot ${i + 1} has no length: from ${mmss(s.from)} to ${mmss(s.to)} (${r3(s.to - s.from)} s)`]));
+}
 
 /** The storyboard's "lyricEngine" for the whole film (its pinned lines). */
 function engineConfig(sb) {
@@ -972,9 +985,16 @@ function aveCmd() {
   if (process.env.AVE_CMD) return process.env.AVE_CMD.split(' ');
   return ['ave'];
 }
+const FASTFAIL = new Set([3221226505, -1073740791]); // 0xC0000409 (STATUS_STACK_BUFFER_OVERRUN: a fast-fail abort)
 function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd[0], [...cmd.slice(1), ...args], { encoding: opts.binary ? 'buffer' : 'utf8', maxBuffer: 1 << 30, windowsHide: true, shell: process.platform === 'win32' && cmd[0] === 'ave' });
-  if (r.status !== 0 && !opts.allowFail) die(`${[...cmd, ...args].join(' ')} failed (exit ${r.status}):\n${String(r.stderr ?? '').slice(-1500)}`, 1);
+  const go = () => spawnSync(cmd[0], [...cmd.slice(1), ...args], { encoding: opts.binary ? 'buffer' : 'utf8', maxBuffer: 1 << 30, windowsHide: true, shell: process.platform === 'win32' && cmd[0] === 'ave' });
+  let r = go();
+  if (FASTFAIL.has(r.status)) {
+    // seen now and then on Windows (a child Node / Chrome aborting at exit); the same command again has passed
+    console.log(`note: ${[...cmd.slice(-1), ...args.slice(0, 2)].join(' ')} … exited with 0xC0000409 (a crash of the child process${String(r.stderr ?? '').trim() ? `: ${String(r.stderr).trim().split('\n').pop()}` : ''}); retried once`);
+    r = go();
+  }
+  if (r.status !== 0 && !opts.allowFail) die(`${[...cmd, ...args].join(' ')} failed (exit ${r.status}${FASTFAIL.has(r.status) ? ' = 0xC0000409, twice' : ''}):\n${String(r.stderr ?? '').slice(-1500)}`, 1);
   return r.stdout;
 }
 
@@ -1043,6 +1063,35 @@ function wordsOnQuiet(film, p, picProject, dir) {
     if (share > 1 / 3) flagged.push({ t, share });
   }
   return { sampled, flagged, folder: work };
+}
+
+/** Every lyric line's shots (ave lyric show --json): counts, the shortest, those under 0.8 s, lines that change layout. */
+function lyricShots(film) {
+  let j;
+  try {
+    j = JSON.parse(run(aveCmd(), ['lyric', 'show', film, '--json'], { allowFail: true }));
+  } catch {
+    return null;
+  }
+  const out = { lines: 0, shots: 0, single: 0, min: Infinity, short: [], mixed: [] };
+  for (const c of j.clips ?? [])
+    for (const l of c.lines ?? []) {
+      if (l.interlude || !l.shots?.length) continue;
+      out.lines++;
+      out.shots += l.shots.length;
+      if (l.shots.length === 1) out.single++;
+      const at = (s) => mmss(c.start + s.start);
+      // the last shot of a line runs until the next line: only cuts inside a line are counted short
+      for (const s of l.shots.slice(0, -1)) {
+        const d = s.end - s.start;
+        out.min = Math.min(out.min, d);
+        if (d < 0.8) out.short.push(`#${l.n} at ${at(s)} ${d.toFixed(2)} s`);
+      }
+      if (l.shots.length === 1) out.min = Math.min(out.min, l.shots[0].end - l.shots[0].start);
+      if (new Set(l.shots.map((s) => s.layout)).size > 1) out.mixed.push(`#${l.n} at ${at(l.shots[0])} (${[...new Set(l.shots.map((s) => s.layout))].join(' / ')})`);
+    }
+  if (!Number.isFinite(out.min)) out.min = 0;
+  return out;
 }
 
 /** Lines cut where a lyric clip ends (validate names them), and pickups that start before a part's first cut. */
@@ -1166,7 +1215,17 @@ function check(o, pos) {
   const lyricLines = sbData ? readLrc(path.resolve(path.dirname(path.resolve(sbFile)), sbData.lyrics)) : [];
   const bl = boundaryLines(film, sbData, lyricLines);
   rule(!bl.cut.length, 'no lyric line is cut where a lyric clip ends', bl.cut.length ? bl.cut.slice(0, 5).join('; ') : 'none');
+  if (sbData) {
+    const bad = shotLengthProblems(sbData.shots);
+    rule(!bad.length, 'every shot of the storyboard has a length', bad.length ? bad.join('; ') : 'yes');
+  }
+  const sh = lyricShots(film);
   for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}: ${r.detail}`);
+  if (sh) {
+    console.log(`note  lyric shots: ${sh.lines} lines in ${sh.shots} shots (${sh.single} lines in one shot); the shortest ${sh.min.toFixed(2)} s`);
+    if (sh.short.length) console.log(`hint  shots shorter than 0.8 s (too short to read): ${sh.short.length} — ${sh.short.slice(0, 8).join(', ')} — "split": "line", or "single" / "cuts" on that line (09-lyric-motion.md)`);
+    if (sh.mixed.length) console.log(`hint  lines whose shots change layout (a line in several unrelated looks): ${sh.mixed.length} — ${sh.mixed.slice(0, 8).join(', ')} — "lineLook": "line", or pin one layout on the line`);
+  }
   for (const x of bl.pickups) console.log(`note  pickup: ${x}`);
   console.log(`(the picture without lyrics: ${path.relative(process.cwd(), mp4)}${words ? `; the frames of the words check: ${path.relative(process.cwd(), words.folder)}` : ''})`);
   return results.every((r) => r.ok) ? 0 : 1;

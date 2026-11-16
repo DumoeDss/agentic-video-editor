@@ -64,6 +64,8 @@ description: >-
    `fill --force` 才全部重填。`draft` 只跑一次（它重写整个文件）。怎么认段落、弱起句怎么算、怎么拆一个镜头、每个默认值
    的理由：`references/03-storyboard.md`。合格：表里每段名字对、最长镜头 ≤ 16 秒。
 8. **生成工程**：`node <skill>/scripts/storyboard.mjs apply storyboard.json film.json`，再 `ave validate film.json`。
+   字体：`ave fonts --project film.json` 看歌词风格要的字体从哪来，缺的 `ave fonts install --project film.json` 取来装上
+   （只取 Google Fonts 的开源字体；渲染时也会自动取；离线 `--no-font-download`，docs/fonts.md）。
    合格：`ok`；warning 只允许“字体只在本机有 / 引擎的字体不在本机”这一类。此时歌词引擎是**全量**的（1,715 个部件随机）：
    这只是起点，下一步才是选。`apply` 随时可以重跑。
 9. **选歌词的样子（必做，这是好不好看的关键）**——`references/09-lyric-motion.md`：
@@ -72,11 +74,14 @@ description: >-
      `ave lyric try film.json --line <n> --parts layout --random 48 --measure -o out/try-<段落>.png`，打开看，记下好看的 id；
    - 写进分镜表：`lyricEngine.parts.<段落>` = 候选池（`allow`）、情绪（`moods`）、要不要背景 / 大镜头；副歌和决め行用大的、
      整屏的、有冲击的；想要**整屏文字卡**的镜头写 `"engine": { "mode": "full" }`（一首歌至少一处）；
+   - 一句几个镜头：默认一句一个镜头、一个样子（`"split": "line"`）；长句或要打节奏的那一句在歌词里写 `/` 切开；副歌要逐词
+     快切就给那一段 `"split": "engine"` + `fx.density`。`ave lyric show film.json` 看每句的镜头（09 第 8 节）；
    - `fill`、`apply`、`ave frame film.json --every 5 --width 320 --cols 6 -o out/pass1.png` 看一遍，再调。
    反模式：遇到乱的就整类禁掉、用一个“安全”白名单锁住全片。乱的那一句用 `ave lyric pin` 换掉，或把那**一个**部件加进
    那一段的 `deny`。
 10. **审片（必做，至少两轮）**：跑 `references/08-review.md` 的整套检查：`storyboard.mjs check`（画面多久变一次、首尾帧、
-    副歌与主歌的差别、有没有句子被片段边界截断；字压在亮处的帧作为提示列出）、`ave frame` 每个镜头一张联系表**逐张看**、
+    副歌与主歌的差别、有没有句子被片段边界截断；字压在亮处的帧、短于 0.8 秒的镜头、一句换了几种样子的句子作为提示列出）、
+    `ave fonts --project film.json`（没有 MISSING：字体是风格指定的那几套）、`ave frame` 每个镜头一张联系表**逐张看**、
     `ave check`（闪烁）。清单里每一条都要有结论（通过 / 不通过 + 改了什么）。
 11. **出片**（后台跑，见上面的工具须知）：`ave render film.json -o out/film.mp4 > out/render.log 2>&1`。4 分钟 1080p
     约 7–8 分钟。完了：`ave check out/film.mp4`（闪烁；不过就把报的时间点上的部件加进 `deny`）、`ave audio out/film.mp4`

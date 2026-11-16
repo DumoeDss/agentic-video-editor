@@ -97,7 +97,14 @@ ave lrc clean lyrics/song.lrc -o lyrics/mv.lrc
 “这句的中点唱在哪个镜头”分句，所以弱起句跟后面的段落走，字比新画面早出现一点（`03-storyboard.md` 第 2 节）。
 `storyboard.mjs check --storyboard storyboard.json` 会逐条列出 `note  pickup: …`；被片段边界截断的句子是 FAIL，不是 note。
 
-## 7. 没有时间戳的歌词
+## 7. 一句歌词几个镜头（`/` 和 `!`）
+
+分镜脚本默认每句一个镜头、从出现保持到唱完。要切开一句，在 `lyrics/mv.lrc` 里那一句中间写 `/`（`風が少しだけ/冷たい夜に`）：
+它就在那里切成两镜，两镜同一个版式。行尾 `!`（决め行）在默认下本来就是一个镜头，`!` 让它更强调；开着 `unify` 时它是
+一个大镜头。副歌想按词打点、想要引擎自己的快切，见 `09-lyric-motion.md` 第 8 节（`"split": "engine"` + `fx.density`）。
+确认切得对：`ave lyric show film.json --line <n>` 列出那一句的镜头。
+
+## 8. 没有时间戳的歌词
 
 这个 skill 不带自动对时工具（语音识别 / 强制对齐需要额外的模型，本机也不应把歌发到外部服务）。按顺序：
 1. **向用户要带时间的 LRC**——网易云、QQ 音乐、Apple Music 等的歌词大多能导出 LRC，这是最准也最快的。
