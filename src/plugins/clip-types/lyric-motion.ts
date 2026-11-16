@@ -47,6 +47,16 @@ export const lyricLineSchema = obj({
   shots: z.array(z.union([obj(pinFields()), z.null()])).max(12).optional(),
 });
 
+/** the engine's part sets, each on (true) or off (false): 追加分, 追加分2, 和風, 文字PV系, キネティック, ホラー */
+const setSwitches = obj({
+  extra: z.boolean().optional(),
+  extra2: z.boolean().optional(),
+  wa: z.boolean().optional(),
+  typo: z.boolean().optional(),
+  kinetic: z.boolean().optional(),
+  horror: z.boolean().optional(),
+});
+
 export const LYRIC_ASPECTS = ['auto', '16:9', '9:16', '1:1', '4:5', '21:9', '4:3', '3:4'] as const;
 export const LYRIC_LANGS = ['auto', 'ja', 'zh-Hans', 'zh-Hant', 'ko', 'en'] as const;
 
@@ -97,15 +107,19 @@ const lyricMotion: ClipTypeDef = {
     /** a title card before the first line (when there is room) */
     title: z.string().optional(),
     artist: z.string().optional(),
-    /** part sets random picks may use */
-    parts: obj({
-      extra: z.boolean().optional(),
-      extra2: z.boolean().optional(),
-      wa: z.boolean().optional(),
-      typo: z.boolean().optional(),
-      kinetic: z.boolean().optional(),
-      horror: z.boolean().optional(),
-    }).optional(),
+    /**
+     * the engine's part sets random picks may use — every one is on unless switched off here
+     * ({ "horror": false }); a pinned part is used whatever the switches
+     */
+    sets: setSwitches.optional(),
+    /** the old name of "sets" (read when "sets" does not give the switch) */
+    parts: setSwitches.optional(),
+    /**
+     * lyric time (as the time stamps) until which the last line is sung: the engine shows it until then (default:
+     * an end mark after the last line in the lyrics — "[mm:ss.xx]-" or a bare time stamp — else the engine's guess
+     * from the line's length)
+     */
+    lastLineEnd: z.number().min(0).optional(),
     /** effect amounts 0..1 (engine defaults: motion .7, glitch .55, chroma .7, decor .5, density .55, texture .6) */
     fx: obj({
       motion: unit('amount of motion').optional(),

@@ -49,6 +49,9 @@ test('lrc clean: only lyric lines, sorted, [mm:ss.xx], credits as a comment, shi
   assert.equal(c.lines, 5);
   assert.ok(!c.text.includes('{"t"'));
   assert.ok(!c.text.includes('\r'));
+  // an end mark after the last line is kept (it says when the last line stops being sung), shifted too
+  const ended = cleanLrc('[00:01.00]one\n[00:00.50]-\n[00:04.00]two\n[00:07.25]\n[00:09.00]-\n', 1).text.trim().split('\n');
+  assert.deepEqual(ended, ['[00:02.00]one', '[00:05.00]two', '[00:08.25]-']);
 });
 
 test('lrc markers / clips write into the project: markers l1…, a text track with styles; it validates', () => {

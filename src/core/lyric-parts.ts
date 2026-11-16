@@ -41,8 +41,13 @@ export const fieldOf = (k: CatKey): keyof PinSet => (k === 'transition' ? 'trans
 export const catOfField = (f: string): CatKey | undefined => (f === 'transitionOut' ? 'transition' : f === 'transition' ? undefined : (CAT_KEYS as string[]).includes(f) ? (f as CatKey) : undefined);
 export const PIN_FIELDS = PART_CATEGORIES.map((c) => fieldOf(c.key));
 
-/** the part sets ("parts" switches of the clip) and their names */
+/** the part sets ("sets" switches of the clip; the old name was "parts") and their names */
 export const PART_SETS = ['base', 'extra', 'extra2', 'wa', 'typo', 'kinetic', 'horror'] as const;
+/**
+ * ave's default: every part set on, so random picks may use all of the engine's parts (the engine's own editor
+ * leaves 追加分, 追加分2 and ホラー off — a choice of its editor, not a technical one). A clip's "sets" switch some off.
+ */
+export const SETS_ON: Readonly<Record<Exclude<PartSet, 'base'>, boolean>> = { extra: true, extra2: true, wa: true, typo: true, kinetic: true, horror: true };
 export type PartSet = (typeof PART_SETS)[number];
 export const SET_NAMES: Record<PartSet, { en: string; zh: string; ja: string }> = {
   base: { en: 'base', zh: '基础', ja: '基本' },

@@ -675,7 +675,7 @@ the line to choose `--size`. Accuracy and the `lut` grade layer: [color.md](colo
 
 ```
 ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|lyric-parts|templates] [<name> …] [--names] [--project p.json] [--json]
-ave list lyric-parts [<category> | <part id> | @list …] [--search <text>] [--set <set>] [--pack <pack>] [--mood <tag>]… [--flag <mark>]… [--covers ">=30"] [--names] [--json]
+ave list lyric-parts [<category> | <part id> | @list …] [--search <text>] [--set <set>] [--pack <pack>] [--mood <tag>]… [--flag <mark>]… [--covers ">=30"] [--project <film.json> [--clip <id>]] [--names] [--json]
 ave list effects softBlur                   # one entry (several names: several entries)
 ave list blurDissolve                       # a name alone: looked up in every list
 ave list effects --names                    # only the names, one line
@@ -695,10 +695,15 @@ text treatments, backgrounds, cameras, screen effects, transitions), read from t
 engine version lists its own. Without arguments an overview: the count per category and per set, the
 field each category goes into, how to look further (not 1,715 lines). `ave list lyric-parts enter`: every
 entrance — id, the engine's names (Japanese; English and Chinese when the engine's copy has its English /
-Chinese editions), the switches random picks need (`[extra2+typo, not picked by default]`), mood tags.
+Chinese editions), the part sets it belongs to (`[extra2+typo]`; ave switches every set on, the engine's own
+editor leaves extra, extra2 and horror off), mood tags.
 `--search <text>` (ids, names, sets, tags), `--set <set>` (base extra extra2 wa typo kinetic horror), a part
-id (`ave list lyric-parts slideL`), `--names`, `--json` (`category`, `set`, `switches`, `byDefault`, `name`,
-`en`, `zh`, `tags`, `pack`, `flags`, `covers`). Cached per engine version in `.cache/lyric-parts/`. What the
+id (`ave list lyric-parts slideL`), `--names`, `--json` (`category`, `set`, `switches`, `byDefault` (with ave's
+defaults), `engineDefault` (with the engine's own), `name`, `en`, `zh`, `tags`, `pack`, `flags`, `covers`; with
+`--project`, `random`). `--project <film.json>`: for each part, whether random picks of the film's lyric clips can
+use it — `random: yes`, `random: no — part set 追加分2 (extra2) off` / `in "deny"` / `not of the moods …` / `not in
+"allow"` with `--clip <id>`, else `random in 18 of 21 lyric clips (lyric-3: in "deny"; …)` (the clips' own fields,
+read from the file: a film that does not validate can be looked into too). Cached per engine version in `.cache/lyric-parts/`. What the
 engine itself says about a part, nothing added: `--pack <pack>` (the part pack it came in: `layoutsA`, `typo`,
 `x2entA` …; a wrong name lists them), `--mood <tag>` (any of the engine's mood tags), `--flag <mark>` (all of
 the marks the engine puts on parts: `busy` — a layout that fills the frame itself, `subtle` — a quiet
@@ -756,7 +761,9 @@ none, `transition=none` or `transitionOut=none`), for every shot of the lines or
 without pairs, what the lines show now — all categories, or `--only enter,layout` (freeze a result you
 like, then change one thing). `unpin` removes pins (`--only` some categories; `--all` the whole `"lines"`).
 The categories: `layout enter hold exit decor treatment background camera effect transition`.
-A project with several lyric clips needs `--clip`.
+A project with several lyric clips needs `--clip` — except `unpin --all`, which without `--clip` takes every pin
+of every lyric clip (a film copied from another project, a fresh start). `show` prints, under each clip, what it
+names that its random picks never use (`random picks: …`, as `validate` says it).
 
 `try` puts a batch of parts on one line of the film, over the picture under it, and makes one labelled contact
 sheet: every part once (`--frames hold`), or at its entrance, hold and exit. `--parts`: a category (`layout`),
@@ -782,13 +789,14 @@ fonts; macOS: `/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`; Linu
 `~/.fonts` …), every name a file carries (`Microsoft YaHei` and `微软雅黑`); cached in `<cache>/system-fonts.json`.
 These are exactly the names a `fontFamily` can use here.
 
-`--project`: every font stack of the text clips (clip `fontFamily` and runs) with what it really gets —
-`in the project ("fonts" / "fontMap")`, `installed on this machine only`, `generic family` or `MISSING` — the
-files and the clips; text clips without a `fontFamily` get the system's UI font (Segoe UI / Microsoft YaHei on
+`--project`: every font stack of the text clips (clip `fontFamily` and runs) with its status at a glance —
+`[ok, in the project]` (`"fonts"` / `"fontMap"`), `[ok, from the font store]` (an open font ave fetched),
+`[ok, installed]` (on this machine), `[ok, generic family]` or `[MISSING]` (a fallback is drawn) — the files and
+the clips, then a legend of the statuses it used, and one line on another machine (installed families must be
+installed there too; the font store's are fetched again when it renders); text clips without a `fontFamily` get the system's UI font (Segoe UI / Microsoft YaHei on
 Windows, PingFang SC on macOS, Noto Sans on Linux). For a project that renders the same on every machine,
 list a font file in `"fonts"` — one whose license allows that (open fonts do; most system fonts do not).
-The lyric motion clips' looks are listed too (`"Dela Gothic One" (lyric looks: dela)`), and a family ave
-fetched shows as `from the font store`.
+The lyric motion clips' looks are listed too (`[ok, from the font store] "Dela Gothic One" (lyric looks: dela)`).
 
 `install` fetches open fonts — only the SIL OFL / Apache families of the Google Fonts repository
 (github.com/google/fonts) — into the font store (`<tool folder>/.cache/fonts/<family>/`, with the license text

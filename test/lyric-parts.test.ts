@@ -94,7 +94,7 @@ test('catalog: read from the engine — every category, sets and switches, names
   assert.ok(slideL.name);
   // a typographic part of extra2 needs both switches; a Japanese motif is marked wa
   const x2typo = c.parts.find((p) => p.set === 'typo' && p.switches.includes('extra2'));
-  assert.ok(x2typo && !x2typo.byDefault);
+  assert.ok(x2typo && x2typo.byDefault && !x2typo.engineDefault, "drawn with ave's defaults (every set on), not with the engine's own");
   assert.ok(c.parts.some((p) => p.switches.includes('wa')));
   if (c.labels.en) assert.ok(c.parts.filter((p) => p.en).length > c.parts.length * 0.9);
 });

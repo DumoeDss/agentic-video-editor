@@ -43,7 +43,7 @@ const PLAIN: Record<CatKey, string | string[]> = {
   transition: 'none',
 };
 /** clip fields the try clip takes over from the film's clip (the rest is the try's own) */
-const CARRY = ['look', 'seed', 'mode', 'aspect', 'lang', 'typeset', 'centerFree', 'centerDir', 'parts', 'fx', 'colors', 'fontRoles', 'glyphRes', 'schemes', 'size', 'position', 'anchor', 'opacity', 'filters', 'blend'];
+const CARRY = ['look', 'seed', 'mode', 'aspect', 'lang', 'typeset', 'centerFree', 'centerDir', 'sets', 'parts', 'fx', 'colors', 'fontRoles', 'glyphRes', 'schemes', 'size', 'position', 'anchor', 'opacity', 'filters', 'blend'];
 
 const lyricClips = (p: RProject): RClip[] => [...allClips(p)].map((x) => x.clip).filter((c) => c.type === 'lyricMotion' && !c.scope);
 const partsOf = (c: RClip): LineParts[] => (c.props.lyricInfo?.parts ?? []) as LineParts[];
@@ -370,11 +370,21 @@ export async function lyricTryCmd(argv: string[]): Promise<number> {
     const r = await runJob(tl, job, { noDaemon: values['no-daemon'] });
     if (!r.result) throw new Error('could not render the sheet');
     for (const e of r.pageErrors) err(`warning: ${e}`);
+    // the tried parts the film's clip can never draw at random (its sets, "deny", "moods", "allow"): pinned, they show
+    const { engineProject } = await import('../../server/lyric-clips.ts');
+    const { partSelection, whyNotRandom } = await import('../../server/lyric-select.ts');
+    const clipProject = { ...J.defaultProject(), ...engineProject(raw, p.fps, '16:9') };
+    const clipSel = partSelection(J, clipProject, raw.deny, raw.moods, raw.allow);
+    const notRandom = rows.map((x) => ({ part: x.part, why: whyNotRandom(J, clipProject, clipSel, x.part, { short: true }) })).filter((x) => x.why);
+    const picks = (c.props.lyricInfo?.picks ?? []) as Array<{ severity: string; message: string }>;
     if (values.json) {
-      printJson({ ok: true, file: outFile, line: { n: line.n, text, clip: c.id, time: +(c.start + line.start).toFixed(3) }, look, mode, rest, frames: phases, parts: rows.map((x) => ({ part: x.part, name: x.name, ...(covers[x.part] !== undefined ? { covers: +covers[x.part].toFixed(3) } : {}) })), elapsedMs: Date.now() - t0 });
+      printJson({ ok: true, file: outFile, line: { n: line.n, text, clip: c.id, time: +(c.start + line.start).toFixed(3) }, look, mode, rest, frames: phases, parts: rows.map((x) => ({ part: x.part, name: x.name, ...(covers[x.part] !== undefined ? { covers: +covers[x.part].toFixed(3) } : {}), random: notRandom.find((y) => y.part === x.part)?.why ?? true })), picks, elapsedMs: Date.now() - t0 });
     } else {
       out(`${outFile}  (${rows.length} parts on line #${line.n}, ${frames.length} frames)`);
       rows.forEach((x, i) => out(`  ${String(i + 1).padStart(3)}. ${x.part.padEnd(28)} ${x.name}${covers[x.part] !== undefined ? `  covers ${Math.round(covers[x.part] * 100)} %` : ''}`));
+      if (notRandom.length)
+        out(`random picks of clip "${c.id}" never draw ${notRandom.length} of these (a pin shows them anyway): ${notRandom.slice(0, 10).map((x) => `${x.part} (${x.why})`).join(', ')}${notRandom.length > 10 ? ', …' : ''}`);
+      for (const pk of picks) out(`clip "${c.id}" ${pk.severity}: ${pk.message}`);
       out(`pin one: ave lyric pin ${positionals[0]} --clip ${c.id} --line ${line.n} <category>=<id>   · or give a part pool to a section ("allow" / "deny")`);
       err(`done in ${ms(Date.now() - t0)}`);
     }

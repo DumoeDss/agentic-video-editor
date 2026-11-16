@@ -403,11 +403,11 @@ the same in any order. Particles are atmosphere: `ave layout` leaves them out (`
 Timed lyric lines — `lyrics` (`"[mm:ss.xx]line"` per line) or `lyricsFile` — animated by the user's local
 copy of the JIZURA engine (not part of ave) as a transparent text layer (`"mode": "layer"`, default) or the
 full picture (`"full"`); `look` = the engine's style (`ave list lyric-looks`), `seed`, `offset`, `typeset`,
-`unify`, `lang`, `fx`, `parts`, … Box = the canvas unless `size` is given. See [lyric-motion.md](lyric-motion.md).
+`unify`, `lang`, `fx`, `sets` (the engine's part sets: all on unless switched off; old name `parts`), `lastLineEnd`, … Box = the canvas unless `size` is given. See [lyric-motion.md](lyric-motion.md).
 `lines` pins the engine's parts on chosen lyric lines (found by their `text`, `nth` for a repeated one): `layout`,
 `enter`, `hold`, `exit`, `decor` (0–3), `treatment`, `background`, `camera`, `effect`, `transitionOut`, a line's own
 `seed`, per shot in `shots`; the rest stays random ([Parts of a line](lyric-motion.md#parts-of-a-line); `ave list
-lyric-parts`, `ave lyric show`). `deny` / `moods` / `schemes` narrow what the engine picks at random
+lyric-parts`, `ave lyric show`). `deny` / `allow` / `moods` / `schemes` narrow what the engine picks at random (what they name that it can never draw is said: `random picks:`)
 ([Choosing what the engine picks](lyric-motion.md#choosing-what-the-engine-picks)); `range` (`"clip"`, a time span, a
 span of lines) the lines a clip shows ([Several lyric clips in a row](lyric-motion.md#several-lyric-clips-in-a-row)).
 

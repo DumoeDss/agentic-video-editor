@@ -50,13 +50,23 @@ export async function fontsCmd(argv: string[]): Promise<number> {
   return EXIT.OK;
 }
 
-const SOURCE: Record<FontSource | 'store', string> = {
-  project: 'in the project ("fonts" / "fontMap")',
-  store: 'from the font store (an open font ave fetched; loaded from its file)',
-  installed: 'installed on this machine only',
-  generic: 'generic family (each machine picks one)',
-  missing: 'MISSING: not installed, not in the project, not fetched (a fallback font is drawn)',
+/** One status a glance can read: where the family comes from (ok) or that it is missing. */
+const STATUS: Record<FontSource | 'store', string> = {
+  project: 'ok, in the project',
+  store: 'ok, from the font store',
+  installed: 'ok, installed',
+  generic: 'ok, generic family',
+  missing: 'MISSING',
 };
+/** What each status means (the legend under the list). */
+const SOURCE: Record<FontSource | 'store', string> = {
+  project: 'a font file of the project ("fonts" / "fontMap"): renders the same on any machine',
+  store: 'an open font ave fetched into its font store (.cache/fonts), loaded from that file',
+  installed: 'installed on this machine (its font folders)',
+  generic: 'a generic family: each machine picks its own face',
+  missing: 'not installed, not in the project, not fetched: a fallback font is drawn',
+};
+const tag = (s: FontSource | 'store') => `[${STATUS[s]}]`;
 
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 
@@ -107,15 +117,24 @@ async function projectFonts(file: string, json: boolean): Promise<number> {
   }
   out(`fonts of ${load.file}`);
   for (const r of rows) {
-    out(`  ${r.stack.map((f) => `"${f}"`).join(', ')}${r.stack.length > 1 && r.family !== r.stack[0] ? ` → "${r.family}"` : ''}  — ${SOURCE[r.source]}`);
+    out(`  ${tag(r.source).padEnd(26)}${r.stack.map((f) => `"${f}"`).join(', ')}${r.stack.length > 1 && r.family !== r.stack[0] ? ` → "${r.family}"` : ''}`);
     for (const f of r.files.slice(0, 3)) out(`      ${f}`);
     out(`      text: ${idList(r.clips, 8)}`);
   }
   if (bare.length) out(`  (no fontFamily) — the system's UI font: Segoe UI / Microsoft YaHei on Windows, PingFang SC on macOS, Noto Sans on Linux\n      text: ${idList(bare, 8)}`);
-  for (const r of lyricRows) out(`  "${r.family}" (lyric looks: ${r.roles.join(', ')}) — ${SOURCE[r.source]}\n      lyric clips: ${idList(r.clips, 8)}`);
+  for (const r of lyricRows) out(`  ${tag(r.source).padEnd(26)}"${r.family}" (lyric looks: ${r.roles.join(', ')})\n      lyric clips: ${idList(r.clips, 8)}`);
   if (!rows.length && !bare.length && !lyricRows.length) out('  (no text)');
+  const used = new Set<FontSource | 'store'>([...rows.map((r) => r.source), ...lyricRows.map((r) => r.source)]);
+  for (const s of ['project', 'store', 'installed', 'generic', 'missing'] as const) if (used.has(s)) out(`  ${tag(s)}: ${SOURCE[s]}`);
   const missing = [...rows.filter((r) => r.source === 'missing').map((r) => r.stack[0]), ...lyricRows.filter((r) => r.source === 'missing').map((r) => r.family)];
   if (missing.length) out(`missing: ${[...new Set(missing)].map((f) => `"${f}"`).join(', ')} — ave fonts install --project ${file} fetches the open ones (rendering does it too)`);
+  // on another machine: what has to be there again
+  const elsewhere = [...new Set([...rows.filter((r) => r.source === 'installed').map((r) => r.family), ...lyricRows.filter((r) => r.source === 'installed').map((r) => r.family)])];
+  const fetched = [...new Set([...rows.filter((r) => r.source === 'store').map((r) => r.family), ...lyricRows.filter((r) => r.source === 'store').map((r) => r.family)])];
+  if (elsewhere.length || fetched.length)
+    out(
+      `another machine: ${[elsewhere.length ? `${elsewhere.length} installed famil${elsewhere.length === 1 ? 'y' : 'ies'} must be installed there too (ave fonts install --project ${file} fetches the open ones; or list the files in the project's "fonts")` : '', fetched.length ? `the font store's ${fetched.length} famil${fetched.length === 1 ? 'y is' : 'ies are'} fetched there again when it renders` : ''].filter(Boolean).join('; ')}`,
+    );
   return EXIT.OK;
 }
 

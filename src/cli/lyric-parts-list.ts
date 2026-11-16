@@ -18,6 +18,10 @@ export interface PartsListOptions {
   flag?: string[];
   /** measured coverage (ave lyric try --measure): ">=30", "<10" (percent of the frame) */
   covers?: string;
+  /** a film: say for each part whether random picks of its lyric clips can use it (and why not) */
+  project?: string;
+  /** one lyric clip of that film */
+  clip?: string;
 }
 
 export async function lyricPartsList(args: string[], o: PartsListOptions): Promise<number> {
@@ -41,6 +45,42 @@ export async function lyricPartsList(args: string[], o: PartsListOptions): Promi
   const coversOk = o.covers !== undefined ? coversFilter(o.covers) : null;
   if (o.covers !== undefined && !coversOk) throw new UsageError(`--covers "${o.covers}": write a comparison with a percentage of the frame, e.g. ">=30" or "<10"`);
   const coverOf = (p: { category: string; id: string }) => measured.get(`${p.category}:${p.id}`);
+  // --project: can random picks of each lyric clip of the film use a part, and why not (its part set is off, "deny",
+  // "moods", "allow" — the clip's own fields, read from the file: an invalid film can be looked into too)
+  let pools: Array<{ clip: string; why: (part: string) => string | null }> | null = null;
+  if (o.clip !== undefined && o.project === undefined) throw new UsageError('--clip names a lyric clip of the film given with --project');
+  if (o.project !== undefined) {
+    const fs = await import('node:fs');
+    const { parseJsonc } = await import('../core/jsonc.ts');
+    const { walkInputClips } = await import('../core/validate.ts');
+    const { engineMeta } = await import('../server/lyric-engine.ts');
+    const { engineProject } = await import('../server/lyric-clips.ts');
+    const { partSelection, whyNotRandom } = await import('../server/lyric-select.ts');
+    let input: any;
+    try {
+      input = parseJsonc(fs.readFileSync(o.project, 'utf8'));
+    } catch (e) {
+      throw new UsageError(`--project ${o.project}: ${(e as Error).message}`);
+    }
+    const J = engineMeta(engine).J;
+    const clips = [...walkInputClips(input)].map((x) => x.clip).filter((c: any) => c.type === 'lyricMotion');
+    if (!clips.length) throw new UsageError(`${o.project} has no lyric motion clip ("type": "lyricMotion")`);
+    const chosen = o.clip !== undefined ? clips.filter((c: any) => c.id === o.clip) : clips;
+    if (!chosen.length) throw new UsageError(`no lyric motion clip "${o.clip}" in ${o.project} (${clips.map((c: any) => c.id).join(', ')})`);
+    pools = chosen.map((c: any) => {
+      const proj = { ...J.defaultProject(), ...engineProject(c, input.canvas?.fps ?? 30, '16:9') };
+      const sel = partSelection(J, proj, c.deny, c.moods, c.allow);
+      return { clip: String(c.id ?? '?'), why: (part: string) => whyNotRandom(J, proj, sel, part, { short: true }) };
+    });
+  }
+  /** "random: yes" / "random: no — why" (one clip), "random in 3 of 5 lyric clips (a: why …)" */
+  const randomMark = (p: { category: string; id: string }) => {
+    if (!pools) return '';
+    const res = pools.map((x) => ({ clip: x.clip, why: x.why(`${p.category}:${p.id}`) }));
+    if (pools.length === 1) return res[0].why ? `  random: no — ${res[0].why}` : '  random: yes';
+    const no = res.filter((x) => x.why);
+    return `  random in ${pools.length - no.length} of ${pools.length} lyric clips${no.length ? ` (${no.slice(0, 3).map((x) => `${x.clip}: ${x.why}`).join('; ')}${no.length > 3 ? '; …' : ''})` : ''}`;
+  };
   // a named list for "deny" (@opaque …): its parts in this engine
   const named = args.filter((a) => a.startsWith('@'));
   if (named.length) {
@@ -100,7 +140,8 @@ export async function lyricPartsList(args: string[], o: PartsListOptions): Promi
     return m ? { ...p, covers: m.covers, coversTried: m.n } : p;
   };
   if (o.json) {
-    printJson({ engine: cat.engine, categories: cat.categories, sets: PART_SETS, packs, flags: PART_FLAGS, measured: measured.size, 'lyric-parts': (filtered ? parts : cat.parts).map(withCovers) });
+    const withRandom = <T extends { category: string; id: string }>(p: T) => (pools ? { ...p, random: Object.fromEntries(pools.map((x) => [x.clip, x.why(`${p.category}:${p.id}`) ?? true])) } : p);
+    printJson({ engine: cat.engine, categories: cat.categories, sets: PART_SETS, packs, flags: PART_FLAGS, measured: measured.size, 'lyric-parts': (filtered ? parts : cat.parts).map(withCovers).map(withRandom) });
     return EXIT.OK;
   }
   if (!filtered) {
@@ -114,8 +155,9 @@ export async function lyricPartsList(args: string[], o: PartsListOptions): Promi
     }
     out('');
     out('Every part is in one set: base, extra, extra2, typo, kinetic or horror (typo / kinetic / horror parts of extra2 need both');
-    out('switches; wa marks Japanese motifs in any set). Random picks use a part only when its switches are on ("parts" of the clip;');
-    out('engine defaults: extra off, extra2 off, typo on, kinetic on, horror off, wa on). A pinned part is used whatever the switches.');
+    out('switches; wa marks Japanese motifs in any set). ave switches every set on: random picks may use all of them. A clip turns');
+    out('some off with "sets": { "horror": false } (the engine\'s own editor leaves extra, extra2 and horror off: 457 parts). A pinned');
+    out('part is used whatever the switches. --project <film.json> [--clip <id>]: can random picks of its lyric clips use each part?');
     out('');
     out('  ave list lyric-parts enter                every entrance: id, names (Japanese / English / Chinese), switches, mood tags');
     out('  ave list lyric-parts --search petal       search ids, names, sets and mood tags (also: --search 花)');
@@ -153,7 +195,7 @@ export async function lyricPartsList(args: string[], o: PartsListOptions): Promi
       const set = p.switches.length ? p.switches.join('+') : 'base';
       const m = coverOf(p);
       const extra = [p.pack ? `pack ${p.pack}` : '', ...(p.flags ?? []), m ? `covers ${Math.round(m.covers * 100)} %` : ''].filter(Boolean).join(', ');
-      out(`  ${p.id.padEnd(w)}  ${names}  [${set}${p.byDefault ? '' : ', not picked by default'}]${p.tags.length ? `  ${p.tags.join(' ')}` : ''}${extra ? `  (${extra})` : ''}`);
+      out(`  ${p.id.padEnd(w)}  ${names}  [${set}]${p.tags.length ? `  ${p.tags.join(' ')}` : ''}${extra ? `  (${extra})` : ''}${randomMark(p)}`);
     }
   }
   return EXIT.OK;

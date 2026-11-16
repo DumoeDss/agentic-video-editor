@@ -666,7 +666,7 @@ The same in the file — a line is found by its text (`nth` when it is sung more
   and a transition into the next line, which shows both. A transition replaces the entrance after it:
   to see a pinned `enter`, pin `"transitionOut": "none"` on the line before (`validate` says so).
 - A line's own `"seed"` re-rolls the parts that are not pinned — and usually later lines too (`validate`
-  lists them). Parts of sets switched off in `"parts"` can be pinned all the same.
+  lists them). Every part set is on by default; parts of sets switched off in `"sets"` can be pinned all the same.
 
 ## lyric-over-art — lyrics over an illustration or a light picture
 

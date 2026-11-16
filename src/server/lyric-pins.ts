@@ -79,9 +79,10 @@ export function idProblem(J: any, k: CatKey, id: string): string | null {
   return `unknown ${c.en} "${id}"${near.length ? `; closest: ${near.map((x) => named(J, k, x)).join(', ')}` : ''}${NONE_OK[k] ? `, or "none"` : ''} — ave list lyric-parts ${k} --search ${JSON.stringify(id.slice(0, 4))}`;
 }
 
-const SET_LABEL: Record<string, string> = { extra: '追加分 (extra)', extra2: '追加分2 (extra2)', wa: '和風 (wa)', typo: '文字PV系 (typo)', kinetic: 'キネティック (kinetic)', horror: 'ホラー (horror)' };
+/** "追加分2 (extra2)" … — the engine's part sets by their own names and their switches */
+export const SET_LABEL: Record<string, string> = { extra: '追加分 (extra)', extra2: '追加分2 (extra2)', wa: '和風 (wa)', typo: '文字PV系 (typo)', kinetic: 'キネティック (kinetic)', horror: 'ホラー (horror)' };
 
-/** The part sets ("parts" switches) a part belongs to that are off in this project, or [] */
+/** The part sets ("sets" switches of the clip) a part belongs to that are off in this project, or [] */
 export function closedSets(J: any, project: any, k: CatKey, id: string): string[] {
   const d = regOf(J, k)[id];
   if (!d || !J.randomOk || J.randomOk(project, catOf(k)!.group, id)) return [];
@@ -200,7 +201,7 @@ export function resolvePins(
             issues.push({
               path: p,
               severity: 'note',
-              message: `${named(J, k, String(id))} belongs to ${closed.map((s) => SET_LABEL[s] ?? s).join(' and ')}, switched off for random picks ("parts"): a pinned part is used anyway — the switches only limit what the engine picks at random`,
+              message: `${named(J, k, String(id))} belongs to ${closed.map((s) => SET_LABEL[s] ?? s).join(' and ')}, switched off for random picks ("sets"): a pinned part is used anyway — the switches only limit what the engine picks at random`,
             });
         });
       }

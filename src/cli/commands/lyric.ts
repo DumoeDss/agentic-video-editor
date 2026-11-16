@@ -19,7 +19,7 @@ import { EXIT, UsageError, err, out, parse, parseFrames, printIssues, printJson,
 export const usage =
   'ave lyric show <project.json> [--clip <id>] [--line <n|text>]… [--time <t>]… [--json]\n' +
   '       ave lyric pin <project.json> [--clip <id>] (--line <n|text>… | --all) [<category>=<id> …] [--shot <k>] [--only <category,…>] [--json]\n' +
-  '       ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>] [--json]\n' +
+  '       ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>] [--json]   (--all without --clip: every lyric clip)\n' +
   '       ave lyric try <project.json> (--line <n|text> | --time <t>) --parts <category | category:pattern | id | @list>… [--random N] [--frames hold|all] [--rest film|plain|random] [--measure] -o <sheet.png>\n' +
   '  categories: layout enter hold exit decor treatment background camera effect transition (= the field "transitionOut")\n' +
   '  shots of a line: single=true (one shot), cuts=<n> (exactly n, no recap), starts=<s,s,…> (where shots 2, 3, … start, seconds into the line); =none removes\n' +
@@ -168,7 +168,7 @@ async function show(argv: string[]): Promise<number> {
   const result = clips.map((c) => {
     const parts = partsOf(c);
     const sel = values.line?.length ? new Set(selectLines(parts, values.line)) : null;
-    return { clip: c.id, start: c.start, look: c.props.look ?? 'noir', seed: c.props.seed ?? 1, engine: p.lyricEngine?.version ?? null, lines: parts.filter((x) => !sel || sel.has(x.line)) };
+    return { clip: c.id, start: c.start, look: c.props.look ?? 'noir', seed: c.props.seed ?? 1, engine: p.lyricEngine?.version ?? null, picks: (c.props.lyricInfo?.picks ?? []) as Array<{ severity: string; message: string }>, lines: parts.filter((x) => !sel || sel.has(x.line)) };
   });
   if (values.json) {
     printJson({ ok: true, file: l.file, clips: result });
@@ -177,6 +177,8 @@ async function show(argv: string[]): Promise<number> {
   for (const r of result) {
     const all = partsOf(clips.find((c) => c.id === r.clip)!);
     out(`lyric clip "${r.clip}" (starts ${fmt(r.start)}) — look ${r.look}, seed ${r.seed}, JIZURA ${r.engine}: ${all.filter((x) => !x.interlude).length} lines, ${all.reduce((n, x) => n + x.shots.length, 0)} shots. Times are clip times; * = pinned ("lines")`);
+    // what the clip names that random picks can never use (validate says the same)
+    for (const pk of r.picks) out(`  ${pk.severity}: ${pk.message}`);
     for (const lp of r.lines) {
       const tag = [lp.count > 1 ? `nth ${lp.nth} of ${lp.count}` : '', lp.entry !== null ? `lines[${lp.entry}]` : '', lp.seed ? `seed ${lp.seed}` : ''].filter(Boolean).join(', ');
       out(`#${lp.n}  ${fmt(lp.start)}–${fmt(lp.end)}  ${lp.interlude ? '(interlude)' : lp.text}${tag ? `  [${tag}]` : ''}`);
@@ -245,6 +247,32 @@ async function pinCmd(argv: string[], remove: boolean): Promise<number> {
   if (shot !== undefined && !(shot >= 0)) throw new UsageError('--shot is 1, 2, … (ave lyric show numbers the shots)');
   const l = await load(file, !!values.json);
   if (!l) return EXIT.INVALID;
+  // unpin --all without --clip: every lyric clip of the film (a film copied from another project, a fresh start)
+  if (remove && values.all && !values.clip && lyricClips(l.project).length > 1) {
+    const only = catList(values.only);
+    const ops: EditOp[] = [];
+    const touched: string[] = [];
+    for (const c of lyricClips(l.project)) {
+      const before = c.props.lines as LineEntry[] | undefined;
+      if (!before?.length) continue;
+      const parts = partsOf(c);
+      const after = only ? unpin(before, parts, parts.filter((p) => !p.interlude).map((p) => p.line), only) : [];
+      const o = linesOps(before, after, c.jsonPath) as EditOp[];
+      if (o.length) {
+        ops.push(...o);
+        touched.push(c.id);
+      }
+    }
+    if (!ops.length) {
+      if (values.json) printJson({ ok: true, file: l.file, clips: [], changed: 0 });
+      else out(`${l.file}: nothing to change (no lyric clip has pinned lines${only ? ` in ${only.join(', ')}` : ''})`);
+      return EXIT.OK;
+    }
+    const r = await write(l, ops);
+    if (values.json) printJson({ ok: true, file: l.file, clips: touched, linesChanged: r.changed });
+    else out(`${l.file}: unpinned ${only ? only.join(', ') : 'everything'} — every line of ${touched.length} lyric clip${touched.length === 1 ? '' : 's'} (${touched.join(', ')}; ${r.changed} line${r.changed === 1 ? '' : 's'} of the file changed)`);
+    return EXIT.OK;
+  }
   const c = pickClip(l.project, values.clip);
   const parts = partsOf(c);
   const targets = values.all ? parts.filter((p) => !p.interlude).map((p) => p.line) : selectLines(parts, values.line!);

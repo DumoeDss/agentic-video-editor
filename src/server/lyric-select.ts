@@ -7,11 +7,11 @@
 //   range    only the lines that start in the clip's own time ("clip"), a time span, or a span of lines
 // deny / moods go to the engine as its own "enabled" map (what its random picks may use); schemes and
 // range are ave's own step on the engine's plan (src/core/lyric-parts.ts applyPlanPatch).
-import { CAT_KEYS, catOf, type CatKey } from '../core/lyric-parts.ts';
+import { CAT_KEYS, catOf, type CatKey, type LineParts } from '../core/lyric-parts.ts';
 import { ALLOW_LISTS, DENY_LISTS } from '../core/lyric-deny-lists.ts';
 import { didYouMean } from '../core/strings.ts';
 import { fmtStamp } from '../core/lyrics.ts';
-import type { PinIssue } from './lyric-pins.ts';
+import { closedSets, SET_LABEL, type PinIssue } from './lyric-pins.ts';
 
 const regOf = (J: any, k: CatKey): Record<string, any> => J.registry(catOf(k)!.group) ?? {};
 const idsOf = (J: any, k: CatKey): string[] => (J.order(catOf(k)!.group) as string[]).filter((x) => regOf(J, k)[x] && !regOf(J, k)[x].special);
@@ -51,6 +51,8 @@ export interface Selection {
   enabled: Record<string, Record<string, false>> | null;
   /** "category:id" of every part switched off */
   off: Set<string>;
+  /** why a part of `off` is out of random picks: in "deny", not of the "moods", not in "allow" */
+  why: Map<string, string>;
   issues: PinIssue[];
 }
 
@@ -58,22 +60,48 @@ export interface Selection {
 export const allowTargets = (J: any, item: string) => denyTargets(J, item, ALLOW_LISTS, 'allow');
 
 /** The plain part of each category: what the engine uses when nothing else is left (an allow list may name it). */
-const PLAIN: Partial<Record<CatKey, string>> = { layout: 'center', enter: 'cut', hold: 'still', exit: 'cut', decor: 'none', treatment: 'none', background: 'none', camera: 'push', effect: 'none', transition: 'none' };
+export const PLAIN: Partial<Record<CatKey, string>> = { layout: 'center', enter: 'cut', hold: 'still', exit: 'cut', decor: 'none', treatment: 'none', background: 'none', camera: 'push', effect: 'none', transition: 'none' };
 
-/** The parts random picks may not use, from "deny", "moods" and "allow". */
+/** Categories whose plain part, drawn for every shot when nothing is left, is a visible fallback (an error then). */
+const HARD_PLAIN = new Set<CatKey>(['layout', 'enter', 'exit', 'hold', 'camera']);
+
+const setsOn = (sets: string[]) => `"sets": { ${sets.map((s) => `"${s}": true`).join(', ')} }`;
+
+/** Why random picks of this clip can never use a part ("category:id"), or null: its part set off, "deny", "moods", "allow". */
+export function whyNotRandom(J: any, project: any, sel: Pick<Selection, 'why'>, part: string, opts: { short?: boolean } = {}): string | null {
+  const [k, id] = part.split(':') as [CatKey, string];
+  const closed = closedSets(J, project, k, id);
+  if (closed.length) {
+    const labels = closed.map((s) => SET_LABEL[s] ?? s).join(' and ');
+    return opts.short ? `part set${closed.length > 1 ? 's' : ''} ${labels} off` : `its part set${closed.length > 1 ? 's' : ''} ${labels} ${closed.length > 1 ? 'are' : 'is'} off (${setsOn(closed)} switches ${closed.length > 1 ? 'them' : 'it'} on)`;
+  }
+  const w = sel.why.get(part) ?? null;
+  // short: 'in "deny"', 'not of the moods pop, graphic', 'not in "allow"'
+  return w && opts.short ? w.replace(/^it is (in "deny").*$/, '$1').replace(/^it has none of the clip's moods \(([^;]+);.*$/, 'not of the moods $1') : w;
+}
+
+/** The parts random picks may not use, from "deny", "moods" and "allow"; what "allow" names that they can never use. */
 export function partSelection(J: any, project: any, deny: string[] | undefined, moods: string[] | undefined, allow?: string[]): Selection {
   const issues: PinIssue[] = [];
   const off = new Set<string>();
+  const why = new Map<string, string>();
   // allow: in every category an entry names, only the named parts stay (the plain part of a category may be
   // named: "decor:none" = no decorations at random)
   const plainOnly = new Set<CatKey>();
+  /** categories whose plain part "allow" names: drawing it for every shot is what was asked for */
+  const plainNamed = new Set<CatKey>();
+  const allowed: Array<{ i: number; item: string; parts: string[] }> = [];
+  const keep = new Map<CatKey, Set<string>>();
   if (allow?.length) {
-    const keep = new Map<CatKey, Set<string>>();
     allow.forEach((item, i) => {
       const r = allowTargets(J, item);
       const plain = /^(\w+):(\w+)$/.exec(item);
       if (plain && PLAIN[plain[1] as CatKey] === plain[2]) {
-        keep.set(plain[1] as CatKey, keep.get(plain[1] as CatKey) ?? new Set());
+        const k = plain[1] as CatKey;
+        const ids = keep.get(k) ?? keep.set(k, new Set()).get(k)!;
+        // a real part ("layout:center", "camera:push") joins the pool; "decor:none" leaves the category empty on purpose
+        if (idsOf(J, k).includes(plain[2])) ids.add(plain[2]);
+        plainNamed.add(k);
         return;
       }
       if (item.startsWith('@') && !r.error) {
@@ -85,6 +113,7 @@ export function partSelection(J: any, project: any, deny: string[] | undefined, 
       }
       if (r.error) return issues.push({ path: ['allow', i], severity: 'error', message: r.error });
       if (!r.parts.length && !item.startsWith('@')) return issues.push({ path: ['allow', i], severity: 'warning', message: `"${item}" matches no part (ave list lyric-parts --search …)` });
+      allowed.push({ i, item, parts: r.parts });
       for (const p of r.parts) {
         const [k, id] = p.split(':') as [CatKey, string];
         (keep.get(k) ?? keep.set(k, new Set()).get(k)!).add(id);
@@ -92,7 +121,11 @@ export function partSelection(J: any, project: any, deny: string[] | undefined, 
     });
     for (const [k, ids] of keep) {
       if (!ids.size) plainOnly.add(k);
-      for (const id of idsOf(J, k)) if (!ids.has(id)) off.add(`${k}:${id}`);
+      for (const id of idsOf(J, k))
+        if (!ids.has(id)) {
+          off.add(`${k}:${id}`);
+          why.set(`${k}:${id}`, 'not in "allow"');
+        }
     }
   }
   (deny ?? []).forEach((item, i) => {
@@ -102,7 +135,10 @@ export function partSelection(J: any, project: any, deny: string[] | undefined, 
       const near = CAT_KEYS.flatMap((k) => idsOf(J, k));
       return issues.push({ path: ['deny', i], severity: 'warning', message: `"${item}" matches no part${item.includes('*') ? '' : didYouMean(item.replace(/^\w+:/, ''), near)} (ave list lyric-parts --search …)` });
     }
-    for (const p of r.parts) off.add(p);
+    for (const p of r.parts) {
+      if (!off.has(p) || why.get(p) === 'not in "allow"') why.set(p, `it is in "deny" (deny[${i}] ${JSON.stringify(item)})`);
+      off.add(p);
+    }
   });
   if (moods?.length) {
     const all = moodsOf(J);
@@ -113,23 +149,101 @@ export function partSelection(J: any, project: any, deny: string[] | undefined, 
         for (const id of idsOf(J, k)) {
           const tags: string[] = regOf(J, k)[id].tags ?? [];
           // parts without mood tags (the plain cut, none) stay
-          if (tags.length && !tags.some((t) => moods.includes(t))) off.add(`${k}:${id}`);
+          if (tags.length && !tags.some((t) => moods.includes(t))) {
+            const p = `${k}:${id}`;
+            if (!off.has(p) || why.get(p) === 'not in "allow"') why.set(p, `it has none of the clip's moods (${moods.join(', ')}; its own: ${tags.join(', ')})`);
+            off.add(p);
+          }
         }
   }
-  if (!off.size) return { enabled: null, off, issues };
-  const enabled: Record<string, Record<string, false>> = {};
+  // what "allow" names that random picks can never use here: each entry, with what keeps it out and how to let it in
+  const out = (p: string) => (off.has(p) && why.get(p) !== 'not in "allow"') || !J.randomOk || !J.randomOk(project, catOf(p.split(':')[0])!.group, p.split(':')[1]);
+  for (const a of allowed) {
+    const lost = a.parts.filter(out);
+    if (!lost.length) continue;
+    const isOne = a.parts.length === 1;
+    if (isOne) {
+      issues.push({ path: ['allow', a.i], severity: 'warning', message: `random picks: ${JSON.stringify(a.item)} is never drawn at random here — ${whyNotRandom(J, project, { why }, lost[0])}` });
+      continue;
+    }
+    // a pattern or a list: grouped by reason
+    const groups = new Map<string, string[]>();
+    for (const p of lost) {
+      const [k, id] = p.split(':') as [CatKey, string];
+      const closed = closedSets(J, project, k, id);
+      const r = closed.length ? `part set${closed.length > 1 ? 's' : ''} ${closed.map((s) => SET_LABEL[s] ?? s).join(' and ')} off (${setsOn(closed)})` : (why.get(p) ?? '').replace(/^it is /, '').replace(/^it has /, 'with ');
+      const ids = groups.get(r) ?? groups.set(r, []).get(r)!;
+      ids.push(a.parts.some((x) => x !== p && x.endsWith(`:${id}`)) ? p : id);
+    }
+    const list = [...groups].map(([r, ids]) => `${r}: ${ids.slice(0, 12).join(', ')}${ids.length > 12 ? `, … (${ids.length})` : ''}`).join('; ');
+    issues.push({ path: ['allow', a.i], severity: 'warning', message: `random picks: ${JSON.stringify(a.item)}: ${lost.length} of its ${a.parts.length} parts are never drawn at random here — ${list}` });
+  }
+  const enabled: Record<string, Record<string, false>> | null = off.size ? {} : null;
   for (const p of off) {
     const [k, id] = p.split(':') as [CatKey, string];
-    (enabled[catOf(k)!.group] ??= {})[id] = false;
+    (enabled![catOf(k)!.group] ??= {})[id] = false;
   }
   // a category with nothing left for random picks: the engine falls back to its plain part (on purpose when an
-  // allow list names only the plain part)
+  // allow list names only the plain part) — for a layout, an entrance, an exit, a hold, a camera that is an error
   for (const k of CAT_KEYS) {
     const g = catOf(k)!.group;
     const left = idsOf(J, k).filter((id) => !off.has(`${k}:${id}`) && (!J.randomOk || J.randomOk(project, g, id)) && !(k === 'treatment' && id === 'none') && !(k === 'background' && id === 'none'));
-    if (!left.length && !plainOnly.has(k)) issues.push({ path: [deny?.length ? 'deny' : allow?.length ? 'allow' : 'moods'], severity: 'warning', message: `no ${catOf(k)!.en} is left for random picks (with the "parts" switches of this clip): the engine uses "${PLAIN[k]}" for every shot` });
+    if (left.length || plainOnly.has(k) || plainNamed.has(k)) continue;
+    const named = allowed.flatMap((a) => a.parts.filter((p) => p.startsWith(`${k}:`)));
+    const whyNamed = named.slice(0, 6).map((p) => `${p.split(':')[1]} (${whyNotRandom(J, project, { why }, p) ?? '?'})`);
+    const hard = HARD_PLAIN.has(k);
+    issues.push({
+      path: [named.length ? 'allow' : deny?.length ? 'deny' : moods?.length ? 'moods' : 'sets'],
+      severity: hard ? 'error' : 'warning',
+      message:
+        `random picks: no ${catOf(k)!.en} is left for random picks: the engine would draw "${PLAIN[k]}" for every shot — ` +
+        (named.length ? `"allow" names ${whyNamed.join(', ')}${named.length > 6 ? `, … (${named.length})` : ''}` : `"deny", "moods" and the part sets leave nothing`) +
+        `. Switch the set on ("sets"), take the parts out of "deny" / "moods", or allow others${hard ? ` ("${k}:${PLAIN[k]}" in "allow" if "${PLAIN[k]}" for every shot is what you want)` : ''}`,
+    });
   }
-  return { enabled, off, issues };
+  return { enabled, off, why, issues };
+}
+
+/**
+ * Shots drawn with the plain layout ("center") although random picks of this clip may not use it: none of the
+ * layouts they may use takes a line that long (each layout says how many characters it takes). One warning per
+ * clip, or null. (A category left with nothing at all is partSelection's error.)
+ */
+export function layoutFallbacks(J: any, project: any, sel: Selection, parts: LineParts[], path: Array<string | number>): PinIssue | null {
+  if (!sel.off.has('layout:center')) return null;
+  const pool = idsOf(J, 'layout').filter((id) => !sel.off.has(`layout:${id}`) && (!J.randomOk || J.randomOk(project, 'layout', id)));
+  if (!pool.length) return null;
+  const hits: Array<{ n: number; k: number; chars: number }> = [];
+  for (const l of parts) {
+    if (l.interlude) continue;
+    l.shots.forEach((s, k) => {
+      if (s.layout === 'center' && !s.pinned.includes('layout')) hits.push({ n: l.n, k, chars: [...String(s.text ?? '').replace(/\s+/g, '')].length });
+    });
+  }
+  if (!hits.length) return null;
+  // what each layout of the pool takes ("up to 12", "2–16" characters)
+  const takes = (id: string) => {
+    const L = J.LAYOUTS?.[id];
+    if (!L?.fits) return 'any length';
+    let lo = 0;
+    let hi = 0;
+    for (let n = 1; n <= 60; n++)
+      if (L.fits(n)) {
+        if (!lo) lo = n;
+        hi = n;
+      }
+    return hi >= 60 ? (lo > 1 ? `${lo} or more` : 'any length') : lo > 1 ? `${lo}–${hi}` : `up to ${hi}`;
+  };
+  const desc = `${pool.slice(0, 6).map((id) => `${id}: ${takes(id)}`).join(', ')}${pool.length > 6 ? `, … (${pool.length})` : ''}`;
+  const one = hits.length === 1;
+  const where = hits.slice(0, 8).map((h) => `line #${h.n} (shot ${h.k + 1}${one ? '' : `, ${h.chars} characters`})`).join(', ') + (hits.length > 8 ? `, … (${hits.length})` : '');
+  return {
+    path,
+    severity: 'warning',
+    message: one
+      ? `random picks: ${where} is drawn with "center": none of the layouts random picks may use here takes a line of ${hits[0].chars} characters (${desc})`
+      : `random picks: ${hits.length} shots are drawn with "center" — ${where}: none of the layouts random picks may use here takes lines that long (${desc})`,
+  };
 }
 
 const lum = (J: any, c: string) => (J.lum ? J.lum(c) : 0.5);
@@ -166,7 +280,7 @@ export type RangeSpec = 'clip' | { from?: number; to?: number; fromLine?: number
  * time = clip time + offset). Lines that start in the range are shown to their end; a line that ends after
  * the clip is cut there (warned, with the fix).
  */
-export function rangeKeep(plan: any, spec: RangeSpec | undefined, offset: number, duration: number, frame = 0): { keep: { lines: number[]; title: boolean } | null; issues: PinIssue[] } {
+export function rangeKeep(plan: any, spec: RangeSpec | undefined, offset: number, duration: number, frame = 0, ignore: number | null = null): { keep: { lines: number[]; title: boolean } | null; issues: PinIssue[] } {
   const issues: PinIssue[] = [];
   if (spec === undefined) return { keep: null, issues };
   const lines = Array.from(plan.lines as ArrayLike<any>);
@@ -194,7 +308,8 @@ export function rangeKeep(plan: any, spec: RangeSpec | undefined, offset: number
     inRange = (l) => l.start >= a - 1e-6 && l.start < b - 1e-6;
     title = 0.1 >= a && 0.1 < b;
   }
-  const keep = lines.map((l, i) => (inRange(l, i) ? i : -1)).filter((i) => i >= 0);
+  // `ignore`: a line ave added that is never shown (the end of the last line, "lastLineEnd")
+  const keep = lines.map((l, i) => (i !== ignore && inRange(l, i) ? i : -1)).filter((i) => i >= 0);
   if (!keep.length) issues.push({ path: ['range'], severity: 'warning', message: 'no lyric line starts in this range: the clip shows no lyrics' });
   // a line kept but running past the clip's end is cut there (by more than a frame: a clip ends on a whole frame,
   // a line where the next one starts — between two frames). What counts is the line's own shots: in a long gap

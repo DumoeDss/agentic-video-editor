@@ -81,7 +81,10 @@ test('fonts: a missing text font is a warning, a font only this machine has is a
   assert.ok(j.fonts.some((f: any) => f.name === fam.name && f.files.length >= 1));
   const pr = spawnSync(process.execPath, ['ave.mjs', 'fonts', '--project', file], { encoding: 'utf8', windowsHide: true });
   assert.equal(pr.status, 0, pr.stderr);
-  assert.match(pr.stdout, /"No Such Font 42" {2}— MISSING/);
-  assert.ok(pr.stdout.includes(`"${fam.name}"  — installed on this machine only`), pr.stdout);
+  // the status first, at a glance; a legend; what another machine needs on a line of its own
+  assert.match(pr.stdout, /^ {2}\[MISSING\] +"No Such Font 42"$/m);
+  assert.ok(pr.stdout.split('\n').some((l) => /^ {2}\[ok, installed\] +"/.test(l) && l.endsWith(`"${fam.name}"`)), pr.stdout);
+  assert.match(pr.stdout, /^ {2}\[MISSING\]: not installed, not in the project, not fetched: a fallback font is drawn$/m);
+  assert.match(pr.stdout, /^another machine: 1 installed family must be installed there too/m);
   fs.rmSync(dir, { recursive: true, force: true });
 });

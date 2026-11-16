@@ -66,8 +66,9 @@ Besides the [common fields of visual clips](schema.md#common-fields-of-visual-cl
 | `unify` | bool | `false` | 統一感: one look per section, repeated lines shown the same way, the `!` line becomes a big hit, morphs ([what a morph looks like](#unify-morphs)) |
 | `centerFree`, `centerDir` | bool, `"tb"`/`"lr"` | `false`, `"tb"` | keep the centre free: lyrics in side bands |
 | `title`, `artist` | string | – | a title card before the first line (when there is room) |
-| `parts` | `{ extra, extra2, wa, typo, kinetic, horror }` (bools) | engine defaults | part sets random picks may use |
-| `fx` | `{ motion, glitch, chroma, decor, density, texture, bgSwitch }` 0…1, `flash` bool, `koma` 0/6/8/12/24, `hud` `"auto"`/`"on"`/`"off"`, `hideNo`, `hideTime` | engine defaults (.7 .55 .7 .5 .55 .6 .35, 12) | amounts; `koma` = drawings per second of the motion (0 = every frame) |
+| `sets` | `{ extra, extra2, wa, typo, kinetic, horror }` (bools) | all `true` | the engine's part sets random picks may use: every one is on; `false` switches one off ([Part sets](#part-sets)). The old name `parts` is still read (`sets` wins) |
+| `lastLineEnd` | seconds (lyric time) | an end mark, else the engine's guess | until when the last line is sung: the engine shows it until then ([The last line](#the-last-line)) |
+| `fx` | `{ motion, glitch, chroma, decor, density, texture, bgSwitch }` 0…1, `flash` bool, `koma` 0/6/8/12/24, `hud` `"auto"`/`"on"`/`"off"`, `hideNo`, `hideTime` | engine defaults (.7 .55 .7 .5 .55 .6 .35, 12) | amounts; `koma` = drawings per second of the motion (0 = every frame); `decor` = how many decorations (0 = none; also how often treatments and background graphics come); `hud`: the engine's HUD frame (title, REC, counter; `auto` = as the style says); `hideNo`: decorative numbers layouts and decorations add (`No.01`, `#03`, `LIVE 16`); `hideTime`: decorative times (`00:12.34`) — numbers and times of the lyrics stay. What a layout draws as part of itself (`poster`'s disc and rule) has no switch: pin another layout or deny it |
 | `timing` | `{ lineScale, start }` | – | lines without a time stamp: length factor, and the first line's time |
 | `beatSync` | bool | `false` | beat-driven parts follow the project's beats: its beat map `"beats"` (every beat where it really is — `ave beats <song> --project`), or else its fixed grid (`bpm` / `beatOffset`) |
 | `colors` | `{ bg, fg, sub, accent, ghostA, ghostB }` | – | colour overrides of the style |
@@ -118,6 +119,22 @@ They are not problems: `validate` names them in one note (stderr after the `ok` 
 ```
 note: tracks[0].clips[0].lyricsFile: song.lrc left out, not lyrics: 3 JSON lines (lines 1–3); 8 bare time stamps (lines 15, 20, 29, …) — …
 ```
+
+### The last line
+
+The engine gives every line the time until the next one; the **last** line has no next one, and the engine
+gives it a length from its characters (`0.8 s + 0.17 s` a character, 1.5–5.2 s: 2.5 s for 10) — often shorter
+than it is sung, so its words leave the screen while the voice still holds the note. Two ways to say when it
+ends:
+
+- an **end mark** after the last line in the lyrics, as music players write it: `[04:07.39]-` (or a bare time
+  stamp `[04:07.39]`). It is used as the end of the last line (`validate` says so in a note);
+- the clip's **`"lastLineEnd"`** (lyric time, like the stamps), which wins over an end mark.
+
+ave ends the last line there by giving the engine an interlude line at that time (the engine's own syntax),
+which it then leaves out of the plan: the lines before it are planned exactly as without it. The engine still
+shows a line at most `max(3.6 s, 0.5 s a character + 1.2 s)` from its start. Needs the last line to have a time
+stamp of its own; a time before the line starts is named and left out.
 
 Lines without a time stamp get estimated times (between the stamped lines around them; ~1–5 s by
 length). Problems are reported with the line number (of the file for `lyricsFile`):
@@ -194,10 +211,34 @@ warning: tracks[1].clips[0].lines[0].enter: line #3 at 00:04.80 shot 1: the entr
 note: tracks[1].clips[0].lines[1].layout: "hrCctv" (監視モニター) belongs to ホラー (horror), switched off for random picks ("parts"): a pinned part is used anyway — the switches only limit what the engine picks at random
 ```
 
-**Part sets.** Every part is in one set — base, extra (追加分), extra2 (追加分2), typo (文字PV系), kinetic
-(キネティック), horror (ホラー); wa (和風) marks Japanese motifs in any set; typo / kinetic / horror parts of
-extra2 need both switches. The `"parts"` switches of the clip only decide what the engine picks **at
-random**; a pinned part is always used (the engine's per-line override), and `validate` says so in a note.
+### Part sets
+
+Every part is in one set — base, extra (追加分), extra2 (追加分2), typo (文字PV系), kinetic (キネティック), horror
+(ホラー); wa (和風) marks Japanese motifs in any set; typo / kinetic / horror parts of extra2 need both switches.
+In JIZURA 0.13.0:
+
+| category | parts | base | extra | extra2 | typo | kinetic | horror | wa (of them) |
+|---|---|---|---|---|---|---|---|---|
+| layout | 364 | 72 | 68 | 135 | 33 | 29 | 27 | 28 |
+| enter | 251 | 53 | 47 | 99 | 17 | 19 | 16 | 11 |
+| hold | 102 | 26 | 12 | 35 | 9 | 11 | 9 | 5 |
+| exit | 221 | 47 | 39 | 88 | 16 | 16 | 15 | 9 |
+| decor | 260 | 60 | 55 | 100 | 16 | 12 | 17 | 23 |
+| treatment | 122 | 25 | 27 | 45 | 9 | 7 | 9 | 6 |
+| background | 130 | 25 | 37 | 46 | 6 | 6 | 10 | 8 |
+| camera | 71 | 16 | 12 | 23 | 4 | 10 | 6 | 3 |
+| effect | 138 | 32 | 34 | 51 | 6 | 6 | 9 | 6 |
+| transition | 56 | 0 | 20 | 20 | 5 | 6 | 5 | 3 |
+| **all** | **1,715** | **356** | **351** | **642** | **121** | **122** | **123** | **102** |
+
+(typo, kinetic and horror count their parts of extra2 too: 71 each.) **ave switches every set on**: random
+picks may use all 1,715 parts (minus the engine's 8 built-in screen effects, which it fires itself). The
+engine's own editor leaves extra, extra2 and horror off — random picks there use 457 parts — a choice of its
+editor (a first start looks like its first version; horror is a genre), not a technical one: no set is tied
+to a language or slower. Switch sets off per clip with `"sets": { "horror": false }`. The switches only decide
+what the engine picks **at random**; a pinned part is always used (the engine's per-line override), and
+`validate` says so in a note. `ave list lyric-parts --project film.json [--clip <id>]` marks for every part
+whether random picks of that clip can use it, and why not.
 
 ### What a pin changes
 
@@ -340,9 +381,9 @@ parts some later lines too: `validate` names them, as for a line's own `seed`.
 
 ## Choosing what the engine picks
 
-Without them a clip draws from all of the engine's parts. Four clip fields steer its random picks — for a
-section, a mood, a picture (try parts on it first: `ave lyric try`); pinned parts (`lines`) are used whatever
-they say.
+Without them a clip draws from all of the engine's parts (every [part set](#part-sets) on). Four clip fields
+steer its random picks — for a section, a mood, a picture (try parts on it first: `ave lyric try`); `sets`
+switches whole part sets off; pinned parts (`lines`) are used whatever they say.
 
 ```jsonc
 { "id": "lyric", "type": "lyricMotion", "start": 0, "duration": 60, "lyricsFile": "song.lrc", "look": "sakura",
@@ -352,7 +393,8 @@ they say.
 ```
 
 **`deny`** — parts random picks must not use, given to the engine as its own "enabled" map (what its random
-picks may use; a category with nothing left falls back to its plain part — `validate` warns). An entry is
+picks may use; a category with nothing left falls back to its plain part — see [Random picks: what is
+named](#random-picks-what-is-named)). An entry is
 a part id (in every category that has it: `"cut"` is an entrance and an exit), `"<category>:<pattern>"` with
 `*` for anything (`"layout:kn*"`, `"decor:*Bubble*"`), `"*:<pattern>"` (every category), or a named list:
 
@@ -371,9 +413,9 @@ unless a clip names it.
 
 **`allow`** — the other way round: random picks only from these parts, in each category an entry names
 (the categories it does not name stay as they are). Same entries as `deny` (ids, `"<category>:<pattern>"`,
-`"*:<pattern>"`) and one named list. `deny` and `moods` still apply on top, and a category left with
-nothing falls back to its plain part (`validate` warns — unless the plain part is the only one you allowed:
-`"effect:none"` is how to say "no effects").
+`"*:<pattern>"`) and one named list. `deny`, `moods` and the part sets still apply on top, and a category left
+with nothing falls back to its plain part (named, see below — unless the plain part is one you allowed:
+`"effect:none"` is how to say "no effects", `"layout:center"` puts the plain layout into the pool).
 
 | list | what | in 0.13.0 |
 |---|---|---|
@@ -394,6 +436,27 @@ picture under a text layer); `"light-text"`: light text on a dark background; `[
 Each cut keeps the engine's pick of scheme, mapped into the allowed ones (ave's step on the plan: the
 engine has no such setting). Some styles have no dark-text scheme (crimson, hud, transit, mono…): `validate`
 warns and lists the style's schemes; pick another look, or set the text colour with `"colors": { "fg": … }`.
+
+### Random picks: what is named
+
+What a clip names that its random picks can **never** use is said by `validate` (and `ave lyric show`, `ave lyric
+try`, the storyboard's `apply`), each message starting with `random picks:` — which id, kept out by what, how to
+let it in:
+
+```
+warning: tracks[1].clips[0].allow[0]: random picks: "layout:xdSlowSpread" is never drawn at random here — its part set 追加分2 (extra2) is off ("sets": { "extra2": true } switches it on)
+warning: tracks[1].clips[0].allow[2]: random picks: "layout:xd*": 30 of its 30 parts are never drawn at random here — part set 追加分2 (extra2) off ("sets": { "extra2": true }): xdTide, xdKaraoke, …
+warning: tracks[1].clips[0].allow[1]: random picks: "layout:poster" is never drawn at random here — it is in "deny" (deny[1] "layout:poster")
+warning: tracks[1].clips[0].allow[0]: random picks: "layout:xdSlowSpread" is never drawn at random here — it has none of the clip's moods (pop; its own: calm, emotional, editorial)
+error: tracks[1].clips[0].allow: random picks: no layout is left for random picks: the engine would draw "center" for every shot — "allow" names xdSlowSpread (its part set 追加分2 (extra2) is off …). Switch the set on ("sets"), take the parts out of "deny" / "moods", or allow others ("layout:center" in "allow" if "center" for every shot is what you want)
+warning: tracks[1].clips[0].allow: random picks: 2 shots are drawn with "center" — line #3 (shot 1, 9 characters), line #4 (shot 1, 10 characters): none of the layouts random picks may use here takes lines that long (huge: up to 8)
+```
+
+A category left with **nothing** is an **error** when its plain part is something you would see on every shot —
+a layout (`center`), an entrance or exit (`cut`), a hold (`still`), a camera (`push`) — and a warning for the
+others (no decoration, treatment, background, effect or transition is a normal state). A layout depends on the
+line's length too (each says how many characters it takes: `huge` up to 8, `tile` up to 12, `poster` up to
+16): the shots of lines no layout of the pool takes are drawn with `center`, named in one warning per clip.
 
 ## Several lyric clips in a row
 

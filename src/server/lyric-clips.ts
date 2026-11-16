@@ -18,8 +18,8 @@ import { installedFamilies } from './system-fonts.ts';
 import { missingFontHint, provideFamilies } from './font-attach.ts';
 import { storeFamily } from './font-store.ts';
 import { resolvePins, type PinIssue, type Resolved } from './lyric-pins.ts';
-import { partSelection, rangeKeep, schemeSubset } from './lyric-select.ts';
-import { applyPlanPatch, type LineParts, type PlanPatch } from '../core/lyric-parts.ts';
+import { layoutFallbacks, partSelection, rangeKeep, schemeSubset } from './lyric-select.ts';
+import { SETS_ON, applyPlanPatch, type LineParts, type PlanPatch } from '../core/lyric-parts.ts';
 
 export const LYRIC_TYPE = 'lyricMotion';
 
@@ -65,7 +65,8 @@ export function engineProject(c: any, fps: number, aspect: string): Record<strin
     fps,
     keyBg: 'off',
   };
-  for (const [k, v] of Object.entries(c.parts ?? {})) p[k] = v;
+  // the part sets: every one on (ave's default), then the clip's switches ("sets"; the old name "parts")
+  for (const [k, v] of Object.entries({ ...SETS_ON, ...(c.parts ?? {}), ...(c.sets ?? {}) })) p[k] = v;
   if (c.fx) p.fx = { ...c.fx, ...(c.fx.koma !== undefined ? { onTwos: c.fx.koma !== 0 } : {}) };
   p.timing = { snap: false, ...(c.timing?.lineScale !== undefined ? { lineScale: c.timing.lineScale } : {}), ...(c.timing?.start !== undefined ? { offset: c.timing.start } : {}) };
   if (c.colors) {
@@ -86,6 +87,8 @@ interface Prepared {
   missingFonts: string[];
   /** the font families the plan draws with, and what for (ave fonts --project) */
   fonts: Array<{ family: string; roles: string[] }>;
+  /** what random picks can never use of what the clip names ("random picks:" issues), for ave lyric show / try */
+  picks: Array<{ severity: string; path: string; message: string }>;
   /** pinned parts: ave's part of them, applied to the plan in the page too */
   patch: PlanPatch | null;
   /** every line with the parts of its shots (for `ave lyric` and the editor) */
@@ -93,6 +96,10 @@ interface Prepared {
 }
 
 const familyOf = (f: string) => String(f).replace(/^\s*["']|["']\s*$/g, '').trim();
+/** 251.5 → "4:11.5" */
+const mss = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+/** 251.5 → "[04:11.500]" (a time stamp of the engine's lyric syntax) */
+const stampOf = (t: number) => `[${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(3).padStart(6, '0')}]`;
 const GENERIC = new Set(['sans-serif', 'serif', 'monospace', 'cursive', 'fantasy', 'system-ui']);
 
 /**
@@ -142,6 +149,8 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     let text: string | null = null;
     let lyricsAt: JsonPath = P('lyrics');
     let fileRel: string | undefined;
+    /** an end mark after the last line of the lyrics (its time and row) */
+    let endMark: { t: number; row: number } | null = null;
     if (c.lyrics !== undefined && c.lyricsFile !== undefined) rep.error(P('lyricsFile'), `give either "lyrics" (the text) or "lyricsFile" (a text file), not both`);
     else if (c.lyrics === undefined && c.lyricsFile === undefined)
       rep.error(at, `"lyrics" (text, "[mm:ss.xx]line" per line) or "lyricsFile" (a text file with such lines, relative to the project file) is required for lyricMotion clips`);
@@ -170,8 +179,18 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
       for (const i of chk.issues) (i.severity === 'error' ? rep.error : rep.warn).call(rep, lyricsAt, i.row ? `${where}line ${i.row}: ${i.message}` : `${where}${i.message}`);
       if (chk.lines.length && !chk.lines.some((l) => l.times.length) && !chk.issues.some((i) => i.severity === 'error'))
         rep.warn(lyricsAt, `${where}no line has a time stamp: the engine estimates the times (about 1–5 s per line from its length); write "[mm:ss.xx]" at the start of each line to time them`);
+      // an end mark after the last line ("[04:07.39]-", a bare time stamp): where the last line stops being sung
+      const lastT = Math.max(-Infinity, ...chk.lines.filter((l) => !l.interlude).flatMap((l) => l.times));
+      for (const s of chk.skipped.filter((x) => x.kind === 'empty' || x.kind === 'mark'))
+        for (const m of s.raw.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)) {
+          const t = Number(m[1]) * 60 + Number(m[2].replace(':', '.'));
+          if (t > lastT + 0.3 && (!endMark || t < endMark.t)) endMark = { t, row: s.row };
+        }
+      const usedMark = c.lastLineEnd === undefined && endMark ? endMark : null;
       // lines that are not lyrics (credits as JSON or "作词 : …", header tags, bare time stamps): left out, one note
-      if (chk.skipped.length) projectNotes.push({ path: pathToString(lyricsAt), message: `${where}${skippedNote(chk.skipped)}` });
+      const skipped = chk.skipped.filter((x) => x.row !== usedMark?.row);
+      if (skipped.length) projectNotes.push({ path: pathToString(lyricsAt), message: `${where}${skippedNote(skipped)}` });
+      if (usedMark) projectNotes.push({ path: pathToString(lyricsAt), message: `${where}line ${usedMark.row}: end mark at ${mss(usedMark.t)} — the last line is shown until then ("lastLineEnd" of the clip sets another time)` });
       // the engine gets the text without them (same line numbers; unchanged when there are none)
       text = cleanLyrics(text).text;
     }
@@ -210,6 +229,23 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     const sel = partSelection(J, { ...J.defaultProject(), ...project0 }, c.deny, c.moods, c.allow);
     report(sel.issues);
     if (sel.enabled) project0.enabled = sel.enabled;
+    // ---- the last line's end ("lastLineEnd", else an end mark after it): the engine gives a last line a length
+    // from its characters (2.5 s for 10); a line of its own syntax at that time — an interlude, left out of the
+    // plan below (keep) — ends it there. Lines before it plan as without it (the engine plans line by line)
+    const lastEnd: number | undefined = c.lastLineEnd ?? endMark?.t;
+    let endLine: number | null = null;
+    if (lastEnd !== undefined) {
+      const parsed = Array.from(J.parseLyrics(text).lines as ArrayLike<any>);
+      const last = parsed[parsed.length - 1];
+      const at2 = c.lastLineEnd !== undefined ? P('lastLineEnd') : lyricsAt;
+      const what = c.lastLineEnd !== undefined ? `"lastLineEnd" ${c.lastLineEnd}` : `the end mark at ${mss(lastEnd)}`;
+      if (!last || last.interlude || last.lrc == null) rep.warn(at2, `${what}: the last line needs a time stamp of its own ("[mm:ss.xx]…") for an end — left out`);
+      else if (lastEnd <= last.lrc + 0.3) rep.warn(at2, `${what} is before the last line #${parsed.length} ${JSON.stringify(String(last.text).slice(0, 16))} starts (${mss(last.lrc)}) — left out`);
+      else {
+        text = `${text.replace(/\r?\n?$/, '')}\n${stampOf(lastEnd)}[間奏]`;
+        endLine = parsed.length;
+      }
+    }
     // ---- plan in Node (the page computes the same one): line times for the editor and checks, the fonts
     // it draws with, the parts of every line, and what pinned parts ("lines") need (src/server/lyric-pins.ts)
     const offset: number = c.offset ?? 0;
@@ -226,18 +262,24 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     // ---- colour schemes ("schemes") and the lines this clip shows ("range"): ave's step on the plan
     const sch = schemeSubset(J, full, c.schemes);
     report(sch.issues);
-    const rk = rangeKeep(plan, c.range, offset, rc?.duration ?? c.duration ?? Infinity, 1 / fps);
+    const rk = rangeKeep(plan, c.range, offset, rc?.duration ?? c.duration ?? Infinity, 1 / fps, endLine);
     report(rk.issues);
-    const extra: PlanPatch = { ...(sch.indices ? { schemes: sch.indices } : {}), ...(rk.keep ? { keep: rk.keep } : {}) };
+    // the line that ends the last one ("lastLineEnd") is never shown
+    const keep = endLine === null ? rk.keep : { lines: (rk.keep?.lines ?? Array.from({ length: (plan.lines as ArrayLike<any>).length }, (_, i) => i)).filter((i) => i !== endLine), title: rk.keep?.title ?? true };
+    const extra: PlanPatch = { ...(sch.indices ? { schemes: sch.indices } : {}), ...(keep ? { keep } : {}) };
     if (extra.schemes || extra.keep) {
       applyPlanPatch(J, plan, extra, full);
       pins.patch = { ...(pins.patch ?? {}), ...extra };
     }
-    const kept = rk.keep ? new Set(rk.keep.lines) : null;
+    const kept = keep ? new Set(keep.lines) : null;
     if (kept) pins.parts = pins.parts.filter((x) => kept.has(x.line));
+    // shots drawn with the plain layout because no layout random picks may use takes that line ("random picks:")
+    const fallback = layoutFallbacks(J, full, sel, pins.parts, c.allow?.length ? ['allow'] : c.deny?.length ? ['deny'] : c.moods?.length ? ['moods'] : ['sets']);
+    if (fallback) report([fallback]);
+    const picks = [...sel.issues, ...(fallback ? [fallback] : [])].filter((i) => i.message.startsWith('random picks:')).map((i) => ({ severity: i.severity, path: pathToString([...at, ...i.path]), message: i.message }));
     // (Array.from: the engine runs in its own vm realm; nothing of it ends up in the project)
     const lines = Array.from(plan.lines as ArrayLike<any>, (l) => ({ row: (l.src ?? 0) + 1, text: String(l.text ?? ''), start: l.start - offset, end: l.end - offset, stamp: l.lrc ?? null })).filter((_, i) => !kept || kept.has(i));
-    if (rc && !kept) {
+    if (rc && !rk.keep) {
       // lines outside the clip: one warning per clip (showing a part of the lyrics in a clip is normal)
       const after = lines.filter((l) => l.start >= rc.duration - 1e-6);
       const before = lines.filter((l) => l.end <= 1e-6);
@@ -287,7 +329,7 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
         `look "${c.look ?? 'noir'}" uses fonts that are not available here (not installed, not in the project's "fonts" or "fontMap"): ${notes.join('; ')} — ${[...hints].filter(Boolean).join('; ')}. ` +
           `A font file of your own: "fontMap": {"${missing[0]}": "fonts/…ttf"} (or add it to "fonts")`,
       );
-    prepared.push({ path: at, lyrics: text, project: pins.overrides ? { ...project0, overrides: pins.overrides } : project0, patch: pins.patch, parts: pins.parts, lines, cuts: Array.from(plan.cuts as ArrayLike<any>, (x) => [x.start - offset, x.end - offset] as [number, number]), file: fileRel, missingFonts: missing, fonts: faces.map((f) => ({ family: f.family, roles: f.roles })) });
+    prepared.push({ path: at, lyrics: text, project: pins.overrides ? { ...project0, overrides: pins.overrides } : project0, patch: pins.patch, parts: pins.parts, lines, cuts: Array.from(plan.cuts as ArrayLike<any>, (x) => [x.start - offset, x.end - offset] as [number, number]), file: fileRel, missingFonts: missing, fonts: faces.map((f) => ({ family: f.family, roles: f.roles })), picks });
   }
   flushNotes();
 
@@ -335,7 +377,7 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
       ...(x.patch ? { patch: x.patch } : {}),
     };
     // for the editor: where each line is (clip time) and where it is written
-    c.lyricInfo = { lines: x.lines, cuts: x.cuts, file: x.file ?? null, stamps: x.lines.map((l) => (l.stamp === null ? null : fmtStamp(l.stamp))), parts: x.parts, fonts: x.fonts };
+    c.lyricInfo = { lines: x.lines, cuts: x.cuts, file: x.file ?? null, stamps: x.lines.map((l) => (l.stamp === null ? null : fmtStamp(l.stamp))), parts: x.parts, fonts: x.fonts, picks: x.picks };
   }
 }
 

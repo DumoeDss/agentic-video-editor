@@ -12,7 +12,7 @@ export const usage =
   '  ave list effects softBlur        one entry (several names: several entries)\n' +
   '  ave list blurDissolve            a name alone is looked up in every list\n' +
   '  ave list effects --names         only the names\n' +
-  '  ave list lyric-parts [<category> | <part id> | @list …] [--search <text>] [--set <set>] [--pack <pack>] [--mood <tag>]… [--flag <mark>]… [--covers ">=30"]   parts of lyric motion clips';
+  '  ave list lyric-parts [<category> | <part id> | @list …] [--search <text>] [--set <set>] [--pack <pack>] [--mood <tag>]… [--flag <mark>]… [--covers ">=30"] [--project <film.json> [--clip <id>]]   parts of lyric motion clips';
 
 /** Short human description of a zod schema (params of plugins). */
 export function describeSchema(s: any): string {
@@ -82,6 +82,7 @@ export async function listCmd(argv: string[]): Promise<number> {
       mood: { type: 'string', multiple: true },
       flag: { type: 'string', multiple: true },
       covers: { type: 'string' },
+      clip: { type: 'string' },
     },
     usage,
   );
@@ -96,6 +97,8 @@ export async function listCmd(argv: string[]): Promise<number> {
       mood: values.mood,
       flag: values.flag,
       covers: values.covers,
+      project: values.project,
+      clip: values.clip,
     });
   if (values.search !== undefined || values.set !== undefined || values.pack !== undefined || values.mood || values.flag || values.covers !== undefined)
     throw new UsageError('--search, --set, --pack, --mood, --flag and --covers are options of "ave list lyric-parts"');

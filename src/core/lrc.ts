@@ -119,6 +119,14 @@ export function cleanLrc(text: string, shift = 0): { text: string; lines: number
     while (STAMP.exec(s)) s = s.slice(STAMP.exec(s)![0].length);
     out.push(`${fmtStamp(Math.max(0, l.time + shift))}${s.trim()}`);
   }
+  // the end mark after the last line (a bare time stamp, "-", "♪" …): kept as "[mm:ss.xx]-" — it says when the last
+  // line stops being sung (lyric motion clips show it until then)
+  const lastT = Math.max(-Infinity, ...f.lines.map((l) => l.time));
+  const marks = f.skipped
+    .filter((s) => s.kind === 'empty' || s.kind === 'mark')
+    .flatMap((s) => [...s.raw.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)].map((m) => Number(m[1]) * 60 + Number(m[2].replace(':', '.'))))
+    .filter((t) => t > lastT + 0.3);
+  if (marks.length) out.push(`${fmtStamp(Math.max(0, Math.min(...marks) + shift))}-`);
   for (const r of f.untimed) out.push(rows[r - 1].trim());
   return { text: out.join('\n') + '\n', lines: f.lines.length, removed: f.skipped };
 }

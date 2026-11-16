@@ -8,6 +8,20 @@ without installing).
 
 ### ⚠ Behaves differently
 
+- **Lyric motion: every part set of the engine is on by default.** The engine's own editor leaves 追加分
+  (`extra`), 追加分2 (`extra2`) and ホラー (`horror`) off, so random picks could use 457 of its 1,715 parts; a
+  lyric clip now switches all of them on (1,715). The same project draws other parts than before; the old picks:
+  `"sets": { "extra": false, "extra2": false, "horror": false }`. The clip field is now called **`sets`**; the
+  old name `parts` is still read (`sets` wins).
+- **Lyric motion: what random picks can never use is named, and a category left with nothing is an error.**
+  A part of `allow` switched off by its part set, in `deny` or outside `moods` is named by `validate`, `ave lyric
+  show` and `ave lyric try` ("random picks: …": which id, kept out by what, how to let it in). When `allow` /
+  `deny` / `moods` / the sets leave no layout, entrance, exit, hold or camera, the engine would draw its plain
+  part ("center" …) for every shot: that was a warning, it is now an **error**. Shots drawn with "center"
+  because no layout of the pool takes a line that long are named (a warning).
+- **Lyric motion: the last line stays until it is sung.** An end mark after the last line of the lyrics
+  (`[04:07.39]-`, or a bare time stamp) was left out; it is now where the last line ends — the engine itself
+  gives a last line a length from its characters (2.5 s for 10). Or the clip's new **`lastLineEnd`**.
 - **`ave check` checks flashes by default.** Besides determinism, every frame is checked for flashes
   (photosensitive epilepsy: more than three a second over a quarter of the screen, or a saturated red
   flash, fail with exit 1 and the times). A film that flashes on every beat now fails `ave check`;
@@ -29,6 +43,12 @@ without installing).
 
 ### New for agents and scripts
 
+- `ave list lyric-parts … --project <film.json> [--clip <id>]`: each part says whether random picks can use it
+  in that clip (`random: yes`, or `random: no — <why>`), or in how many of the film's lyric clips.
+- `ave lyric unpin <film.json> --all` without `--clip`: every pin of every lyric clip of the film.
+- `ave lrc clean` keeps the end mark after the last line (`[04:07.39]-`): it says when the last line stops being sung.
+- `ave fonts --project`: each family's status at a glance (`[ok, installed]`, `[ok, from the font store]`,
+  `[ok, in the project]`, `[MISSING]`), a legend, and one line on what another machine needs.
 - **`ave fonts install`** (`--project`, `--engine`, family names; `--no-install`) and **`ave fonts store`**; `ave fonts
   --project` lists the lyric looks' families too. `ave doctor` says whether fonts are fetched and installed.
 - **Lyric motion: how many shots a line gets.** Clip fields `"split": "line"` (one shot a line; a line with `/`

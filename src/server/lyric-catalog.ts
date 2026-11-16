@@ -9,17 +9,19 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { cacheSubdir } from './paths.ts';
 import { engineMeta, newEngine, type Engine } from './lyric-engine.ts';
-import { PART_CATEGORIES, type CatKey, type PartSet } from '../core/lyric-parts.ts';
+import { PART_CATEGORIES, SETS_ON, type CatKey, type PartSet } from '../core/lyric-parts.ts';
 
 export interface PartInfo {
   id: string;
   category: CatKey;
   /** the part set it belongs to (base, extra, extra2, typo, kinetic, horror) */
   set: Exclude<PartSet, 'wa'>;
-  /** the "parts" switches random picks need for it (empty: always) */
+  /** the "sets" switches random picks need for it (empty: always) */
   switches: Array<Exclude<PartSet, 'base'>>;
-  /** picked at random with the engine's default switches */
+  /** picked at random with ave's defaults (every part set on: true for every part of the engine) */
   byDefault: boolean;
+  /** picked at random with the engine's own default switches (its editor: 追加分, 追加分2 and ホラー off) */
+  engineDefault: boolean;
   /** the engine's name (Japanese) */
   name: string;
   en?: string;
@@ -88,7 +90,7 @@ export function partsCatalog(e: Engine): Catalog {
       }
     })
     .join('|');
-  const key = crypto.createHash('sha1').update(`${e.sig}|${labelSig}|catalog 2`).digest('hex').slice(0, 16);
+  const key = crypto.createHash('sha1').update(`${e.sig}|${labelSig}|catalog 3`).digest('hex').slice(0, 16);
   const have = built.get(key);
   if (have) return have;
   const file = path.join(cacheSubdir('lyric-parts'), `${key}.json`);
@@ -104,6 +106,7 @@ export function partsCatalog(e: Engine): Catalog {
   const en = labelled(e, LABELS.en);
   const zh = labelled(e, LABELS.zh);
   const defaults = J.defaultProject();
+  const aveDefaults = { ...defaults, ...SETS_ON };
   const parts: PartInfo[] = [];
   const categories: Catalog['categories'] = [];
   for (const c of PART_CATEGORIES) {
@@ -119,7 +122,7 @@ export function partsCatalog(e: Engine): Catalog {
       if (d.wa) switches.push('wa');
       const ja = String(d.name ?? id);
       const flags = Object.keys(PART_FLAGS).filter((f) => (f === 'back' ? d.layer === 'back' : d[f] === true));
-      const p: PartInfo = { id, category: c.key, set, switches, byDefault: J.randomOk ? !!J.randomOk(defaults, c.group, id) : true, name: ja, tags: Array.isArray(d.tags) ? d.tags.map(String) : [], flags };
+      const p: PartInfo = { id, category: c.key, set, switches, byDefault: J.randomOk ? !!J.randomOk(aveDefaults, c.group, id) : true, engineDefault: J.randomOk ? !!J.randomOk(defaults, c.group, id) : true, name: ja, tags: Array.isArray(d.tags) ? d.tags.map(String) : [], flags };
       if (typeof d.pack === 'string') p.pack = d.pack;
       // the English edition's label; else the English name the engine's own registry gives newer parts
       const enName = en?.get(`${c.group}:${id}`) ?? (typeof d.en === 'string' ? d.en : undefined);
