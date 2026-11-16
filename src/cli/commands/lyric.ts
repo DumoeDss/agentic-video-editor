@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { loadProject } from '../../server/project-loader.ts';
 import { allClips } from '../../core/resolve.ts';
 import { applyEdits, type EditOp } from '../../core/edit-ops.ts';
-import { CAT_KEYS, catOfField, linesOps, partOf, pinCurrent, prune, setPins, shownValue, unpin, type CatKey, type LineEntry, type LineParts, type PinValue, type ShotParts } from '../../core/lyric-parts.ts';
+import { CAT_KEYS, catOfField, linesOps, partOf, pinCurrent, prune, setLineShots, setPins, shownValue, unpin, type CatKey, type LineEntry, type LineParts, type PinValue, type ShotParts } from '../../core/lyric-parts.ts';
 import type { RClip, RProject } from '../../core/types.ts';
 import { formatTime } from '../../core/time.ts';
 import { EXIT, UsageError, err, out, parse, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
@@ -22,6 +22,7 @@ export const usage =
   '       ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>] [--json]\n' +
   '       ave lyric try <project.json> (--line <n|text> | --time <t>) --parts <category | category:pattern | id | @list>… [--random N] [--frames hold|all] [--rest film|plain|random] [--measure] -o <sheet.png>\n' +
   '  categories: layout enter hold exit decor treatment background camera effect transition (= the field "transitionOut")\n' +
+  '  shots of a line: single=true (one shot), cuts=<n> (exactly n, no recap), starts=<s,s,…> (where shots 2, 3, … start, seconds into the line); =none removes\n' +
   '  --line 5 · --line 3,7-9 · --line "the line\'s text" (numbers as ave lyric show prints them)';
 
 type Loaded = Awaited<ReturnType<typeof loadProject>> & { project: RProject };
@@ -112,7 +113,7 @@ const fmt = (t: number) => formatTime(Math.max(0, t));
 function shotLine(s: ShotParts, n: number): string {
   const v = (k: CatKey) => `${shownValue(s, k) || (k === 'decor' ? '-' : '?')}${s.pinned.includes(k) ? '*' : ''}`;
   const tr = s.transitionOut === null ? '' : `  → ${s.transitionOut}${s.pinned.includes('transition') ? '*' : ''}`;
-  return `    shot ${s.k + 1}/${n}  ${fmt(s.start)}–${fmt(s.end)}  layout ${v('layout')} · enter ${v('enter')} · hold ${v('hold')} · exit ${v('exit')} · decor ${v('decor')} · treatment ${v('treatment')} · background ${v('background')} · camera ${v('camera')} · effect ${v('effect')}${tr}`;
+  return `    shot ${s.k + 1}/${n}${s.recap ? ' (recap: the whole line again)' : ''}  ${fmt(s.start)}–${fmt(s.end)}  layout ${v('layout')} · enter ${v('enter')} · hold ${v('hold')} · exit ${v('exit')} · decor ${v('decor')} · treatment ${v('treatment')} · background ${v('background')} · camera ${v('camera')} · effect ${v('effect')}${tr}`;
 }
 
 async function show(argv: string[]): Promise<number> {
@@ -215,9 +216,27 @@ async function pinCmd(argv: string[], remove: boolean): Promise<number> {
   if (remove && assign.length) throw new UsageError('ave lyric unpin takes no values (--only <category,…> removes some categories)');
   // category=value pairs
   const vals: Partial<Record<CatKey, PinValue>> = {};
+  const shotVals: { single?: boolean | null; cuts?: number | null; starts?: number[] | null } = {};
   for (const a of assign) {
     const m = /^([A-Za-z]+)=(.*)$/.exec(a);
-    if (!m) throw new UsageError(`"${a}": write <category>=<part id>, e.g. enter=slideL (categories: ${CAT_KEYS.join(', ')})`);
+    if (!m) throw new UsageError(`"${a}": write <category>=<part id>, e.g. enter=slideL (categories: ${CAT_KEYS.join(', ')}), or single=true / cuts=2 / starts=1.2`);
+    if (m[1] === 'single') {
+      if (!/^(true|false|none)$/.test(m[2])) throw new UsageError('single=true (one shot for the line), single=false (the engine\'s count even under "split": "line") or single=none');
+      shotVals.single = m[2] === 'none' ? null : m[2] === 'true';
+      continue;
+    }
+    if (m[1] === 'cuts') {
+      const n = Number(m[2]);
+      if (m[2] !== 'none' && !(Number.isInteger(n) && n >= 1 && n <= 12)) throw new UsageError('cuts=<1…12> (exactly that many shots) or cuts=none');
+      shotVals.cuts = m[2] === 'none' ? null : n;
+      continue;
+    }
+    if (m[1] === 'starts') {
+      const xs = m[2] === 'none' ? null : m[2].split(',').map(Number);
+      if (xs && !(xs.length && xs.every((x, i) => x >= 0 && (i === 0 || x > xs[i - 1])))) throw new UsageError('starts=<s,s,…>: where shots 2, 3, … start, seconds from the line\'s start, rising (or starts=none)');
+      shotVals.starts = xs;
+      continue;
+    }
     const k = (CAT_KEYS as string[]).includes(m[1]) ? (m[1] as CatKey) : catOfField(m[1]);
     if (!k) throw new UsageError(`"${m[1]}" is not a category: ${CAT_KEYS.join(', ')} (ave list lyric-parts)`);
     vals[k] = k === 'decor' ? m[2].split(',').map((x) => x.trim()).filter(Boolean) : m[2];
@@ -236,10 +255,13 @@ async function pinCmd(argv: string[], remove: boolean): Promise<number> {
   if (remove) {
     after = values.all && !only ? [] : unpin(before ?? [], parts, targets, only);
     what = `unpinned ${only ? only.join(', ') : 'everything'}`;
-  } else if (Object.keys(vals).length) {
+  } else if (Object.keys(vals).length || Object.keys(shotVals).length) {
     if (shot !== undefined) for (const li of targets) if (shot >= partOf(parts, li)!.shots.length) throw new UsageError(`--shot ${shot + 1}: line #${li + 1} has ${partOf(parts, li)!.shots.length} shot(s)`);
-    after = prune(setPins(before ?? [], parts, targets, vals, shot));
-    what = `pinned ${Object.entries(vals).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') || '(none)' : v}`).join(' ')}${shot !== undefined ? ` on shot ${shot + 1}` : ''}`;
+    if (shot !== undefined && Object.keys(shotVals).length) throw new UsageError('single / cuts / starts are for a whole line: leave out --shot');
+    after = Object.keys(vals).length ? setPins(before ?? [], parts, targets, vals, shot) : (before ?? []);
+    if (Object.keys(shotVals).length) after = setLineShots(after, parts, targets, shotVals);
+    after = prune(after);
+    what = `pinned ${[...Object.entries(vals).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') || '(none)' : v}`), ...Object.entries(shotVals).map(([k, v]) => `${k}=${v === null ? 'none' : Array.isArray(v) ? v.join(',') : v}`)].join(' ')}${shot !== undefined ? ` on shot ${shot + 1}` : ''}`;
   } else {
     if (shot !== undefined) throw new UsageError('--shot needs values (e.g. layout=vcols); without values the lines\' current parts are pinned');
     after = pinCurrent(before ?? [], parts, targets, only);

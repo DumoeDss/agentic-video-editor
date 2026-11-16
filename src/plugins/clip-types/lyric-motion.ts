@@ -36,6 +36,12 @@ export const lyricLineSchema = obj({
   nth: z.union([z.number().int().min(1), z.literal('all')]).optional(),
   /** the line's own variation of the parts that are not pinned (0 = the clip's) */
   seed: z.number().int().min(0).max(2 ** 31 - 1).optional(),
+  /** the line in one shot: one setting from its start to its end */
+  single: z.boolean().optional(),
+  /** exactly this many shots (the engine splits the line's word groups to that count; no recap shot) */
+  cuts: z.number().int().min(1).max(12).optional(),
+  /** where shots 2, 3, … start: seconds from the line's start, rising (with "cuts", or the engine's count) */
+  starts: z.array(z.number().min(0)).min(1).max(11).optional(),
   ...pinFields(),
   /** per shot of the line (1st, 2nd, …): wins over the line's values */
   shots: z.array(z.union([obj(pinFields()), z.null()])).max(12).optional(),
@@ -78,6 +84,13 @@ const lyricMotion: ClipTypeDef = {
     typeset: z.boolean().optional(),
     /** 統一感: one look per section, repeated lines shown the same way, the "!" line becomes a big hit, morphs */
     unify: z.boolean().optional(),
+    /**
+     * how many shots a line gets: "engine" (default: its length, "fx.density", "/" in the lyrics, a recap shot of
+     * the whole line when there is time left) or "line" (one shot per line; a line with "/" gets one per part)
+     */
+    split: z.enum(['engine', 'line']).optional(),
+    /** the shots of one line: "shot" (default: each its own random parts) or "line" (every shot keeps the first shot's layout and background) */
+    lineLook: z.enum(['shot', 'line']).optional(),
     /** keep the centre free: the lyric goes to side bands (left/right, or top/bottom when "centerDir": "tb") */
     centerFree: z.boolean().optional(),
     centerDir: z.enum(['tb', 'lr']).optional(),

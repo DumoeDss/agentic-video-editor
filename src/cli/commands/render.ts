@@ -16,6 +16,8 @@ export const usage =
   'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json]';
 
 export async function renderCmd(argv: string[]): Promise<number> {
+  // a command that draws fetches the open fonts a project asks for and this machine lacks (docs/fonts.md)
+  (await import('../../server/font-store.ts')).allowFontFetch();
   const { values, positionals } = parse(
     argv,
     {

@@ -18,6 +18,8 @@ import { prepareLyricClips } from './lyric-clips.ts';
 import { installedFamilies } from './system-fonts.ts';
 import { TOOL_ROOT } from './paths.ts';
 import { stackSource, textFontStacks, idList } from '../core/font-usage.ts';
+import { missingFontHint, provideFamilies } from './font-attach.ts';
+import { storeFamily } from './font-store.ts';
 
 /** HTML clips' font stacks are checked against the fonts installed here (read once, cached on disk). */
 const fontInstalled = (family: string) => installedFamilies().has(family.toLowerCase());
@@ -195,22 +197,35 @@ export async function loadProject(file: string, stack: string[] = [], text?: str
           v.rep.warn([...c.jsonPath, 'speed'], `the audio of a nested composition is only mixed at speed 1; at speed ${c.props.speed} it is left out`);
   }
   if (res.project) markCpuModules(res.project);
-  if (res.project) textFontWarnings(res.project, (path, msg) => v.rep.warn(path, msg));
+  if (res.project) await textFontWarnings(res.project, (path, msg) => v.rep.warn(path, msg));
   await prepareLyricClips(input, res.project, v.rep, abs);
   const issues = v.rep.issues;
   return { ok: !!res.project && !issues.some((i) => i.severity === 'error'), file: abs, project: res.project, issues };
 }
 
-/** Text clips whose font stack nothing provides here (not in the project's fonts, not installed). */
-function textFontWarnings(p: RProject, warn: (path: JsonPath, msg: string) => void): void {
+/**
+ * Text clips' fonts: a family the font store has (or fetches now, when the command draws) is loaded from the
+ * store; a stack nothing provides here (not in the project's fonts, not installed, not fetched) is warned.
+ */
+async function textFontWarnings(p: RProject, warn: (path: JsonPath, msg: string) => void): Promise<void> {
   const own = new Set(p.fonts.map((f) => f.family.toLowerCase()));
-  for (const u of textFontStacks(p)) {
-    if (stackSource(u.stack, own, fontInstalled).source !== 'missing') continue;
+  const stacks = textFontStacks(p);
+  const want = new Set<string>();
+  for (const u of stacks) {
+    const first = u.stack[0];
+    if (!first || own.has(first.toLowerCase())) continue;
+    if (storeFamily(first) || stackSource(u.stack, own, fontInstalled).source === 'missing') want.add(first);
+  }
+  const got = want.size ? await provideFamilies(p, [...want]) : new Map();
+  const own2 = new Set(p.fonts.map((f) => f.family.toLowerCase()));
+  for (const u of stacks) {
+    if (stackSource(u.stack, own2, fontInstalled).source !== 'missing') continue;
     const names = u.stack.map((f) => `"${f}"`).join(', ');
+    const hint = missingFontHint(got.get(u.stack[0]?.toLowerCase() ?? ''));
     warn(
       u.path,
       `font ${names} (text ${idList(u.clips)}) is not installed on this machine and not in the project's "fonts": the text is drawn with a fallback font ` +
-        `(Segoe UI / Microsoft YaHei / PingFang SC / Noto Sans …) and its width changes; add the font file to "fonts" ({ "family": ${JSON.stringify(u.stack[0])}, "src": "fonts/….ttf" }) ` +
+        `(Segoe UI / Microsoft YaHei / PingFang SC / Noto Sans …) and its width changes${hint ? ` — ${hint}` : ''}; or add a font file to "fonts" ({ "family": ${JSON.stringify(u.stack[0])}, "src": "fonts/….ttf" }) ` +
         `or pick an installed font (ave fonts lists them)`,
     );
   }

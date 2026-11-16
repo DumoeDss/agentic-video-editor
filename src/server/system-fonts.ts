@@ -105,6 +105,12 @@ export function familiesOf(file: string): string[] {
 let memo: Set<string> | null = null;
 let memoIndex: Map<string, InstalledFont> | null = null;
 
+/** Forget the index (fonts were installed): the next call reads the font folders again. */
+export function resetInstalledFonts(): void {
+  memo = null;
+  memoIndex = null;
+}
+
 export interface InstalledFont {
   /** the family name as the font file spells it */
   name: string;

@@ -121,6 +121,19 @@ SOFTWARE.
 | `examples/assets/fonts/CascadiaCode.ttf` | Cascadia Code by Microsoft, copied from the local Windows font folder by `scripts/make-test-assets.mjs` (`examples/assets/` is not committed) | SIL Open Font License 1.1 |
 | other files in `examples/assets/` | generated locally by `scripts/make-test-assets.mjs` / `make-edge-assets.mjs` with ffmpeg (not committed) | – |
 
+## Open fonts fetched when a project needs them (not included)
+
+When a project asks for a font family this machine lacks, ave fetches it — only an open font — from the Google
+Fonts repository (github.com/google/fonts: its `ofl/` folder, SIL Open Font License 1.1, and `apache/` folder,
+Apache License 2.0), keeps it in `.cache/fonts/<family>/` (not committed) together with its license text and
+`METADATA.pb`, and installs it for the current user (docs/fonts.md; off with `AVE_FONT_DOWNLOAD=0`). None of
+these fonts is in this repository or redistributed by ave. Each stays under its own license and copyright
+(the font's authors; named in its license file); the OFL allows using, embedding and installing the font, and
+asks that a copy passed on keeps its license and is not sold by itself; Apache 2.0 asks that a copy keeps its
+license and notices. The families the lyric motion engine's looks use (Dela Gothic One, Zen Kaku Gothic New,
+Zen Old Mincho, Shippori Mincho B1, Kaisei Tokumin, IBM Plex Sans JP, IBM Plex Mono, DotGothic16, Klee One,
+Yuji Syuku, M PLUS Rounded 1c, the Noto CJK families and others) are all SIL OFL 1.1.
+
 ## GSAP (GreenSock Animation Platform)
 
 - **What**: the npm package `gsap` 3.15.0, an **optional** dependency (`optionalDependencies` in

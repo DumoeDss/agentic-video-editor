@@ -193,6 +193,19 @@ export async function doctorCmd(argv: string[]): Promise<number> {
     detail: `${fonts.size} installed font families; default text fonts here: ${have.length ? have.join(', ') : 'none of ' + DEFAULT_FONT_FALLBACK.join(', ')}`,
     fix: cjk.length ? undefined : 'no CJK font of the default list: Chinese/Japanese text without "fontFamily" uses the browser\'s fallback. Install Noto Sans SC (or list a font file in the project\'s "fonts")',
   });
+  {
+    const fst = await import('../../server/font-store.ts');
+    const s = fst.fontSettings();
+    const n = fst.storeFamilies().length;
+    add({
+      id: 'font-fetch',
+      status: 'info',
+      detail: s.download
+        ? `missing fonts: open fonts (OFL / Apache) are fetched from Google Fonts when a project needs them and renders (${n} in the store ${fst.storeDir()})${s.install ? `, and installed for this user${fst.userFontDir() ? ` (${fst.userFontDir()})` : ' (not on this platform)'}` : ', not installed (store only)'}`
+        : `missing fonts are not fetched (off: AVE_FONT_DOWNLOAD / ave.config.json "fonts"); ${n} in the store`,
+      fix: s.download ? undefined : 'a fallback face is drawn for a missing family; ave fonts install <family> fetches one on purpose (docs/fonts.md)',
+    });
+  }
 
   // ---- tools outside ave that some workflows can use (never needed: everything above works without them)
   const ext = await import('../../server/external-tools.ts');

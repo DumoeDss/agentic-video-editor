@@ -750,6 +750,9 @@ clip at that time, the line, which shot of it and its parts (`--json`: `times[].
 `pin` writes into the clip's `"lines"` (minimal diff; validated before it is written; a wrong part id is
 refused with the closest ones): with `<category>=<id>` pairs those parts (`decor=rings,grid`, `decor=` for
 none, `transition=none` or `transitionOut=none`), for every shot of the lines or for one (`--shot 2`);
+`single=true`, `cuts=<n>`, `starts=<s,s,…>` (`=none` removes) set how many shots a line gets
+([lyric-motion.md](lyric-motion.md#how-many-shots-a-line-gets)); `show` marks the engine's recap shot
+`(recap: the whole line again)`;
 without pairs, what the lines show now — all categories, or `--only enter,layout` (freeze a result you
 like, then change one thing). `unpin` removes pins (`--only` some categories; `--all` the whole `"lines"`).
 The categories: `layout enter hold exit decor treatment background camera effect transition`.
@@ -770,7 +773,9 @@ covers`). 48 parts, one frame each: about 13 s. At most 400 frames. See
 
 ```
 ave fonts [<text>] [--json]                          # installed families (names containing <text>) with their files
-ave fonts --project <project.json> [--json] # the fonts of its text clips and where each comes from
+ave fonts --project <project.json> [--json] # the fonts of its text clips and lyric looks, and where each comes from
+ave fonts install [<family> …] [--project <project.json>] [--engine] [--no-install] [--json]   # fetch open fonts, install them
+ave fonts store [--json]                             # the fetched fonts: source, license, files, size
 ```
 The installed families are read from the system font folders (Windows: `%WINDIR%\Fonts` and the user's
 fonts; macOS: `/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`; Linux: `/usr/share/fonts`,
@@ -782,6 +787,19 @@ These are exactly the names a `fontFamily` can use here.
 files and the clips; text clips without a `fontFamily` get the system's UI font (Segoe UI / Microsoft YaHei on
 Windows, PingFang SC on macOS, Noto Sans on Linux). For a project that renders the same on every machine,
 list a font file in `"fonts"` — one whose license allows that (open fonts do; most system fonts do not).
+The lyric motion clips' looks are listed too (`"Dela Gothic One" (lyric looks: dela)`), and a family ave
+fetched shows as `from the font store`.
+
+`install` fetches open fonts — only the SIL OFL / Apache families of the Google Fonts repository
+(github.com/google/fonts) — into the font store (`<tool folder>/.cache/fonts/<family>/`, with the license text
+and `METADATA.pb`) and installs them for the current user (Windows: `%LOCALAPPDATA%\Microsoft\Windows\Fonts`
+and the HKCU font list, no administrator rights; `--no-install`: the store only): the families named, the ones a
+project lacks (`--project`), or every family the local lyric motion engine can ask for (`--engine`). Each
+line says the source address, the license, the files and the size; a family that is not an open Google Font
+is named with the reason (exit 1). `store` lists what is there. Rendering, previewing and `ave lyric try` do
+the same on their own for what a project lacks; `--no-font-download` (any command), `AVE_FONT_DOWNLOAD=0` or
+`ave.config.json` `"fonts": { "download": false }` turn it off. What is requested, where it goes, how a render
+uses it: [fonts.md](fonts.md).
 
 ## check — determinism self-check and flash safety
 

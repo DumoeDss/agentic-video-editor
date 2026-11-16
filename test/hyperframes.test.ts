@@ -293,7 +293,7 @@ test('library folder: AVE_LIBRARY_DIR, else "libraryDir" in ave.config.json (rel
     process.env.AVE_CONFIG = cf;
     delete process.env.AVE_LIBRARY_DIR;
     assert.equal(libraryRoot(), path.join(dir, 'my-lib'));
-    assert.match(readToolConfig().problems.join(), /unknown setting "colour" \(known: lyricEngine, libraryDir\)/);
+    assert.match(readToolConfig().problems.join(), /unknown setting "colour" \(known: lyricEngine, libraryDir, fonts\)/);
     process.env.AVE_LIBRARY_DIR = path.join(dir, 'env-lib');
     assert.equal(libraryRoot(), path.join(dir, 'env-lib'), 'the environment variable wins');
     fs.writeFileSync(cf, '{ "libraryDir": 3 }');

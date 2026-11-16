@@ -107,6 +107,8 @@ export function sampleFrames(p: RProject, n: number): number[] {
 }
 
 export async function checkCmd(argv: string[]): Promise<number> {
+  // a command that draws fetches the open fonts a project asks for and this machine lacks (docs/fonts.md)
+  (await import('../../server/font-store.ts')).allowFontFetch();
   const { values, positionals } = parse(argv, { frames: { type: 'string' }, scale: { type: 'string' }, json: { type: 'boolean' }, 'no-flashes': { type: 'boolean' } }, usage);
   if (positionals.length !== 1) throw new UsageError(`expected one project file\nusage: ${usage}`);
   const withFlashes = !values['no-flashes'];

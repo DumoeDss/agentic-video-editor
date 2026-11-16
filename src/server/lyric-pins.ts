@@ -113,16 +113,35 @@ const sig = (c: any, f: string) => JSON.stringify(f === 'decor' ? c.decor : c[f]
  * Work out the pins of a clip. `project`: the engine project (defaults merged, lyrics included);
  * `offset`: lyric time − clip time. Issues carry paths below the clip.
  */
-export function resolvePins(J: any, project: any, entries: LineEntry[] | undefined, offset: number, denied?: Set<string>): Resolved {
+export function resolvePins(
+  J: any,
+  project: any,
+  entriesIn: LineEntry[] | undefined,
+  offset: number,
+  denied?: Set<string>,
+  opts: { split?: string; lineLook?: string } = {},
+): Resolved {
   const issues: PinIssue[] = [];
   const planWith = (ov: Record<string, any> | null) => J.plan(ov ? { ...project, overrides: ov } : project, null);
-  const P0 = planWith(null);
+  // ---- the clip's rule for how many shots a line gets: "split": "line" = one per line, or one per "/" part
+  // (the engine's own per-line "single" / "cuts"; a line with "cuts" gets no recap shot)
+  const splitOv: Record<string, any> = {};
+  if (opts.split === 'line') {
+    const parsed = Array.from(J.parseLyrics(project.lyrics).lines as ArrayLike<any>);
+    parsed.forEach((ln: any, li: number) => {
+      if (ln.interlude) return;
+      splitOv[li] = ln.manual && ln.manual.length > 1 ? { cuts: Math.min(12, ln.manual.length) } : { single: true };
+    });
+  }
+  const hasSplit = Object.keys(splitOv).length > 0;
+  const P0 = planWith(hasSplit ? splitOv : null);
   const finish = (plan: any, overrides: Record<string, any> | null, patch: PlanPatch | null, mark?: (parts: LineParts[]) => void): Resolved => {
     const parts = partsOfPlan(J, plan, offset);
     mark?.(parts);
     return { overrides, patch, plan, parts, issues };
   };
-  if (!entries?.length) return finish(P0, null, null);
+  if (!entriesIn?.length && opts.lineLook !== 'line') return finish(P0, hasSplit ? JSON.parse(JSON.stringify(splitOv)) : null, null);
+  const entries: LineEntry[] = entriesIn ?? [];
 
   // ---- which engine lines each entry pins (by text, then "nth")
   const lines = Array.from(P0.lines as ArrayLike<any>);
@@ -189,23 +208,34 @@ export function resolvePins(J: any, project: any, entries: LineEntry[] | undefin
     check(['lines', i], e);
     (e.shots ?? []).forEach((s, k) => check(['lines', i, 'shots', k], s));
   });
-  if (issues.some((x) => x.severity === 'error')) return finish(P0, null, null);
+  if (issues.some((x) => x.severity === 'error')) return finish(P0, hasSplit ? JSON.parse(JSON.stringify(splitOv)) : null, null);
 
-  // ---- the lines' own seeds (the engine's line-level "seed")
-  const ov: Record<string, any> = {};
+  // ---- the lines' own seeds and shot counts (the engine's line-level "seed", "single", "cuts", "cutTime")
+  const ov: Record<string, any> = JSON.parse(JSON.stringify(splitOv));
+  const ownLines = new Set<number>();
   entries.forEach((e, i) => {
-    if (e.seed) for (const li of targetsOf[i]) ov[li] = { seed: e.seed | 0 };
+    if (!e.seed && e.single === undefined && !e.cuts && !e.starts?.length) return;
+    for (const li of targetsOf[i]) {
+      const o = (ov[li] ??= {});
+      ownLines.add(li);
+      if (e.seed) o.seed = e.seed | 0;
+      if (e.single === true) (o.single = true), delete o.cuts;
+      else if (e.single === false) delete o.single;
+      if (e.cuts) (o.cuts = e.cuts), delete o.single;
+      if (e.starts?.length) o.cutTime = Object.fromEntries(e.starts.map((d, k) => [k + 1, d]));
+      if (!Object.keys(o).length) delete ov[li];
+    }
   });
-  const base = Object.keys(ov).length ? planWith(ov) : P0;
+  const base = JSON.stringify(ov) !== JSON.stringify(splitOv) ? planWith(Object.keys(ov).length ? ov : null) : P0;
   if (base !== P0) {
-    const seeded = new Set(Object.keys(ov).map(Number));
-    const moved = changedLines(P0, base, (c) => seeded.has(c.line));
+    const moved = changedLines(P0, base, (c) => ownLines.has(c.line));
     if (moved.length) {
-      const first = entries.findIndex((e) => e.seed);
+      const first = entries.findIndex((e) => e.seed || e.single !== undefined || e.cuts || e.starts?.length);
+      const f = entries[first];
       issues.push({
-        path: ['lines', first, 'seed'],
+        path: ['lines', first, f.seed ? 'seed' : f.cuts ? 'cuts' : f.single !== undefined ? 'single' : 'starts'],
         severity: 'warning',
-        message: `a line's own seed also changes ${moved.length} other line${moved.length > 1 ? 's' : ''}: ${listLines(moved, lines)} — the engine picks every line with the ones before it in mind (recently used parts, the colour scheme). To keep a line as it is, pin its parts before giving another line a seed (ave lyric pin --line …)`,
+        message: `a line's own ${f.seed ? 'seed' : 'shot count'} also changes ${moved.length} other line${moved.length > 1 ? 's' : ''}: ${listLines(moved, lines)} — the engine picks every line with the ones before it in mind (recently used parts, the colour scheme). To keep a line as it is, pin its parts before changing another line this way (ave lyric pin --line …)`,
       });
     }
   }
@@ -216,6 +246,21 @@ export function resolvePins(J: any, project: any, entries: LineEntry[] | undefin
     if (!tech.has(li)) tech.set(li, {});
     return (tech.get(li)![k] ??= {});
   };
+  // ---- "lineLook": "line": the shots of a line keep its first shot's layout and background (pins still win)
+  const coherent = new Set<number>();
+  if (opts.lineLook === 'line')
+    lines.forEach((l, li) => {
+      if (l.interlude) return;
+      const shots = shotsOf(base, li);
+      if (shots.length < 2) return;
+      const s0 = shots[0];
+      shots.forEach((c, k) => {
+        if (!k) return;
+        if (String(c.layout) !== String(s0.layout)) techOf(li, k).layout = String(s0.layout);
+        if (String(c.bg ?? 'none') !== String(s0.bg ?? 'none')) techOf(li, k).bg = String(s0.bg ?? 'none');
+      });
+      coherent.add(li);
+    });
   const patch: { decor: NonNullable<PlanPatch['decor']>; effect: NonNullable<PlanPatch['effect']> } = { decor: [], effect: [] };
   /** pinned values per (line, shot), and where they were written (for messages) */
   const wanted: Array<{ li: number; k: number; cat: CatKey; v: string | string[]; path: Array<string | number> }> = [];
@@ -294,7 +339,7 @@ export function resolvePins(J: any, project: any, entries: LineEntry[] | undefin
   const fin = overrides ? planWith(overrides) : base;
 
   // ---- what else moved (the engine's own behaviour): lines without pins must stay as they were
-  const pinnedLines = new Set<number>(targetsOf.flat());
+  const pinnedLines = new Set<number>([...targetsOf.flat(), ...coherent]);
   const allowed = new Map<any, Set<string>>();
   for (const t of transPins) {
     const c = shotsOf(fin, t.target.line)[kOf(t.target)];

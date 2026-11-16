@@ -28,6 +28,10 @@
 //            of the style's colour — they can fail ave check's flash safety: in a whole-song test the diagonal
 //            wipe's orange block (sunset style, 40 % of the frame for a few frames) was a saturated red flash.
 //            The flash effects by name; the wipes that move a solid block (not the ones that only reveal text).
+//            Added after a whole song failed the check: the transition knCornerSwing and the effect posterize —
+//            each pinned alone on a test film (sunset look over a dark picture) gave a saturated red flash. The
+//            transition knStripSlam and the effect filmBurn were suspected with them; alone, in the looks sunset,
+//            crimson and sumi, they passed: not in the list (deny them by id if ave check names them).
 import type { CatKey } from './lyric-parts.ts';
 
 export interface DenyList {
@@ -72,10 +76,10 @@ export const DENY_LISTS: Record<string, DenyList> = {
     en: 'screen flashes and blocks of colour swept across the frame (they can fail the flash-safety check of ave check)',
     zh: '整屏闪光、扫过画面的大色块（可能通不过 ave check 的闪烁安全检查）',
     ids: {
-      effect: ['flash', 'bloomFlash', 'mirrorFlash', 'panelWipe', 'tzRuleFlash', 'tzGridFlash'],
+      effect: ['flash', 'bloomFlash', 'mirrorFlash', 'panelWipe', 'tzRuleFlash', 'tzGridFlash', 'posterize'],
       enter: ['diagWipe'],
       exit: ['diagWipeOut'],
-      transition: ['diagonalWipe'],
+      transition: ['diagonalWipe', 'knCornerSwing'],
     },
   },
   'still-mv': {

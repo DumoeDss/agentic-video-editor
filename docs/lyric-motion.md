@@ -73,7 +73,9 @@ Besides the [common fields of visual clips](schema.md#common-fields-of-visual-cl
 | `colors` | `{ bg, fg, sub, accent, ghostA, ghostB }` | – | colour overrides of the style |
 | `fontRoles` | `{ display, serif, body }` | – | replace a role's fonts with an engine font key (`mincho_black`, `round`, …; an unknown key lists them) |
 | `glyphRes` | 128…2048 | `768` | resolution limit of glyphs broken into pieces (shatter / assemble effects) |
-| `lines` | array | – | parts pinned on lyric lines: `[{ "text": "<the line>", "enter": "slideL", "layout": "vcols", … }]` — the rest stays random ([Parts of a line](#parts-of-a-line)) |
+| `lines` | array | – | parts pinned on lyric lines: `[{ "text": "<the line>", "enter": "slideL", "layout": "vcols", … }]` — the rest stays random ([Parts of a line](#parts-of-a-line)); a line's shots: `"single": true`, `"cuts": 2`, `"starts": [1.2]` ([How many shots a line gets](#how-many-shots-a-line-gets)) |
+| `split` | `"engine"`, `"line"` | `"engine"` | how many shots a line gets: the engine's count, or one shot a line (`/` in the lyrics cuts it there) ([How many shots a line gets](#how-many-shots-a-line-gets)) |
+| `lineLook` | `"shot"`, `"line"` | `"shot"` | the shots of one line: each its own random parts, or all in the first shot's layout and background |
 | `deny` | array of strings | – | parts random picks must not use: ids, `"layout:kn*"`, `"*:hr*"`, named lists `"@opaque"` `"@slates"` `"@3d"` `"@ui"` `"@flashes"` `"@still-mv"` ([Choosing what the engine picks](#choosing-what-the-engine-picks)) |
 | `allow` | array of strings | – | random picks only from these parts, in the categories named: ids, `"enter:blur*"`, named list `"@readable"`; `deny` still applies on top |
 | `moods` | array of strings | – | random picks only from parts tagged with one of these moods (`calm` `editorial` `emotional` `glitch` `graphic` `horror` `pop`) |
@@ -307,6 +309,35 @@ how much of the frame each part covers (its hold frame against the picture: text
 lyric clip that sings the line once per part with that part pinned (`"lines"` with `nth`), planned once,
 rendered as one sheet; removed afterwards (`--keep` keeps it). At most 400 frames on a sheet.
 
+## How many shots a line gets
+
+The engine cuts every line into **shots** (each with its own layout, entrance, exit …; `ave lyric show` lists
+them). Its rule (`src/08_planner.js`): the line is split into word groups (by `/` in the lyrics where you put
+one, else by its own phrase chunker); the number of shots is the line's visible time ÷ a shot length of
+1.3 s (`"fx": { "density": 0 }`) to 0.5 s (`density` 1; the engine default 0.55 gives about 0.86 s), at most
+one per word group; and when there is time left for more shots than groups, one more: the **recap shot**,
+the whole line again (`ave lyric show` marks it `(recap: the whole line again)`). A `!` line is one big shot
+only under `unify` (its キメ). In a whole song at the default density that is about three shots a line, some of
+half a second, each drawn at random on its own — a line that changes its look two or three times before it
+is sung.
+
+What steers it:
+
+| | what | where |
+|---|---|---|
+| `"split": "line"` | one shot a line, from when it appears to when it ends; a line with `/` gets one shot per part, no recap | the clip |
+| `"fx": { "density": 0.2 }` | fewer, longer shots (the engine's count) | the clip |
+| `/` in the lyrics | the line is cut exactly there (`風が少しだけ/冷たい夜に`) | the lyrics file |
+| `"single": true` | this line in one shot (`false`: the engine's count, even under `"split": "line"`) | `lines` |
+| `"cuts": 3` | exactly three shots (the word groups split to that count), no recap | `lines` |
+| `"starts": [0.8, 1.9]` | where shots 2 and 3 start, seconds into the line (0.22 s apart at least) | `lines` |
+| `"lineLook": "line"` | the shots of a line keep its first shot's layout and background (entrances, exits, cameras still differ); pins win | the clip |
+
+The recap shot has **no switch of its own in the engine**; `"cuts"` (any count) and `"single"` leave it out, and
+so does `"split": "line"`. `ave lyric pin film.json --line 12 cuts=2 starts=1.4` (or `single=true`, `cuts=none`)
+writes them. A line's own count changes how the engine draws its parts, and through its memory of recently used
+parts some later lines too: `validate` names them, as for a line's own `seed`.
+
 ## Choosing what the engine picks
 
 Without them a clip draws from all of the engine's parts. Four clip fields steer its random picks — for a
@@ -331,7 +362,7 @@ a part id (in every category that has it: `"cut"` is an entrance and an exit), `
 | `@slates` | SCENE / CUT / TAKE boards, REC monitors, screenplay slugs, timecodes, data columns, a news ticker (found in the parts' drawing code). The engine's HUD frame (title, REC, line counter) is not a part: `"fx": { "hud": "off" }` | 5 layouts, 2 decorations |
 | `@3d` | faux-3D objects: cubes, cylinders, isometric stacks, a perspective wall, the cube transition | 9 |
 | `@ui` | app / web interface gimmicks: search bar, chat, notifications, browser windows, dialogs, progress bars, cursors, like counters | 25 |
-| `@flashes` | screen effects that flash the frame, and entrances / exits / transitions that sweep it with a block of the style's colour — they can fail the flash-safety check of `ave check` (in a whole-song test the diagonal wipe's orange block was a saturated red flash) | 6 effects, 1 entrance, 1 exit, 1 transition |
+| `@flashes` | screen effects that flash the frame, and entrances / exits / transitions that sweep it with a block of the style's colour — they can fail the flash-safety check of `ave check` (in a whole-song test the diagonal wipe's orange block was a saturated red flash; later the transition `knCornerSwing` and the effect `posterize`, each confirmed alone on a test film) | 7 effects, 1 entrance, 1 exit, 2 transitions |
 | `@still-mv` | parts that looked cheap or broke the words apart over one illustration in a whole-song still MV — plates, tapes, tags and capsules; text cut, split, stacked, repeated, rotated or flown along a path; giant glyphs over the subject; counters, dates, QR codes, lower thirds; effects that flash, burn, posterize or shift the hue; entrances and exits that shatter, spin, fall or assemble glyphs, or leave trailing copies; checked one by one, each pinned on a line over a picture. A coarse filter for a section that should stay restrained; it also takes away parts that make a chorus (`huge` is in it). Not a judgement of the parts in other films | 26 layouts, 1 entrance, 5 exits, 11 decorations, 4 backgrounds, 10 effects |
 
 `ave list lyric-parts @opaque` lists what a list holds in your engine (ids another version lacks are left out).
@@ -415,23 +446,26 @@ to `out/lyric-vertical/` (`test/lyric-vertical.test.ts` checks the centre band a
 ## Fonts
 
 The styles name specific typefaces (e.g. `noir`: Noto Sans JP Black, Dela Gothic One, Zen Kaku Gothic
-New, Noto Serif JP, IBM Plex Mono). **Nothing is downloaded**: a face is used when it is
+New, Noto Serif JP, IBM Plex Mono). A face is used when it is
 
-- installed on the machine, or
-- in the project's [`"fonts"`](schema.md#fonts), or
-- mapped by the project's **`"fontMap"`** — a family name that code asks for, served from a local font
-  file ([docs/modules.md](modules.md#options-for-third-party-engines)):
+- in the project's [`"fonts"`](schema.md#fonts), or mapped by its **`"fontMap"`** — a family name that code
+  asks for, served from a local font file ([docs/modules.md](modules.md#options-for-third-party-engines)):
   ```jsonc
   "fontMap": { "Dela Gothic One": "fonts/DelaGothicOne-Regular.ttf",
                "Noto Sans JP": [{ "src": "fonts/NotoSansJP-VF.ttf", "weight": "100 900" }] }
   ```
+- in the **font store** (an open font ave fetched), or installed on the machine.
 
-Otherwise the engine's own fallback list applies, and `validate` says which face is drawn instead:
+A face nothing provides is **fetched** when the film is rendered, previewed or tried (`ave lyric try`) — only
+open fonts (SIL OFL / Apache) from the Google Fonts repository, kept with their license, installed for the
+user; `ave fonts install --project film.json` does it now, `ave fonts install --engine` for every family the
+engine knows ([fonts.md](fonts.md): what is requested, where it goes, how to turn it off). Until then — and
+when downloading is off — the engine's own fallback list applies and `validate` says which face is drawn instead:
 
 ```
 warning: tracks[1].clips[0].look: look "noir" uses fonts that are not available here (not installed, not in the project's "fonts"
-  or "fontMap"): "IBM Plex Mono" (mono) → drawn with "Noto Sans JP"; "Dela Gothic One" (dela) → drawn with "Noto Sans JP"; …
-  Nothing is downloaded: to get the real faces, map the family to a local font file with "fontMap": {"IBM Plex Mono": "fonts/…ttf"} …
+  or "fontMap"): "IBM Plex Mono" (mono) → drawn with "Noto Sans JP"; … — it is fetched from Google Fonts (open fonts only) when the
+  film is rendered or previewed, or now with `ave fonts install`. A font file of your own: "fontMap": {"IBM Plex Mono": "fonts/…ttf"} …
 ```
 
 `validate` reads the installed families from the font files' name tables (cached in

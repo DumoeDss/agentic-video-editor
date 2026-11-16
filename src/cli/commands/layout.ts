@@ -18,6 +18,8 @@ const n = (v: number) => String(Math.round(v));
 const rect = (r: { x: number; y: number; w: number; h: number }) => `${n(r.x)},${n(r.y)} ${n(r.w)}×${n(r.h)}`;
 
 export async function layoutCmd(argv: string[]): Promise<number> {
+  // a command that draws fetches the open fonts a project asks for and this machine lacks (docs/fonts.md)
+  (await import('../../server/font-store.ts')).allowFontFetch();
   const { values, positionals } = parse(
     argv,
     {

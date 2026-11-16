@@ -49,7 +49,7 @@ const USAGE = {
     '       ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>]\n' +
     '       ave lyric try <project.json> (--line <n|text> | --time <t>) --parts <category | category:pattern | id | @list>… [--random N] [--frames hold|all] [--rest film|plain|random] [--measure] -o <sheet.png>',
   beats: 'ave beats <audio or video file> [--accents <n>] [--json]\n       ave beats <audio or video file> --map [--json] [--write <analysis.json>] [--project <project.json> [--offset s]] [--click <out.wav>]',
-  fonts: 'ave fonts [<text>] [--json] | ave fonts --project <project.json> [--json]',
+  fonts: 'ave fonts [<text>] [--json] | ave fonts --project <project.json> [--json] | ave fonts install [<family> …] [--project <p.json>] [--engine] [--no-install] | ave fonts store',
   matte: 'ave matte <picture> -o <out.png> [--key auto|#rrggbb] [--tolerance 0.16] [--softness 0.14] [--connected] [--trim px] [--preview sheet.png] [--json]',
   lrc:
     'ave lrc check <lyrics.lrc> [--project <project.json>] [--offset s] [--json]\n' +
@@ -84,7 +84,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   beats: { run: lazy('beats', 'beatsCmd'), usage: USAGE.beats, about: 'tempo, first downbeat, bars, sections, hits and the ending of a piece of music; --map: every real beat (tempo drift), stops, impacts, sections that repeat; --project writes the beat map and markers into a project' },
   lrc: { run: lazy('lrc', 'lrcCmd'), usage: USAGE.lrc, about: 'LRC lyrics: check (times, reading time, the beat of each line), clean (credit lines out, sorted), line times as markers, or a track of text clips (/ breaks, *emphasis*, ! hit lines)' },
   matte: { run: lazy('matte', 'matteCmd'), usage: USAGE.matte, about: 'a picture on a flat background (green / magenta screen, white sheet) -> a transparent PNG: edges un-mixed, no color fringe, trimmed; --preview over black / white / orange' },
-  fonts: { run: lazy('fonts', 'fontsCmd'), usage: USAGE.fonts, about: 'font families installed on this machine with their files; the fonts of a project and where each comes from' },
+  fonts: { run: lazy('fonts', 'fontsCmd'), usage: USAGE.fonts, about: 'font families installed on this machine with their files; the fonts of a project and where each comes from; fetch missing open fonts (Google Fonts, OFL / Apache) and install them for the user' },
   scope: { run: lazy('scope', 'scopeCmd'), usage: USAGE.scope, about: 'video scopes of frames (waveform, RGB parade, vectorscope, histogram) as an image and as numbers (levels, clipping, casts, skin tones)' },
   color: { run: lazy('color', 'colorCmd'), usage: USAGE.color, about: 'color grading helpers: trace a color through a clip\'s grade, copy grades, presets, default windows' },
   lyric: { run: lazy('lyric', 'lyricCmd'), usage: USAGE.lyric, about: 'lyric motion clips line by line: the parts the engine picked for each line and shot (or at a time), pin parts on lines, unpin them, try a batch of parts on a line over its picture (a labelled contact sheet)' },
@@ -99,6 +99,9 @@ function help(): void {
 }
 
 async function main(): Promise<number> {
+  // --no-font-download (any command): never fetch missing fonts in this run (docs/fonts.md)
+  const noFetch = process.argv.indexOf('--no-font-download');
+  if (noFetch > 1) (process.argv.splice(noFetch, 1), (process.env.AVE_FONT_DOWNLOAD = '0'));
   const [cmd, ...rest] = process.argv.slice(2);
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
     help();

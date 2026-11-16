@@ -80,6 +80,8 @@ function at(obj: any, p: Array<string | number>): any {
 }
 
 export async function lyricTryCmd(argv: string[]): Promise<number> {
+  // a command that draws fetches the open fonts a project asks for and this machine lacks (docs/fonts.md)
+  (await import('../../server/font-store.ts')).allowFontFetch();
   const { values, positionals } = parse(
     argv,
     {

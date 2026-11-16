@@ -18,8 +18,26 @@ without installing).
   does not read (`[length:…]`, `[re:…]`, …) are now given to the engine as comments; `validate` names them
   in one **note**. A bare time stamp (`[00:25.565]`, no text) was a warning per line; it is now part of that
   note (the engine has always ignored it). Lyrics without such lines are given to the engine unchanged.
+- **Missing open fonts are fetched.** A family a project asks for (a text clip's `fontFamily`, a lyric motion
+  look's faces) that the project and this machine lack is fetched when the film is rendered, previewed, tried
+  (`ave lyric try`), checked or laid out — only SIL OFL / Apache families, from the Google Fonts repository
+  (github.com/google/fonts), with their license text — kept in `.cache/fonts/` and installed for the current
+  user (Windows: `%LOCALAPPDATA%\Microsoft\Windows\Fonts` + the HKCU font list; no administrator rights). Pages
+  load a fetched family from that file, so the render that fetched it uses it. Before, a fallback face was
+  drawn ("Nothing is downloaded"). Off: `--no-font-download`, `AVE_FONT_DOWNLOAD=0`, or `ave.config.json`
+  `"fonts": { "download": false }`; store only: `AVE_FONT_INSTALL=0` (docs/fonts.md).
 
 ### New for agents and scripts
+
+- **`ave fonts install`** (`--project`, `--engine`, family names; `--no-install`) and **`ave fonts store`**; `ave fonts
+  --project` lists the lyric looks' families too. `ave doctor` says whether fonts are fetched and installed.
+- **Lyric motion: how many shots a line gets.** Clip fields `"split": "line"` (one shot a line; a line with `/`
+  one shot per part; no recap shot) and `"lineLook": "line"` (a line's shots keep its first shot's layout and
+  background); per line in `"lines"`: `"single": true`, `"cuts": n`, `"starts": [s, …]`; `ave lyric pin … single=true
+  cuts=2 starts=1.4`; `ave lyric show` marks the engine's recap shot. The engine's recap shot has no switch of its
+  own; `cuts` / `single` / `split: "line"` leave it out.
+- **`@flashes`** adds the transition `knCornerSwing` and the effect `posterize` (each gave a saturated red flash
+  alone on a test film).
 
 - **`ave list lyric-parts`** — the parts lyric motion clips are built from (1,715 in JIZURA 0.13.0: layouts,
   entrances, holds, exits, decorations, text treatments, backgrounds, cameras, screen effects, transitions),

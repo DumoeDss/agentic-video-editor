@@ -10,6 +10,8 @@ import { prerenderBuiltinPreviews } from '../../hyperframes/preview.ts';
 export const usage = 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]';
 
 export async function previewCmd(argv: string[]): Promise<number> {
+  // a command that draws fetches the open fonts a project asks for and this machine lacks (docs/fonts.md)
+  (await import('../../server/font-store.ts')).allowFontFetch();
   const { values, positionals } = parse(
     argv,
     { port: { type: 'string' }, host: { type: 'string' }, open: { type: 'boolean' } },

@@ -57,6 +57,8 @@ function findClip(p: { tracks: Array<{ clips?: any[] }> }, id: string): any {
 }
 
 export async function frameCmd(argv: string[]): Promise<number> {
+  // a command that draws fetches the open fonts a project asks for and this machine lacks (docs/fonts.md)
+  (await import('../../server/font-store.ts')).allowFontFetch();
   const { values, positionals } = parse(
     argv,
     {

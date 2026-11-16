@@ -78,6 +78,12 @@ export interface LineEntry extends PinSet {
   nth?: number | 'all';
   /** the line's own variation (0 = the clip's arrangement) */
   seed?: number;
+  /** one shot for the whole line */
+  single?: boolean;
+  /** exactly this many shots */
+  cuts?: number;
+  /** where shots 2, 3, … start (seconds from the line's start) */
+  starts?: number[];
   /** per shot of the line (1st, 2nd, …): wins over the line's values; null / {} = as the line */
   shots?: Array<PinSet | null>;
 }
@@ -106,6 +112,8 @@ export interface ShotParts {
   transitionDur: number | null;
   /** categories pinned for this shot */
   pinned: CatKey[];
+  /** the engine's recap shot: the whole line again after its parts */
+  recap?: boolean;
 }
 
 export interface LineParts {
@@ -304,6 +312,7 @@ export function partsOfPlan(J: any, plan: any, offset: number): LineParts[] {
         transitionOut: transitionOutOf(plan, c),
         transitionDur: joinDur(plan, c),
         pinned: [],
+        ...(c.recap ? { recap: true } : {}),
       };
     });
     return { n: li + 1, line: li, text: String(l.text ?? ''), interlude: !!l.interlude, nth, count: l.interlude ? 0 : count.get(key)!, start: l.start - offset, end: l.end - offset, entry: null, seed: null, shots };
@@ -373,6 +382,31 @@ export function setPins(entries: LineEntry[], parts: LineParts[], targets: numbe
         else (s as any)[f] = k === 'decor' ? asList(v) : v;
       }
     }
+    tidy(e);
+  }
+  return out;
+}
+
+/** How many shots lines `targets` get: "single" / "cuts" / "starts" (null removes one). */
+export function setLineShots(entries: LineEntry[], parts: LineParts[], targets: number[], values: { single?: boolean | null; cuts?: number | null; starts?: number[] | null }): LineEntry[] {
+  const out: LineEntry[] = entries.map((e) => JSON.parse(JSON.stringify(e)));
+  for (const li of targets) {
+    const p = partOf(parts, li);
+    if (!p || p.interlude) continue;
+    let idx = p.entry != null && out[p.entry] ? p.entry : out.findIndex((e) => e && norm(e.text) === norm(p.text) && (e.nth === 'all' || (e.nth ?? 1) === p.nth));
+    if (idx < 0) {
+      out.push({ ...keyOf(p) });
+      idx = out.length - 1;
+      p.entry = idx;
+    }
+    const e = out[idx];
+    for (const [k, v] of Object.entries(values)) {
+      if (v === undefined) continue;
+      if (v === null) delete (e as any)[k];
+      else (e as any)[k] = v;
+    }
+    if (values.single === true) delete e.cuts;
+    if (values.cuts) delete e.single;
     tidy(e);
   }
   return out;

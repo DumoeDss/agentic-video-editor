@@ -15,6 +15,8 @@ import { fmtSec } from '../core/time.ts';
 import type { AssetInfo, RClip, RProject } from '../core/types.ts';
 import { ENGINE_NAME, engineEntry, engineMeta, howToPoint, locateEngine, lyricBundle, readToolConfig, type EngineMeta } from './lyric-engine.ts';
 import { installedFamilies } from './system-fonts.ts';
+import { missingFontHint, provideFamilies } from './font-attach.ts';
+import { storeFamily } from './font-store.ts';
 import { resolvePins, type PinIssue, type Resolved } from './lyric-pins.ts';
 import { partSelection, rangeKeep, schemeSubset } from './lyric-select.ts';
 import { applyPlanPatch, type LineParts, type PlanPatch } from '../core/lyric-parts.ts';
@@ -82,6 +84,8 @@ interface Prepared {
   cuts: Array<[number, number]>;
   file?: string;
   missingFonts: string[];
+  /** the font families the plan draws with, and what for (ave fonts --project) */
+  fonts: Array<{ family: string; roles: string[] }>;
   /** pinned parts: ave's part of them, applied to the plan in the page too */
   patch: PlanPatch | null;
   /** every line with the parts of its shots (for `ave lyric` and the editor) */
@@ -212,7 +216,7 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     const full = enginePlanProject(J, project0, text);
     let pins: Resolved;
     try {
-      pins = resolvePins(J, full, c.lines, offset, sel.off);
+      pins = resolvePins(J, full, c.lines, offset, sel.off, { split: c.split, lineLook: c.lineLook });
     } catch (e) {
       rep.error(lyricsAt, `the engine could not lay out these lyrics: ${(e as Error).message}`);
       continue;
@@ -263,22 +267,27 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
       addFace('Noto Sans JP', '100–900', J.FONTS.gothic_bold.fb, 'variable weight');
       addFace('Noto Serif JP', '200–900', J.FONTS.mincho.fb, 'variable weight');
     }
+    // a family in the font store is loaded from its file (fetched now when the command draws and it is missing)
+    const fromStore = await provideFamilies(project, faces.filter((f) => !projectFonts.has(f.family.toLowerCase()) && (storeFamily(f.family) || !has(f.family))).map((f) => f.family));
     const missing: string[] = [];
     const notes: string[] = [];
+    const hints = new Set<string>();
     for (const f of faces) {
-      if (has(f.family)) continue;
+      const st = fromStore.get(f.family.toLowerCase());
+      if (st?.state === 'store' || st?.state === 'fetched' || has(f.family)) continue;
       const stack = f.fb.split(',').map(familyOf).filter(Boolean);
       const fb = stack.find((s) => !GENERIC.has(s) && has(s)) ?? stack.find((s) => GENERIC.has(s)) ?? 'the browser default';
       missing.push(f.family);
       notes.push(`"${f.family}" (${f.roles.join(', ')}) → drawn with "${fb}"`);
+      hints.add(missingFontHint(st));
     }
     if (notes.length)
       rep.warn(
         P('look'),
-        `look "${c.look ?? 'noir'}" uses fonts that are not available here (not installed, not in the project's "fonts" or "fontMap"): ${notes.join('; ')}. ` +
-          `Nothing is downloaded: to get the real faces, map the family to a local font file with "fontMap": {"${missing[0]}": "fonts/…ttf"} (or add it to "fonts")`,
+        `look "${c.look ?? 'noir'}" uses fonts that are not available here (not installed, not in the project's "fonts" or "fontMap"): ${notes.join('; ')} — ${[...hints].filter(Boolean).join('; ')}. ` +
+          `A font file of your own: "fontMap": {"${missing[0]}": "fonts/…ttf"} (or add it to "fonts")`,
       );
-    prepared.push({ path: at, lyrics: text, project: pins.overrides ? { ...project0, overrides: pins.overrides } : project0, patch: pins.patch, parts: pins.parts, lines, cuts: Array.from(plan.cuts as ArrayLike<any>, (x) => [x.start - offset, x.end - offset] as [number, number]), file: fileRel, missingFonts: missing });
+    prepared.push({ path: at, lyrics: text, project: pins.overrides ? { ...project0, overrides: pins.overrides } : project0, patch: pins.patch, parts: pins.parts, lines, cuts: Array.from(plan.cuts as ArrayLike<any>, (x) => [x.start - offset, x.end - offset] as [number, number]), file: fileRel, missingFonts: missing, fonts: faces.map((f) => ({ family: f.family, roles: f.roles })) });
   }
   flushNotes();
 
@@ -326,6 +335,36 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
       ...(x.patch ? { patch: x.patch } : {}),
     };
     // for the editor: where each line is (clip time) and where it is written
-    c.lyricInfo = { lines: x.lines, cuts: x.cuts, file: x.file ?? null, stamps: x.lines.map((l) => (l.stamp === null ? null : fmtStamp(l.stamp))), parts: x.parts };
+    c.lyricInfo = { lines: x.lines, cuts: x.cuts, file: x.file ?? null, stamps: x.lines.map((l) => (l.stamp === null ? null : fmtStamp(l.stamp))), parts: x.parts, fonts: x.fonts };
   }
+}
+
+/**
+ * Every font family the engine can ask for: each font key of its styles in every language it sets lyrics in,
+ * the language base faces, and the variable-weight families (ave fonts install --engine).
+ */
+export function engineFamilies(J: any): Array<{ family: string; weights: string[] }> {
+  const fams = new Map<string, Set<string>>();
+  const add = (family: unknown, weight: unknown) => {
+    const f = familyOf(String(family));
+    if (!f || GENERIC.has(f)) return;
+    if (!fams.has(f)) fams.set(f, new Set());
+    fams.get(f)!.add(String(weight));
+  };
+  const keys = Object.keys(J.FONTS ?? {});
+  for (const lang of ['ja', 'zh-Hans', 'zh-Hant', 'ko', 'en']) {
+    try {
+      J.setLang(lang);
+      for (const k of keys) {
+        const f = J.faceOf(k);
+        add(f.family, f.weight);
+      }
+      for (const x of J.langBaseFaces(keys)) add(x.family, x.weight);
+    } catch {
+      /* a language this engine version does not know */
+    }
+  }
+  add('Noto Sans JP', '100 900');
+  add('Noto Serif JP', '200 900');
+  return [...fams].map(([family, w]) => ({ family, weights: [...w] })).sort((a, b) => a.family.localeCompare(b.family));
 }
