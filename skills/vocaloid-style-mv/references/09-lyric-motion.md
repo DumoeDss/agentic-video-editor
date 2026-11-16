@@ -16,8 +16,9 @@ ave doctor --no-browser
 ```
 `ok   lyric motion engine: JIZURA 0.13.0 at …` = 有。没有：分镜用 `--text plain`（文字片段），跳过本章。
 
-## 2. 流程（第 7–11 步里的选片）
+## 2. 流程（第 9–13 步里的选片）
 
+0. **风格先定**（第 9 步，`11-style.md`）：全片一个 `look`、`fontRoles` 各钉一个、一组 `colors`。下面选部件时**不再换字体**。
 1. **定每段的气质**：主歌讲故事（安静、留白、字不大也行），预副歌在爬坡（加速、收紧），副歌放开（大、满、冲击），
    桥段换一口气（最空或最怪），最后的副歌最大，决め行一句占满整屏。写在 `notes.md` 里，一段一句话。
 2. **用试看工具在自己的画上挑候选池**（第 4 节）：每段挑一句有代表性的歌词，把一批部件（一个类别、一个部件包、
@@ -114,6 +115,7 @@ done in 13.12s
 | `--frames hold`（默认）/ `enter,hold,exit` / `all` | 每个部件一帧，或入场 / 保持 / 退场各一帧（挑入场、退场时用） |
 | `--rest film`（默认）/ `plain` / `random` | 其他类别：照片子里这一句现在的样子 / 最朴素的 / 引擎随机 |
 | `--look sunset` `--mode full` | 换一个风格试；`full` = 整屏文字卡的样子 |
+| `--font-roles look` / `--font-roles display=shippori,serif=mincho,body=mincho_light` | 字体用风格自己的（比较风格时），或这三个（比较字体时）；默认用片段的 `fontRoles`（`11-style.md` 第 5 节） |
 | `--measure` | 记下每个部件占画面多少（存进缓存，`ave list lyric-parts --covers` 用） |
 | （默认）/ `--all-parts` | 默认只试这个片段的随机**抽得到**的部件：它的 `deny`、`sets`、`moods` 滤掉的不上表（输出一行 `left out N parts … (n in "deny"; n part set … off; …)`）；`allow` 不算——试的就是要不要放进池子。`--all-parts`：全都上表，抽不到的格子上写 `✕ not drawn at random here: <原因>` |
 
@@ -121,6 +123,8 @@ done in 13.12s
 的候选池里。例：主歌一句 `--parts layout --random 48` 里挑出的安静版式 `dropCap` `elastic` `xdSlowSpread` `tzHook` `xaBrace`
 `xbArcPoster` `orbit` `xdCyclic` `tySplitType`；副歌一句里挑出的大字 `huge` `halftoneBig` `columnsBig` `tyCropGiant` `condensed`
 `xdTide` `xbShapeLens` `poster` `xaTabStops` `xdKaraoke` `panels` `tySquare` `splitHalves` `tile` `xaThumbIndex` `xbDiagSplit`。
+（其中 `orbit` `tySplitType` 在 `@own-fonts` 里——它们有时用风格的等宽字写歌词，钉了 `fontRoles` 的片子 deny 了这个名单就抽不到；
+`xdCyclic` `tile` 在 `@faint-copies` 里。`apply` 的 `random picks` 会点名，从池里拿掉就好。）
 
 ## 5. 目录：`ave list lyric-parts`
 
@@ -161,8 +165,12 @@ ave list lyric-parts layout --project film.json --clip lyric-3   # 这个片段�
 | `sets` | 部件包开关，默认全开：`{ "extra2": false }` 关掉一个包（第 3 节） | 按键合并 |
 | `schemes` | `"light-text"` / `"dark-text"` / `[索引]`；默认跟镜头的 `text`（亮画面深色字） | 后一层替换 |
 | `fx` | 引擎的量（`motion` `glitch` `chroma` `decor` `density` `hud` `hideNo` …）；默认引擎的，只有它自己的全屏闪关着（`flash: false`） | 按键合并 |
-| `seed` `unify` `mode` `place` `split` `lineLook` `backgrounds` `cameras` `stars` `look` | 换一组随机结果 / 统一感（第 9 节，默认关）/ `"layer"` 或 `"full"`（**整屏文字卡**）/ `"frame"` 或 `"quiet"`（字放进安静区）/ 切法（第 8 节）/ `false` = 不要引擎的背景图形、镜头只用慢推 / `true` = 白天色板上也要引擎的星星（默认关，第 12 节） | 后一层替换 |
-| `centerFree` `centerDir` `colors` `fontRoles` `lang` | 原样给片段（见 docs/lyric-motion.md） | 后一层替换 |
+| `look` | 歌词风格：全片一个（`11-style.md`）；段落 / 镜头自己的是例外，同时写 `styleWhy` | 后一层替换 |
+| `fontRoles` `colors` | 字体角色（display / serif / body 各钉一个引擎字体）；强调色和叠影色（`accent` `ghostA` `ghostB`） | **按键合并**：段落只写 `{ "accent": … }`，字体和其余颜色沿用全片 |
+| `repeats` | `"same"`（默认）：重复的句子和第一次一样（第 9 节）；`"engine"`：每次重新抽 | 后一层替换 |
+| `styleWhy` | 这一段 / 这一镜为什么换风格（只给 `check` 的 `one film` 看，不进片段） | 段落或镜头上写 |
+| `seed` `unify` `mode` `place` `split` `lineLook` `backgrounds` `cameras` `stars` | 换一组随机结果 / 统一感（第 9 节，默认关）/ `"layer"` 或 `"full"`（**整屏文字卡**）/ `"frame"` 或 `"quiet"`（字放进安静区）/ 切法（第 8 节）/ `false` = 不要引擎的背景图形、镜头只用慢推 / `true` = 白天色板上也要引擎的星星（默认关，第 12 节） | 后一层替换 |
+| `centerFree` `centerDir` `lang` | 原样给片段（见 docs/lyric-motion.md） | 后一层替换 |
 
 `fill` 不碰这些字段，`apply` 原样带进每个歌词片段，重跑不丢。
 
@@ -196,6 +204,7 @@ random picks — what the storyboard names that the lyric engine never draws (1 
 | `@ui` | `deny` | 搜索栏、聊天、通知、进度条…… | 不是网络 / 手机题材的歌 |
 | `@flashes` | `deny` | 整屏闪、扫过画面的大色块；含实测会出红闪的衔接 `knCornerSwing`、效果 `posterize` | `ave check out/film.mp4` 报闪烁时（建议全片都加：这是安全，不是口味） |
 | `@stars` | `deny` | 夜空的星星和闪光：星星 / 闪烁装饰、星空背景、星芒效果 | 分镜在**白天色板**（黎明、白天）的镜头上**自动**加（第 12 节）；夜里不加 |
+| `@own-fonts` | `deny` | **渲染实测**：钉了 `fontRoles` 之后仍用自己的字体写字的 56 个部件——歌词本身用毛笔（和风的板子 `wz*` `kakejiku` `tanzaku`）、手写（便签、信纸、明信片 `hz*` `hr*`）、像素（LED、掌机）、等宽（终端 `type`、小票、打孔卡、`knTypeSlam`、`orbit` 的外圈）、字样本 `typeSpecimen`、拼贴信 `ransom`；或者标签、数字用粗黑体（站牌、价签、票、警告牌） | 全片一个字体声音时（`11-style.md`，一般都加）；和风片子 display 钉成 `brush` 时，`wz*` 的毛笔正好是它，不用 deny 那几个 |
 
 **会让字读不出的部件**——下面六个名单是**渲染实测**出来的，不是按名字猜：`scripts/lyric-readability.ts` 把每个入场 / 退场 /
 保持 / 装饰 / 效果 / 衔接 / 版式钉在一句 10 个字、4 秒的歌词上（其余都是最朴素的），在它起作用的时刻让引擎画出来，用引擎自己
@@ -253,9 +262,16 @@ ave list lyric-parts @smear          # 实测名单：每个 id
 消失），新镜头的字从模糊里凝出来（引擎源码 `src/08_planner.js` 的モーフ、`src/09_render.js` 的 `drawMorph`）。ave 没有改动
 这段画法。在引擎自己的底色上它读作一个过渡；叠在插画上、字又大时，它看起来像两句压在一起。
 
-所以：分镜脚本默认不开（和引擎一样）。想要统一感（反复的句子每次一样、决め行、粗细变化）就开 `"unify": true`，然后在
+所以：分镜脚本默认不开（和引擎一样）。想要统一感（决め行、段落调色板、粗细变化）就开 `"unify": true`，然后在
 联系表里看变形那几帧：某一处变形不好看，`ave lyric show` 里那一镜的末尾写着 `→ morph`，把它钉成普通的切：
 `ave lyric pin film.json --clip <片段> --line <n> --shot <那一镜> transition=none`。
+
+**“重复的句子每次一样”和变形分开了**：引擎把它们绑在 `unify` 一个开关里（还有段落调色板、キメ、粗细渐变——粗细渐变用
+Noto Sans / Serif JP 的可变字重画，不跟 `fontRoles`），分不开（引擎只读，不改）。ave 这一层另做了一个开关：歌词片段的
+`"repeats": "same"`——同一句歌词再唱时，用引擎自己的“锁定一句”（`overrides[行].lock` + 第一次的镜头快照）把第一次的
+样子锁上：镜头数、部件、参数、配色、点缀都一样；第一次在前面别的片段里也一样（片段按时间顺序，前面片段里第一次的样子
+带到后面）；钉在第一次上的部件也算在后面那几次上。不开 `unify`，没有变形。**分镜脚本默认 `"repeats": "same"`**；某一段
+要每次重新抽：那一段写 `"repeats": "engine"`。
 
 ## 10. 镜头检查器、逐句钉
 
@@ -329,16 +345,18 @@ graphic，主歌的情绪是 calm / editorial / emotional，两个都没出现�
 
 查一帧里的东西是哪个部件：`ave lyric show film.json --time <t>`（第 10 节）——列出的 decor / background / layout 就是它。
 
-## 13. 多风格分段、竖屏、字体
+## 13. 分段、竖屏、字体
 
-字体：每个风格指定了自己的字体（Dela Gothic One、Zen Old Mincho、IBM Plex Mono……）。本机没有的会在渲染、试看时自动从
+字体：每个风格指定了自己的字体（Dela Gothic One、Zen Old Mincho、IBM Plex Mono……），每个角色 2–3 个候选、每镜随机抽；
+钉 `fontRoles` 就只用你钉的（`11-style.md`）。成片**实际**画了哪些字体、各占几个镜头：`ave lyric fonts film.json`
+（`ave fonts --project` 说的是风格**声明**要哪些、从哪来）。本机没有的会在渲染、试看时自动从
 Google Fonts 取（只取开源字体），存进工具目录的字体库、给当前用户装上；先做一次：`ave fonts install --engine`（引擎
 所有风格的字体），或 `ave fonts install --project film.json`（这部片用到的）；加 `--no-install` 只存进字体库、不装进系统
 （渲染照样用，别的软件看不到）。`ave fonts --project film.json` 看每个字体
 从哪来；`validate` 的 `uses fonts that are not available here` 说明还有缺的。离线：`--no-font-download`
 （docs/fonts.md）。
 
-### 多风格分段、竖屏
+### 分段、竖屏
 
 分镜脚本已经做了：每个有歌词的镜头一个片段，`"range": "clip"`，`offset` = 片段起点；每句只属于一个片段。手动加一段：在
 两个片段之间切开，后一个片段的 `start` 放在**一句歌词开始前**。长间奏前的片段，脚本会把它截在最后一句结束处。

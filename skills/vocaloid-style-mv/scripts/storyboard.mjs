@@ -7,7 +7,7 @@
 //                       [--title "…"] [--artist "…"] [--text motion|plain] -o storyboard.json
 //   node storyboard.mjs fill storyboard.json [--force]  (after correcting "part" / "from" / "to": the rest again)
 //   node storyboard.mjs apply storyboard.json film.json [--no-import-pins]
-//   node storyboard.mjs check film.json [--storyboard storyboard.json] [--window 20] [--no-words]
+//   node storyboard.mjs check film.json [--storyboard storyboard.json] [--window 20] [--no-words] [--no-fonts]
 //   node storyboard.mjs pins film.json [--merge storyboard.json]   (a film's pinned lines as "lyricEngine.lines")
 //
 // The order: draft → correct the parts → fill → change any field by hand → apply → choose the lyric engine's
@@ -15,9 +15,10 @@
 // pin the lines that do not read (`ave lyric pin`) → apply again. Every step can be run again at any time:
 // draft: cuts the song into shots of about 8 bars at the section lines of `ave beats --write`, names each part
 //   (intro, verse, pre, chorus, interlude, bridge, last-chorus, outro — from where the lyrics are and which
-//   lines repeat), and gives every part its default composition, camera move, palette, lyric look and text
-//   colour (the one with more quiet room in the picture: art/scene.json "quiet", measured by scenery.mjs).
-//   Prints the table. Writes a new storyboard: run it once.
+//   lines repeat), and gives every part its default composition, camera move, palette and text colour (the one
+//   with more quiet room in the picture: art/scene.json "quiet", measured by scenery.mjs); the film's one lyric
+//   style (look, font roles, colours: the template's, decided for the song in the style step) goes in
+//   "lyricEngine". Prints the table. Writes a new storyboard: run it once.
 // fill: the same defaults again after you corrected the parts. A field fill set is remembered in the shot's
 //   "auto"; a field you changed since is yours and stays (marked * in the table). --force sets them all again.
 // apply: rewrites the film's tracks from the storyboard (camera, parallax layers, palettes, particles, beat
@@ -29,9 +30,11 @@
 //   out. Ends with what the lyric engine can never draw of what the storyboard names ("random picks:" issues).
 // check: renders the picture without lyrics at 1/8 size and measures what a viewer feels: the longest time the
 //   picture stays the same (composition and colour), the first and last frames, how different the choruses
-//   look from the verses; names lines cut where a lyric clip ends, and pickups (lines that start before their
-//   part); renders the lyrics every 2 s with and without the words and lists the frames whose words sit on busy
-//   or bright places (a hint to look at, not a rule). Prints PASS / FAIL per rule with the times to look at.
+//   look from the verses (the picture: composition, light — not the lyric look); names lines cut where a lyric
+//   clip ends, and pickups (lines that start before their part); "one film": the font families the lyric engine
+//   really draws (ave lyric fonts), the looks and the colours of the lyric clips; renders the lyrics every 2 s
+//   with and without the words and lists the frames whose words sit on busy or bright places (a hint to look
+//   at, not a rule). Prints PASS / FAIL per rule with the times to look at.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -40,7 +43,7 @@ import { bestBox, cellAt, decodePng, detailOf, lumaOf } from './scenery/quiet.mj
 // ------------------------------------------------------------------ small helpers
 
 /** flags without a value (a file name after them is a positional) */
-const BOOL_FLAGS = new Set(['force', 'no-words', 'no-import-pins']);
+const BOOL_FLAGS = new Set(['force', 'no-words', 'no-fonts', 'no-import-pins']);
 
 function args() {
   const a = process.argv.slice(2);
@@ -166,12 +169,23 @@ const FRAMINGS = {
 const MOVES = { intro: 'push', verse: 'push', pre: 'push', chorus: 'drift', interlude: 'drift', bridge: 'push', 'last-chorus': 'drift', outro: 'pull' };
 // Particles: few and slow when the song is quiet, more when it opens.
 const PARTICLES = { intro: 'calm', verse: 'calm', pre: null, chorus: 'open', interlude: 'calm', bridge: null, 'last-chorus': 'open', outro: 'calm' };
-// The lyric engine's looks (JIZURA): calm parts in one look, the choruses in another — the change itself tells
-// the viewer "this is the chorus". Light text over dark pictures, dark text over light ones.
-const LOOKS = {
-  light: { calm: 'ocean', open: 'sunset' },
-  dark: { calm: 'paper', open: 'sumi' },
+// The lyric engine's style for the whole film (the style step, 11-style.md): one look; its font roles pinned, one
+// font each (display / serif / body; at most 3 families in the film); one accent and two ghost colours for every
+// clip. A chorus opens with the same type — bigger, heavier, another layout, a wider framing, more particles,
+// another light — not with another look. These are the template's (gold: one mincho voice, readable as light text
+// over dark pictures and as dark text over light ones); the agent decides the film's own for the song.
+const STYLE = {
+  look: 'gold',
+  fontRoles: { display: 'shippori', serif: 'mincho', body: 'mincho_light' },
+  colors: { accent: '#FFA552', ghostA: '#39C6E0', ghostB: '#C8373A' },
 };
+// "one film" (check): at most this many font families drawn in the film (the HUD's mono face not counted) — the
+// type system of a hand-made 文字PV keeps 3 families per section at most (the reference example's style bible:
+// vocaloid-style-mv-pipeline examples/zanko/STYLE_RESEARCH.md, §0 rule 4 and §6.2);
+// one film is one section of type here, so the film keeps it. One look, a second one for one or two parts with a
+// reason ("styleWhy"), the same colours everywhere.
+const FONT_FAMILIES = 3;
+const SECOND_LOOK_PARTS = 2;
 const OPEN = new Set(['chorus', 'last-chorus']);
 
 // ------------------------------------------------------------------ draft
@@ -256,11 +270,12 @@ function draft(o, pos) {
     palettes: (o.palettes ? o.palettes.split(',') : scene.palettes.map((p) => p.name)).filter(Boolean),
     text: o.text ?? 'motion',
     end: r3(end),
-    // the lyric engine for every lyric clip (apply copies it; edit here, never in film.json): the whole engine —
-    // every part set on — unless you narrow it: for the film ("allow" / "deny" / "moods" / "sets" / "fx" …), per
-    // part of the song ("parts": { "chorus": { … } }) or per shot (a shot's "engine"); "lines" = parts pinned on
-    // lines (see the help)
-    lyricEngine: { allow: [], deny: [], sets: {}, parts: {}, lines: [] },
+    // the lyric engine for every lyric clip (apply copies it; edit here, never in film.json): the film's one style
+    // (look, font roles, colours — decide them for the song: 11-style.md), a line sung again shown as the first time
+    // ("repeats"), and the whole engine — every part set on — unless you narrow it: for the film ("allow" / "deny" /
+    // "moods" / "sets" / "fx" …), per part of the song ("parts": { "chorus": { … } }) or per shot (a shot's
+    // "engine"); "lines" = parts pinned on lines (see the help)
+    lyricEngine: { look: STYLE.look, fontRoles: { ...STYLE.fontRoles }, colors: { ...STYLE.colors }, repeats: 'same', allow: [], deny: [], sets: {}, parts: {}, lines: [] },
     shots: blocks.map((b) => ({ from: b.start, to: b.end, part: b.part })),
   };
   derive(sb, scene, lines, bars, true);
@@ -294,24 +309,28 @@ const HELP = {
   palette: 'a palette of art/scene.json; a change between two shots cross-fades over one bar',
   particles: 'calm | open | null (none)',
   lyrics: 'motion (the lyric engine) | plain (text clips) | none',
-  look: 'a lyric engine look (ave list lyric-looks) for motion lyrics',
+  look: 'not set by fill: the lyric look is the film\'s ("lyricEngine.look"). A shot of its own look is an exception: give its "engine" a "look" and a "styleWhy" (why this shot looks otherwise); check counts the looks',
   text: 'light | dark — the words\' colour; fill picks the one that has the bigger quiet area in the shot (light words on dark flat sky …)',
   auto: 'the values fill set (do not edit): a field that still has its auto value is fill\'s to change; one you changed is yours',
   lyricEngine:
-    'the lyric engine, for the whole film: by default all of it (every part of every part set may be drawn). Narrow or steer it where you want, ' +
+    'the lyric engine, for the whole film. Its style first (11-style.md): "look" — one look for the film (ave list lyric-looks), "fontRoles" — ' +
+    '{ "display", "serif", "body" }: one font of the engine each (at most 3 families in the film), "colors" — { "accent", "ghostA", "ghostB" }: ' +
+    'the same in every clip; a part or a shot may have a second look for a reason ("look" + "styleWhy" in its direction; fontRoles and colors merge ' +
+    'by key, so it keeps the film\'s fonts and colours). "repeats": "same" (default) — a line sung again is shown as the first time; "engine" — drawn anew. ' +
+    'The parts: by default all of them (every part of every part set may be drawn). Narrow or steer them where you want, ' +
     'after trying parts on your own picture (ave lyric try): "allow" — random picks only from these parts (ids, "layout:ty*", lists ' +
     'like "@readable"), "deny" — never these, "moods" — only parts with these mood tags, "sets" — part sets switched off ' +
     '({ "horror": false }; the sets: extra, extra2, wa, typo, kinetic, horror — all on by default), "schemes" — "light-text" / "dark-text" / ' +
     '[indices] (default: the shot\'s "text"), "fx" — engine amounts (default: the engine\'s, flash off), "seed", "unify" (the engine\'s ' +
-    '統一感; default off as in the engine), "mode" — "layer" (words over the picture) or "full" (the engine takes the whole frame: its own ' +
+    '統一感 — part palettes, キメ, morphs between the shots of a line; default off as in the engine; "repeats" does not need it), "mode" — "layer" (words over the picture) or "full" (the engine takes the whole frame: its own ' +
     'background, a text card), "place" — "frame" (default: the engine uses the whole frame) or "quiet" (the words in the shot\'s quiet ' +
     'area, with a soft scrim when it is small), "backgrounds": false (no engine background graphics), "cameras": false (only the slow ' +
     'push), "split" — "line" (default: one shot a line; "/" in the lyrics cuts it there) or "engine" (the engine cuts by length and ' +
     '"fx.density", with a recap shot), "lineLook" — "line" (default: a line\'s shots keep one layout) or "shot". "parts": { "<part>": { the same fields } } gives a part its own direction (verse, chorus, bridge …), a shot\'s "engine" ' +
-    'its own — the later wins ("deny" adds up). "lines": parts pinned on lines ({ "text": "<the line>", "layout": "huge", … }); pins ' +
+    'its own — the later wins ("deny" adds up; "allow" by category; "fx", "sets", "fontRoles", "colors" by key). "lines": parts pinned on lines ({ "text": "<the line>", "layout": "huge", … }); pins ' +
     'made with `ave lyric pin film.json …` are copied here by the next apply',
   applied: '"lyricEngine.applied": the pinned lines apply wrote last (do not edit): it tells a pin changed in film.json (ave lyric pin / unpin) from one changed here',
-  engine: 'this shot\'s own lyric engine direction: the fields of "lyricEngine" (allow, deny, moods, sets, schemes, fx, seed, mode, place, backgrounds, cameras …), over its part\'s',
+  engine: 'this shot\'s own lyric engine direction: the fields of "lyricEngine" (allow, deny, moods, sets, schemes, fx, seed, mode, place, backgrounds, cameras, look + styleWhy …), over its part\'s',
 };
 
 /** The fields that follow from the parts: composition, move, palette, particles, lyric treatment and look. */
@@ -415,7 +434,12 @@ function derive(sb, scene, lines, bars = [], force = false) {
     set('text', ls.length ? text : null);
     set('framing', framing);
     set('particles', PARTICLES[s.part] ?? null);
-    set('look', ls.length ? LOOKS[s.text ?? key][OPEN.has(s.part) ? 'open' : 'calm'] : null);
+    // the lyric look is the film's (lyricEngine.look) now: a look fill set before (the old calm / open looks) goes;
+    // one changed by hand stays (the shot's own: an exception, see "styleWhy")
+    if ('look' in auto) {
+      if (JSON.stringify(s.look) === JSON.stringify(auto.look)) delete s.look;
+      delete auto.look;
+    }
     s.auto = auto;
     s.lines = ls.length;
     s.first = ls[0]?.text?.slice(0, 18) ?? '';
@@ -428,7 +452,7 @@ function table(sb, file) {
   console.log('  #   from    to      part         framing  move   palette  lyrics  look     text   first line');
   const mark = (s, f) => `${s[f] ?? '-'}${s.auto && f in s.auto && JSON.stringify(s[f]) !== JSON.stringify(s.auto[f]) ? '*' : ''}`;
   shots.forEach((s, i) =>
-    console.log(`  ${String(i + 1).padEnd(3)} ${mmss(s.from).padEnd(7)} ${mmss(s.to).padEnd(7)} ${s.part.padEnd(12)} ${mark(s, 'framing').padEnd(8)} ${mark(s, 'move').padEnd(6)} ${mark(s, 'palette').padEnd(8)} ${mark(s, 'lyrics').padEnd(7)} ${mark(s, 'look').padEnd(8)} ${mark(s, 'text').padEnd(6)} ${s.first}`),
+    console.log(`  ${String(i + 1).padEnd(3)} ${mmss(s.from).padEnd(7)} ${mmss(s.to).padEnd(7)} ${s.part.padEnd(12)} ${mark(s, 'framing').padEnd(8)} ${mark(s, 'move').padEnd(6)} ${mark(s, 'palette').padEnd(8)} ${mark(s, 'lyrics').padEnd(7)} ${(s.lyrics === 'none' ? '-' : lookOf(sb, s)).padEnd(8)} ${mark(s, 'text').padEnd(6)} ${s.first}`),
   );
   if (shots.some((s) => s.auto && Object.keys(s.auto).some((f) => JSON.stringify(s[f]) !== JSON.stringify(s.auto[f])))) console.log('  (* = changed by hand: fill keeps it; fill --force sets it again)');
   const longest = Math.max(...shots.map((s) => s.to - s.from));
@@ -648,7 +672,7 @@ function apply(o, pos) {
     if (s.lyrics === 'none') return;
     const own = lines.filter((l, k) => homes[k] === i);
     if (!own.length) return;
-    groups.push({ shot: i, mode: s.lyrics, look: s.look, part: s.part, palette: s.palette, text: s.text ?? textOf(scene, s.palette), framing: s.framing, from: s.from, to: s.to, own });
+    groups.push({ shot: i, mode: s.lyrics, part: s.part, palette: s.palette, text: s.text ?? textOf(scene, s.palette), framing: s.framing, from: s.from, to: s.to, own });
   });
   // a lyric clip starts just before its first line (typeset shows a line 0.2 s early; a whole frame)
   groups.forEach((g, i) => {
@@ -724,9 +748,13 @@ function apply(o, pos) {
       const deny = day && E.stars !== true && !E.deny.includes('@stars') ? [...E.deny, '@stars'] : E.deny;
       const pass = Object.fromEntries(PASS.filter((k) => E[k] !== undefined).map((k) => [k, E[k]]));
       lyricClips.push({
-        id: `lyric-${i + 1}`, type: 'lyricMotion', start: g.start, end, offset: g.start, range: 'clip',
+        // the label names the storyboard's shot (check reads it: which part a lyric clip belongs to)
+        id: `lyric-${i + 1}`, label: `shot ${g.shot + 1} · ${g.part}`, type: 'lyricMotion', start: g.start, end, offset: g.start, range: 'clip',
         ...box,
-        lyricsFile: lyricsRel, look: E.look ?? g.look, seed: E.seed ?? 7 + i, typeset: E.typeset ?? true, beatSync: true,
+        // the film's one look (a part's or a shot's own only as a declared exception: "styleWhy")
+        lyricsFile: lyricsRel, look: E.look ?? STYLE.look, seed: E.seed ?? 7 + i, typeset: E.typeset ?? true, beatSync: true,
+        // a line sung again shows what it showed the first time (in this clip or an earlier one): "repeats": "engine" draws it anew
+        repeats: E.repeats ?? 'same',
         // a line is one shot, from when it appears until it is sung ("/" in the lyrics cuts it there); a line the
         // engine does cut keeps one layout — "split": "engine" (with "fx": { "density" }) for word-by-word cuts
         split: E.split ?? 'line',
@@ -957,15 +985,18 @@ const isSetMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Obj
  * A shot's lyric engine direction: the storyboard's "lyricEngine", then its part's ("lyricEngine.parts"), then
  * the shot's own ("engine"). How each field merges (09-lyric-motion.md §6): "allow" category by category (a layer
  * that names layouts replaces only the layouts of the layers before; "allowReplace": true replaces all of them);
- * "deny" (and the old "denyMore") add up; "fx" and "sets" merge by key; every other field: the later wins.
+ * "deny" (and the old "denyMore") add up; "fx", "sets", "fontRoles" and "colors" merge by key (a part's second
+ * look keeps the film's fonts and colours); every other field: the later wins. A shot's "look" changed by hand
+ * (the table's column) counts as the shot's own.
  */
 function engineFor(sb, s) {
   const g = sb.lyricEngine ?? {};
   const E = { deny: [], fx: {}, sets: {}, allowLayers: [] };
+  const shotOwn = { ...(handLook(s) ? { look: s.look } : {}), ...(s.engine ?? {}) };
   // the film's "parts" holds the song's parts; set switches written there by mistake (the old name) count for the film
   Object.assign(E.sets, Object.fromEntries(Object.entries(g.parts ?? {}).filter(isSetSwitch)));
   const own = g.parts?.[s.part];
-  for (const L of [g, own && typeof own === 'object' ? own : {}, s.engine ?? {}])
+  for (const L of [g, own && typeof own === 'object' ? own : {}, shotOwn])
     for (const [k, v] of Object.entries(L)) {
       if (k === 'lines' || k === 'applied' || v === undefined || v === null) continue;
       if (k === 'parts') {
@@ -975,11 +1006,28 @@ function engineFor(sb, s) {
       }
       if (k === 'deny' || k === 'denyMore') E.deny.push(...v.filter((x) => !E.deny.includes(x)));
       else if (k === 'fx' || k === 'sets') Object.assign(E[k], v);
+      else if (k === 'fontRoles' || k === 'colors') E[k] = { ...(E[k] ?? {}), ...v };
       else if (k === 'allow') E.allowLayers.push({ allow: v, replace: L.allowReplace === true });
       else if (k === 'allowReplace') continue;
       else E[k] = v;
     }
   return E;
+}
+
+/** A shot's "look" set by hand (not one an older fill set: those were the calm / open looks of the parts). */
+function handLook(s) {
+  return s.look !== undefined && s.look !== null && !(s.auto && 'look' in s.auto && JSON.stringify(s.auto.look) === JSON.stringify(s.look));
+}
+/** The lyric look a shot gets: its own, its part's, the film's, the template's. */
+const lookOf = (sb, s) => engineFor(sb, s).look ?? STYLE.look;
+/**
+ * Why a shot may look otherwise than the film ("styleWhy" of its part or its own engine direction): its look, the
+ * fonts it draws and its colours then do not count against "one film" (check lists them as declared).
+ */
+function styleWhyOf(sb, s) {
+  if (!s) return null;
+  const own = sb.lyricEngine?.parts?.[s.part];
+  return s.engine?.styleWhy ?? (own && typeof own === 'object' ? own.styleWhy : undefined) ?? null;
 }
 
 // ---- "allow", category by category: which categories each entry names, read from the engine (ave list lyric-parts)
@@ -1391,6 +1439,87 @@ function lyricShots(film) {
   return out;
 }
 
+/**
+ * "One film": what the lyric engine really draws (ave lyric fonts: every lyric shot drawn at two moments) — the font
+ * families (the HUD's mono face not counted), the looks and the colours of the lyric clips. At most FONT_FAMILIES
+ * families; one look, a second one only in shots whose part or own direction says why ("styleWhy") and in at most
+ * SECOND_LOOK_PARTS parts; the same accent and ghost colours in every clip. Shots with a "styleWhy" do not count
+ * against the families and the colours; they are listed. Null when ave cannot say.
+ */
+function oneFilm(film, p, sb) {
+  let j;
+  try {
+    j = JSON.parse(run(aveCmd(), ['lyric', 'fonts', film, '--json'], { allowFail: true }));
+  } catch {
+    return null;
+  }
+  if (!j?.ok || !j.shots?.length) return null;
+  // a lyric clip's storyboard shot: apply writes it in the clip's label ("shot 12 · chorus")
+  const clips = p.tracks.flatMap((t) => t.clips ?? []).filter((c) => c.type === 'lyricMotion');
+  const shotIdx = new Map(clips.map((c) => [c.id, Number(/^shot (\d+)/.exec(c.label ?? '')?.[1] ?? 0) - 1]));
+  const sbShot = (clip) => (sb ? sb.shots[shotIdx.get(clip) ?? -1] : null);
+  const why = (clip) => (sb ? styleWhyOf(sb, sbShot(clip)) : null);
+  const partOf = (clip) => sbShot(clip)?.part ?? clips.find((c) => c.id === clip)?.label?.replace(/^shot \d+ · /, '') ?? clip;
+  const at = (s) => `#${s.n}${s.shot ? `/${s.shot.split('/')[0]}` : ''} ${mmss(s.t)} (${s.clip}, ${partOf(s.clip)}${s.layout ? `, layout ${s.layout}` : ''})`;
+  const list = (xs, n = 6) => xs.slice(0, n).map(at).join('; ') + (xs.length > n ? `; … ${xs.length - n} more` : '');
+  const problems = [];
+  const said = [];
+  // fonts: by shots, the declared exceptions left out
+  const fam = new Map();
+  for (const s of j.shots) {
+    if (why(s.clip)) continue;
+    for (const u of s.families) {
+      if (u.hud) continue;
+      const e = fam.get(u.family) ?? { family: u.family, shots: [] };
+      e.shots.push(s);
+      fam.set(u.family, e);
+    }
+  }
+  const fams = [...fam.values()].sort((a, b) => b.shots.length - a.shots.length);
+  const hud = (j.families ?? []).filter((f) => f.hud);
+  said.push(`${fams.length} font famil${fams.length === 1 ? 'y' : 'ies'} (${fams.map((f) => `${f.family} ${f.shots.length}`).join(', ')}${hud.length ? `; HUD ${hud.map((f) => f.family).join(', ')} not counted` : ''}; at most ${FONT_FAMILIES})`);
+  // the film's voice: the families of the clips' font roles ("fontRoles", else the looks' own); a family drawn
+  // outside them comes from a part with a font of its own — named shot by shot
+  const clipsIn = (j.clips ?? []).filter((c) => !why(c.id));
+  const roleFams = new Set(clipsIn.flatMap((c) => Object.values(c.roles ?? {}).flat()).map((f) => f.toLowerCase()));
+  const unpinned = clipsIn.filter((c) => !c.pinned);
+  const outside = roleFams.size ? fams.filter((f) => !roleFams.has(f.family.toLowerCase())) : [];
+  const ofOwn = (f) => `${f.family} in ${f.shots.length} shot${f.shots.length === 1 ? '' : 's'} — ${list(f.shots)}`;
+  if (fams.length > FONT_FAMILIES) {
+    // too many: the ones outside the font roles, shot by shot; and the roles themselves when they are too many
+    for (const f of outside) problems.push(`a family of its own (none of the font roles): ${ofOwn(f)}: pin another layout on those lines (ave lyric pin …), or deny the part ("@own-fonts" lists the parts that draw their own fonts)`);
+    if (roleFams.size > FONT_FAMILIES)
+      problems.push(`the font roles alone are ${roleFams.size} families (${[...new Set(clipsIn.flatMap((c) => Object.values(c.roles ?? {}).flat()))].join(', ')})${unpinned.length ? ` — ${unpinned.length} clip${unpinned.length === 1 ? ' has' : 's have'} no "fontRoles" (each look picks from 1–3 fonts a role, shot by shot): pin them in lyricEngine` : ': pin fewer families in "fontRoles"'}`);
+    if (!outside.length && roleFams.size <= FONT_FAMILIES) for (const f of fams.slice(FONT_FAMILIES)) problems.push(`a family more: ${ofOwn(f)}`);
+  } else if (outside.length) said.push(`outside the font roles: ${outside.map(ofOwn).join('; ')}`);
+  // looks: the main one (most shots); the others only with a reason, one other look, in one or two parts
+  const byLook = new Map();
+  for (const s of j.shots) byLook.set(s.look, [...(byLook.get(s.look) ?? []), s]);
+  const looks = [...byLook.entries()].sort((a, b) => b[1].length - a[1].length);
+  const main = looks[0][0];
+  const others = j.shots.filter((s) => s.look !== main);
+  said.push(`look ${looks.map(([k, v]) => `${k} ${v.length} shots`).join(', ')}`);
+  const bare = others.filter((s) => !why(s.clip));
+  if (bare.length) problems.push(`another look without a reason ("styleWhy" in its part's or its shot's direction): ${[...new Set(bare.map((s) => s.look))].join(', ')} in ${bare.length} shot${bare.length === 1 ? '' : 's'} — ${list(bare)}`);
+  const declaredLooks = [...new Set(others.filter((s) => why(s.clip)).map((s) => s.look))];
+  const declaredParts = [...new Set(others.filter((s) => why(s.clip)).map((s) => partOf(s.clip)))];
+  if (declaredLooks.length > 1) problems.push(`${declaredLooks.length + 1} looks (${main}, ${declaredLooks.join(', ')}): one look for the film, a second one at most`);
+  if (declaredParts.length > SECOND_LOOK_PARTS) problems.push(`a second look in ${declaredParts.length} parts (${declaredParts.join(', ')}): at most ${SECOND_LOOK_PARTS}`);
+  // colours: one set (accent, ghosts) in every clip
+  const sets = (j.colors ?? []).map((c) => ({ ...c, clips: c.clips.filter((id) => !why(id)) })).filter((c) => c.clips.length);
+  const key = (c) => `${c.accent ?? '-'} ${c.ghostA ?? '-'} ${c.ghostB ?? '-'}`;
+  if (sets.length > 1) {
+    const top = sets[0];
+    for (const c of sets.slice(1)) problems.push(`other colours (accent ${c.accent ?? "the look's own"}, ghosts ${c.ghostA ?? '-'} ${c.ghostB ?? '-'}; the film's: ${key(top)}) in ${c.clips.join(', ')} — one "colors" in lyricEngine, no other in a part or a shot`);
+  }
+  const none = sets.length === 1 && !sets[0].accent && !sets[0].ghostA && !sets[0].ghostB;
+  if (none && looks.length > 1) problems.push(`no "colors": each look draws its own accent and ghosts — set "lyricEngine.colors" ({ "accent", "ghostA", "ghostB" })`);
+  said.push(sets.length === 1 ? (none ? "the look's own colours (no \"colors\")" : `colours ${key(sets[0])} in every lyric clip`) : `${sets.length} colour sets`);
+  const declared = j.shots.filter((s) => why(s.clip));
+  if (declared.length) said.push(`declared: ${[...new Set(declared.map((s) => `${partOf(s.clip)} (${why(s.clip)})`))].join('; ')} — ${declared.length} shot${declared.length === 1 ? '' : 's'} not counted for fonts and colours`);
+  return { ok: !problems.length, detail: said.join('; ') + (problems.length ? `\n      ${problems.join('\n      ')}` : '') };
+}
+
 /** Lines cut where a lyric clip ends (validate names them), and pickups that start before a part's first cut. */
 function boundaryLines(film, sb, lines) {
   const r = run(aveCmd(), ['validate', film, '--json'], { allowFail: true });
@@ -1419,7 +1548,7 @@ function boundaryLines(film, sb, lines) {
 
 function check(o, pos) {
   const film = pos[0];
-  if (!film) die('usage: node storyboard.mjs check film.json [--storyboard storyboard.json] [--window 20] [--no-words]');
+  if (!film) die('usage: node storyboard.mjs check film.json [--storyboard storyboard.json] [--window 20] [--no-words] [--no-fonts]');
   const p = read(film);
   const dir = path.dirname(path.resolve(film));
   const win = Number(o.window ?? 20);
@@ -1492,7 +1621,7 @@ function check(o, pos) {
     const b = mean('calm');
     if (a && b) {
       const d = diff(a, b);
-      rule(d > 0.05, 'the choruses look different from the verses', `mean difference ${(d * 100).toFixed(1)} % (composition, light)`);
+      rule(d > 0.05, 'the choruses look different from the verses', `mean difference ${(d * 100).toFixed(1)} % of the picture without lyrics (composition, light — the lyric look does not count)`);
     }
     // time moves on: every change of palette is another light at a glance — the mean colour of the picture (CIELAB,
     // over the frames of each run of one palette, the cross-fades left out) moves by at least TIME_DE
@@ -1534,6 +1663,13 @@ function check(o, pos) {
   if (sbData) {
     const bad = shotLengthProblems(sbData.shots);
     rule(!bad.length, 'every shot of the storyboard has a length', bad.length ? bad.join('; ') : 'yes');
+  }
+  // one film: the type, the look and the colours of the lyrics (what the engine really draws)
+  if (!o['no-fonts'] && p.tracks.some((t) => (t.clips ?? []).some((c) => c.type === 'lyricMotion'))) {
+    console.log('drawing every lyric shot twice to see its fonts (ave lyric fonts) …');
+    const one = oneFilm(film, p, sbData);
+    if (one) rule(one.ok, 'one film: one type voice, one look, one set of colours', one.detail);
+    else console.log('note  one film: ave lyric fonts gave no answer (set AVE_CMD="node <ave>/ave.mjs")');
   }
   const sh = lyricShots(film);
   // the last line stays until it is sung: the storyboard's end of it (end mark of the lyrics, else the music's end),

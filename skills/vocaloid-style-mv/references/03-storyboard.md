@@ -1,7 +1,8 @@
 # 分镜表：一首歌的段落 → 取景、光、字
 
 静止系的成败在这一步。一张画要撑四分钟，靠的是**每一段换一个看法**：换取景（同一张大图里的全景 / 中景 / 特写 /
-天空 / 细节）、换光（色板随时间走）、换字的风格（主歌克制、副歌放开）。分镜表把这些写成一张小表，脚本把表变成工程。
+天空 / 细节）、换光（色板随时间走）、换字的分量（主歌克制、副歌放开：版式、字号、动作——字体和颜色全片一套，
+`11-style.md`）。分镜表把这些写成一张小表，脚本把表变成工程。
 
 ## 1. 起草
 
@@ -12,12 +13,13 @@ node <skill>/scripts/storyboard.mjs draft film.json --analysis analysis/song.jso
 ```
   #   from    to      part         framing  move   palette  lyrics  look     text   first line
   1   0:00.0  0:01.3  intro        full     push   night    none    -        -
-  2   0:01.3  0:15.6  verse        sky      push   night    motion  ocean    light  …
-  4   0:26.2  0:40.4  pre          close    push   night    motion  ocean    light  …
-  5   0:40.4  0:54.7  chorus       sky      drift  blue     motion  sunset   light  …
+  2   0:01.3  0:15.6  verse        sky      push   night    motion  gold     light  …
+  4   0:26.2  0:40.4  pre          close    push   night    motion  gold     light  …
+  5   0:40.4  0:54.7  chorus       sky      drift  blue     motion  gold     light  …
 ```
 每行是一个镜头（约 8 小节，在段落线上切）。`draft` 按响度和亮度**猜** `part`：前半首通常对，后半首常常错（桥段和
-最后的副歌一样响）。**你必须对照歌词改**。
+最后的副歌一样响）。**你必须对照歌词改**。`look` 一列是那个镜头的歌词风格：全片一个（`lyricEngine.look`），`draft` 先写
+模板的 `gold`、明朝三件套、琥珀色（`lyricEngine` 里的 `look` / `fontRoles` / `colors`），第 9 步按歌定（`11-style.md`）。
 
 ## 2. 对照歌词改段落（决策点：按下面的规则，不要凭感觉）
 
@@ -42,12 +44,12 @@ node <skill>/scripts/storyboard.mjs draft film.json --analysis analysis/song.jso
 开始前的小节线 2:33.2 切开（`analysis/song.json` 的 `downbeats` 里找离那句开头最近、又在它之前的一个）：
 ```jsonc
 // 拆之前
-{ "from": 150.662, "to": 159.5, "part": "bridge", "framing": "close", "move": "push", "palette": "blue", "lyrics": "motion", "look": "ocean", "text": "light", "auto": { … } },
+{ "from": 150.662, "to": 159.5, "part": "bridge", "framing": "close", "move": "push", "palette": "blue", "lyrics": "motion", "text": "light", "auto": { … } },
 // 拆之后：复制成两行，改 from / to；新的一行只写 from / to / part（其余字段留空，fill 补上），想要的方向写进 engine
 { "from": 150.662, "to": 153.2, "part": "bridge", "engine": { "mode": "full" } },
-{ "from": 153.2, "to": 159.5, "part": "bridge", "framing": "close", "move": "push", "palette": "blue", "lyrics": "motion", "look": "ocean", "text": "light", "auto": { … } },
+{ "from": 153.2, "to": 159.5, "part": "bridge", "framing": "close", "move": "push", "palette": "blue", "lyrics": "motion", "text": "light", "auto": { … } },
 ```
-`fill` 补上第一行的 `framing` / `move` / `palette` / `particles` / `lyrics` / `look` / `text`（它们是空的），第二行原样（字段还是
+`fill` 补上第一行的 `framing` / `move` / `palette` / `particles` / `lyrics` / `text`（它们是空的），第二行原样（字段还是
 `fill` 当初填的，它照段落重算；你手改过的、带 `*` 的不动）；`lines` / `first` 是表里显示用的，也由 `fill` 重写。前一行的
 `to` 必须等于后一行的 `from`（不等，`fill` 打出 `WARNING`）。
 
@@ -80,12 +82,13 @@ node <skill>/scripts/storyboard.mjs fill storyboard.json
 | `palette` | 第一个色板到第一次副歌前；中间的色板分给中段；最后一个色板从最后一次副歌开始 | 时间在走：夜 → 蓝调 → 黎明，最后一次副歌迎来光。换色板在副歌第一拍，交叉淡化一小节 |
 | `particles` | 安静段 `calm`（少、慢）；副歌 `open`（多、亮）；预副歌和桥段没有 | 疏密：不是每段都撒东西 |
 | `lyrics` | 有引擎 `motion`，没有用 `--text plain` | 引擎的文字 PV 远比文字片段好看 |
-| `look` | 浅色字（`text: light`）：安静段 `ocean`、副歌 `sunset`；深色字：安静段 `paper`、副歌 `sumi` | 换风格本身就告诉观众“副歌来了”；这几种在插画上实测好读、不盖画 |
+| `look` | **不按段落换**：全片一个（`lyricEngine.look`，模板写 `gold`）；`fill` 不再填它，旧分镜里 `fill` 填过的 `ocean` / `sunset` / `paper` / `sumi` 再跑 `fill` 时清掉（手改过的留下） | 一部片一个字体声音：副歌靠取景、光、粒子、字号和版式打开，不靠换字体（`11-style.md`）。`gold` 是单一明朝、深浅两种字色都有 |
 
 `apply` 再固定做这些（不在表里）：
 - **歌词**：每个有歌词的镜头一个歌词片段，引擎用整个画面，部件**全量**（引擎的七个部件包全开，1,715 个部件都可能被
   抽到）——除非分镜表的 `lyricEngine` 给了方向：全片的、每段的（`lyricEngine.parts.<段落>`）、每个镜头的（`engine`）：
-  候选池 `allow`、`deny`、`moods`、部件包开关 `sets`（`{ "horror": false }`）、`schemes`、`fx`、`seed`、`unify`、`mode`（`"full"` =
+  风格 `look` / `fontRoles` / `colors`（全片一处，段落和镜头按键继承；第二风格要写 `styleWhy`，`11-style.md`）、重复句
+  `repeats`（默认 `"same"`：和第一次一样）、候选池 `allow`、`deny`、`moods`、部件包开关 `sets`（`{ "horror": false }`）、`schemes`、`fx`、`seed`、`unify`、`mode`（`"full"` =
   整屏文字卡）、`place`（`"quiet"` = 字放进安静区）、`backgrounds` / `cameras`。怎么挑、怎么写：
   `09-lyric-motion.md`。固定的只有：字叠在画上时配色跟镜头的 `text` 走（暗画面浅色字），字下面一层柔和阴影；引擎自己的
   全屏闪关着（闪烁由 `ave check` 统一管）；`typeset`（文字整列）开着。
@@ -110,8 +113,9 @@ node <skill>/scripts/storyboard.mjs fill storyboard.json
   （最后一个响的音：尾句和尾音还在它后面）。
 - 一个间奏前的歌词片段在它最后一句结束处截断（引擎会在长空档里自己放一张“间奏”字卡，不要）。
 
-想改单个镜头：直接改那一行的字段（比如某个副歌用 `light` 取景、某句歌词用另一种 `look`、某个镜头用深色字），然后
-`apply`。之后再跑 `fill` 也不会动它（表里带 `*`）；想回到默认值：删掉那个字段再 `fill`，或 `fill --force`（全部）。
+想改单个镜头：直接改那一行的字段（比如某个副歌用 `light` 取景、某个镜头用深色字），然后
+`apply`。某个镜头的歌词要另一种风格：那一行的 `engine` 写 `"look"` 和 `"styleWhy"`（为什么），`check` 的 `one film` 会把它
+列成声明过的例外。之后再跑 `fill` 也不会动它（表里带 `*`）；想回到默认值：删掉那个字段再 `fill`，或 `fill --force`（全部）。
 
 ## 4. 生成工程
 
@@ -143,17 +147,18 @@ ave lyric unpin film.json --all                                                 
 `validate` 的 warning：`look "…" uses fonts that are not available here` 是正常的（引擎的字体本机没装，用 Noto 代替；
 有字体文件可以按提示写 `fontMap`）。其他 warning 要处理。
 
-## 5. 合格标准（第 10 步审片时逐条确认）
+## 5. 合格标准（第 11 步审片时逐条确认）
 
 `node <skill>/scripts/storyboard.mjs check film.json --storyboard storyboard.json`：
 ```
 PASS  the picture changes visibly at least every 20 s: longest unchanged stretch 14.5 s, from 0:01.5
 PASS  the first frame is a picture (the cover), not black: first frame brightness 12 %, contrast 7.2 % (a picture: > 8 % and > 4 %)
 PASS  the film ends on a fade (after its end card): last frame brightness 25 %, 3 s before 40 %
-PASS  the choruses look different from the verses: mean difference 9.6 % (composition, light)
+PASS  the choruses look different from the verses: mean difference 9.6 % of the picture without lyrics (composition, light — the lyric look does not count)
 PASS  time moves on: every change of palette is another light: night → blue at 0:40.4: ΔE 25.7, brightness +16.3 L*; blue → dawn at 3:04.4: ΔE 37.7, brightness +26.7 L* (…)
 PASS  no lyric line is cut where a lyric clip ends: none
 PASS  the last line is on screen until it is sung: #75 "…" from 3:59.9 to 4:05.0, sung until 4:05.2 (the music's end)
+PASS  one film: one type voice, one look, one set of colours: 2 font families (Noto Serif JP 51, Shippori Mincho B1 44; HUD IBM Plex Mono not counted; at most 3); look paper 77 shots; colours #FFA552 #39C6E0 #C8373A in every lyric clip
 hint  words over busy or bright parts of the picture: 31 of 109 sampled frames have more than a third of their words there: 2:03.3 (78 %), 2:51.3 (69 %), … — look at those frames (out/words-check): a choice (big type, a card) is fine; small words lost on lit windows are not (pin that line, or "place": "quiet" for that shot)
 note  pickup: …
 ```
@@ -165,10 +170,14 @@ note  pickup: …
 （`the lyrics' end mark`）、分镜表的 `end`（`the music's end`：声音停下处）、这句开口后 8 秒（`8 s after it starts`）。结束标记
 晚于音乐结束（播放器的结束标记常常晚一两秒）时取音乐结束，括号里写 `the music's end (the lyrics' end mark is later)`——片子
 不会为了一个标记跑到音乐之后。
+`the choruses look different …`：量的是**不带歌词的画面**（取景、光），和歌词换不换风格无关——副歌不需要换字体。
+`one film`：让引擎把每个歌词镜头在中点和离场前各画一次（`ave lyric fonts`），数实际画出来的字体家族（HUD 等宽字不算，
+≤ 3）、歌词风格（一个；第二个只在写了 `styleWhy` 的段落 / 镜头，最多 2 个段落）、颜色（每个片段同一组）；FAIL 时逐个列出
+哪一镜（时间、片段、段落、版式）多用了哪个字体或风格。判据和改法：`11-style.md` 第 8 节。`--no-fonts` 跳过这条。
 `time moves on`：每次换色板，前后两段画面的平均色（CIELAB，去掉交叉淡化）至少差 ΔE 20；FAIL = 两个色板在片子里看起来
 是同一种光（例：旧的 `dusk-city` 色板在一整首片子里：夜 → 蓝调 14.0、蓝调 → 黎明 17.5），换更远的色板（`04-pictures.md` 的表）。`the last line …`：见第 3 节。
 作对照：第一轮自测那支 65 秒、只有一个取景、底部小字幕的片子，三条都是 FAIL（最长不变 39.0 秒；首帧是黑的：
 亮度 8 %、对比 3.6 %；硬切在副歌末尾：最后一帧和 3 秒前一样亮）。
-（整套 4 分钟的歌约 1.5 分钟：放后台。）任何一条 FAIL：按它给的时间去看那一段，通常是某个镜头太长（切开）、两个
+（整套 4 分钟的歌约 2 分钟：放后台。）任何一条 FAIL：按它给的时间去看那一段，通常是某个镜头太长（切开）、两个
 相邻镜头用了同一个取景（换一个）。
 

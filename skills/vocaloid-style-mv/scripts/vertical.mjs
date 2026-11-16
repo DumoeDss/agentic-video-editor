@@ -148,8 +148,8 @@ v.markers = { ...(v.markers ?? {}), filmCut: typeof p.duration === 'number' ? p.
 if (v.markers.filmCut === '@filmEnd' && !p.markers?.filmEnd) (console.error('the film has neither "duration" nor a marker "filmEnd": give its length with "duration"'), process.exit(2));
 if (motion.length) {
   // top and bottom bands around the middle (the picture's band), 9:16 design; the rest of each clip as in the film
-  // the bands are over the dark ambience: light words everywhere (a dark-text look of the film becomes the
-  // light-text look of the same part: calm → ocean, open → sunset), a dark shadow
+  // the bands are over the dark ambience: light words everywhere (the film's own look, its light-text colour
+  // schemes: one film keeps one look and its fonts), a dark shadow
   const lyr = motion.map((c) => {
     const { size, position, centerDir, aspect, ...rest } = c;
     const dark = c.schemes === 'dark-text';
@@ -159,7 +159,7 @@ if (motion.length) {
       centerDir: 'tb',
       aspect: '9:16',
       lyricsFile: c.lyricsFile ? rel(c.lyricsFile) : undefined,
-      ...(dark ? { look: c.look === 'paper' || (c.look !== 'sumi' && c.centerFree) ? 'ocean' : 'sunset', schemes: 'light-text' } : {}),
+      ...(dark ? { schemes: 'light-text' } : {}),
       filters: [{ type: 'dropShadow', color: '#000000a0', blur: 14, offsetY: 2 }],
     };
   });

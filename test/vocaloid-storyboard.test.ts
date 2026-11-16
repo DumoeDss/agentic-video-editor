@@ -53,12 +53,61 @@ test('storyboard fill: sets what it set before, keeps what was changed by hand (
   s = readJ(path.join(dir, 'storyboard.json'));
   assert.equal(s.shots[1].framing, 'wide', 'a field changed by hand stays');
   assert.equal(s.shots[2].framing, 'close', 'a field fill set follows the new part (a bridge is close)');
-  assert.equal(s.shots[2].look, 'ocean', 'the look of a calm part');
+  assert.equal(s.shots[2].look, undefined, 'fill sets no look: the lyric look is the film\'s');
+  assert.equal(s.shots[2].auto.look, undefined);
   assert.match(r.stdout, /wide\*/);
   assert.match(r.stdout, /changed by hand: fill keeps it; fill --force sets it again/);
   r = sb(dir, 'fill', 'storyboard.json', '--force');
   s = readJ(path.join(dir, 'storyboard.json'));
   assert.equal(s.shots[1].framing, 'subject', '--force: every field from the parts again');
+});
+
+test('storyboard: one style for the film — look, font roles, colours set once and inherited (by key); a second look for a part with "styleWhy"; repeats shown the same; old fill looks dropped, a hand look kept', () => {
+  const dir = setup({
+    look: 'gold',
+    fontRoles: { display: 'shippori', serif: 'mincho', body: 'mincho_light' },
+    colors: { accent: '#FFA552', ghostA: '#39C6E0', ghostB: '#C8373A' },
+    parts: { chorus: { look: 'noir', styleWhy: 'the climb', fontRoles: { display: 'mincho_black' }, colors: { accent: '#FF5A3C' } } },
+  });
+  // an older storyboard: fill had set the calm / open looks (auto); one shot's look changed by hand
+  const f = path.join(dir, 'storyboard.json');
+  const s0 = readJ(f);
+  s0.shots[1].look = 'ocean';
+  s0.shots[1].auto = { look: 'ocean' };
+  s0.shots[2].look = 'sumi';
+  s0.shots[2].auto = { look: 'sunset' };
+  fs.writeFileSync(f, JSON.stringify(s0));
+  let r = sb(dir, 'fill', 'storyboard.json');
+  assert.equal(r.status, 0, r.stderr);
+  const s = readJ(f);
+  assert.equal(s.shots[1].look, undefined, 'a look the old fill set goes');
+  assert.equal(s.shots[2].look, 'sumi', 'a look changed by hand stays');
+  assert.equal(s.shots[2].auto.look, undefined);
+  // the table shows the look each shot gets
+  assert.match(r.stdout, /verse\s+\S+\s+\S+\s+\S+\s+\S+\s+gold/);
+  delete s.shots[2].look;
+  fs.writeFileSync(f, JSON.stringify(s));
+  r = sb(dir, 'apply', 'storyboard.json', 'film.json');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const clips = lyr(readJ(path.join(dir, 'film.json')));
+  const verse = clips.find((c: any) => /· verse$/.test(c.label));
+  const chorus = clips.find((c: any) => /· chorus$/.test(c.label));
+  assert.ok(verse && chorus, 'each lyric clip is labelled with its storyboard shot and part');
+  assert.match(verse.label, /^shot 2 · verse$/);
+  assert.equal(verse.look, 'gold');
+  assert.deepEqual(verse.fontRoles, { display: 'shippori', serif: 'mincho', body: 'mincho_light' });
+  assert.deepEqual(verse.colors, { accent: '#FFA552', ghostA: '#39C6E0', ghostB: '#C8373A' });
+  assert.equal(verse.repeats, 'same', 'a line sung again is shown as the first time (default)');
+  assert.equal(chorus.look, 'noir', 'the part\'s second look');
+  assert.deepEqual(chorus.fontRoles, { display: 'mincho_black', serif: 'mincho', body: 'mincho_light' }, 'font roles merge by key');
+  assert.deepEqual(chorus.colors, { accent: '#FF5A3C', ghostA: '#39C6E0', ghostB: '#C8373A' }, 'colours merge by key');
+  assert.equal(chorus.styleWhy, undefined, 'styleWhy stays in the storyboard');
+  // "repeats": "engine" draws a line sung again anew
+  const s2 = readJ(f);
+  s2.lyricEngine.repeats = 'engine';
+  fs.writeFileSync(f, JSON.stringify(s2));
+  assert.equal(sb(dir, 'apply', 'storyboard.json', 'film.json').status, 0);
+  assert.ok(lyr(readJ(path.join(dir, 'film.json'))).every((c: any) => c.repeats === 'engine'));
 });
 
 test('storyboard apply: the whole engine by default, full frame; pins from the storyboard and from the film kept; apply twice = the same film', () => {

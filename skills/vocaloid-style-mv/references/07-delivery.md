@@ -50,7 +50,7 @@ ave render vertical.json -o out/vertical.mp4
 - 脚本做的：横版片子（`comp` 片段，`hideTracks` 去掉所有带字的轨道：歌词、标题卡，以及字下面的晕 `scrims`）放在画面中间的带子里；背后是
   插画天空层的模糊版，压暗；顶部小标题。
 - 歌词：横版用歌词引擎时，脚本把那些片段复制过来，改成 9:16 设计、字在带子上下两条带里（`centerFree` +
-  `"centerDir": "tb"`），带子默认 16:9（完整画面）；上下两条带的底是暗的，所以横版里深色字的段落换成浅色字的风格（`ocean` / `sunset`），标题挪到最上面。横版用文字片段时，脚本之后再跑
+  `"centerDir": "tb"`），带子默认 16:9（完整画面）；上下两条带的底是暗的，所以横版里深色字的段落换成同一风格的浅色字配色（`"schemes": "light-text"`；风格和字体不变），标题挪到最上面。横版用文字片段时，脚本之后再跑
   `ave lrc clips lyrics/mv.lrc --project vertical.json --layout vertical --to <片尾秒数>`，带子默认 `6:5`（中间部分更大）。
 - 检查：带子里的主角没有被切掉（`6:5` 切掉了就用 `--band 16:9`）；字不压在带子上；`ave layout vertical.json --every 2`。
 

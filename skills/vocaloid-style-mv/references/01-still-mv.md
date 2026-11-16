@@ -64,7 +64,8 @@ left out, not lyrics: 3 JSON lines (lines 1–3); 8 bare time stamps (lines 15, 
 写三行（写在工程旁的 `notes.md`）：
 1. 这首歌在讲什么，一句话（例：“说出喜欢的东西有多可怕，又有多值得”）；
 2. 画面的世界：地点 + 主角（例：“城市的屋顶，一个人靠着栏杆”）；
-3. 时间怎么走（例：“夜 → 天快亮的蓝 → 黎明，最后一次副歌天亮”）。
+3. 时间怎么走（例：“夜 → 天快亮的蓝 → 黎明，最后一次副歌天亮”）；
+4. 歌的气质，一个词组（例：“夜里的抒情，慢慢变亮”）——第 9 步按它定风格（`11-style.md` 第 4 节）。
 规则和反例：`02-taste.md`。
 
 ## 6. 画插画
@@ -102,19 +103,20 @@ node <skill>/scripts/storyboard.mjs fill storyboard.json
 ```
 ```
   #   from    to      part         framing  move   palette  lyrics  look     text   first line
-  2   0:01.3  0:15.6  verse        subject  push   night    motion  ocean    light  …
-  5   0:40.4  0:54.7  chorus       wide     drift  blue     motion  sunset   light  …
-  21  3:36.4  3:48.9  last-chorus  light*   drift  dawn     motion  sumi     dark   …
+  2   0:01.3  0:15.6  verse        subject  push   night    motion  gold     light  …
+  5   0:40.4  0:54.7  chorus       wide     drift  blue     motion  gold     light  …
+  21  3:36.4  3:48.9  last-chorus  light*   drift  dawn     motion  gold     dark   …
   (* = changed by hand: fill keeps it; fill --force sets it again)
 longest shot 14.3 s
 ```
-之后想换哪个镜头的取景、风格、字色，**直接改那个字段**。哪些步骤能重跑：
+`look` 一列是那个镜头的歌词风格：全片一个（分镜表的 `lyricEngine.look`，第 9 步定），`fill` 不按段落换。之后想换哪个镜头的
+取景、字色，**直接改那个字段**。哪些步骤能重跑：
 
 | 命令 | 能不能重跑 | 会动什么 |
 |---|---|---|
 | `draft` | 只跑一次 | 重写整个 `storyboard.json`（你改的都没了） |
 | `fill` | 随时 | 只重填它自己上次填的字段（记在每行的 `auto` 里）；你改过的字段、`lyricEngine`、镜头的 `engine` 不动，表里带 `*`。`fill --force` = 全部重填 |
-| `apply` | 随时 | 按分镜表整份重写 film.json 的轨道；`ave lyric pin` 钉的句子先抄回分镜表（第 12 步） |
+| `apply` | 随时 | 按分镜表整份重写 film.json 的轨道；`ave lyric pin` 钉的句子先抄回分镜表（第 13 步） |
 | `check` | 随时 | 只读 |
 
 怎么认段落、弱起句、每个默认值的理由：`03-storyboard.md`。合格：每行的 part 对，`longest shot` ≤ 16 秒。
@@ -145,15 +147,37 @@ font "Dela Gothic One": installed for this user in C:\Users\…\AppData\Local\Mi
 之后 `validate` 不再报字体（`ave fonts --project film.json` 每个都是 `from the font store` 或 `installed`）。只取开源字体
 （OFL / Apache），带许可文本；离线就加 `--no-font-download`，那样会用替代字体（docs/fonts.md）。
 每个有歌词的镜头一个歌词片段，引擎用整个画面，部件全量随机——**这是起点**：`ave frame film.json --every 5 --width 320
---cols 6 -o out/baseline.png` 看一眼，会看到好看的大字，也会看到票据、搜索栏、整屏色块这些和这首歌无关的东西。下一步选。
+--cols 6 -o out/baseline.png` 看一眼，会看到好看的大字，也会看到票据、搜索栏、整屏色块这些和这首歌无关的东西。下两步选。
 
-## 9. 选歌词的样子（必做）
+## 9. 定风格（必做，在选部件之前）
+
+细节在 `11-style.md`。一部片一个主风格、一套字体、一组颜色：
+1. 按第 5 步写的歌的气质，从 `11-style.md` 第 4 节的起步配置挑一组（例：夜里的抒情 → `gold`、shippori / mincho /
+   mincho_light、琥珀 accent + 青 / 朱叠影）。
+2. 在**自己的画**上比两三种风格（字体用各自风格的），再比两组字体：
+   ```sh
+   ave lyric try film.json --line 6 --parts layout:center --parts dropCap --parts huge --parts columnsBig --look gold --font-roles look -o out/style-gold.png
+   ave lyric try film.json --line 6 --parts layout:center --parts dropCap --parts huge --parts columnsBig --look noir --font-roles look -o out/style-noir.png
+   ave lyric try film.json --line 15 --parts layout:center --parts dropCap --parts huge --parts columnsBig --look gold --font-roles display=shippori,serif=mincho,body=mincho_light -o out/fonts-a.png
+   ```
+   主歌一句、副歌一句（暗画面和亮画面都看）。
+3. 写进分镜表（全片一处）：
+   ```jsonc
+   "lyricEngine": { "look": "gold", "fontRoles": { "display": "shippori", "serif": "mincho", "body": "mincho_light" },
+                    "colors": { "accent": "#FFA552", "ghostA": "#39C6E0", "ghostB": "#C8373A" }, "repeats": "same",
+                    "deny": ["@flashes", "@own-fonts"], … }
+   ```
+   要第二风格：只给一两段，写 `"parts": { "pre": { "look": "noir", "styleWhy": "…" } }`（字体和颜色按键继承，不变）。
+   `apply`；`notes.md` 里写一句为什么选它。合格：`ave lyric fonts film.json` 最后是 `≤ 3 families`、一个风格（第二风格只在
+   写了 `styleWhy` 的段落）、`colours: … in every lyric clip`。
+
+## 10. 选歌词的样子（必做）
 
 细节在 `09-lyric-motion.md`。一首 4 分钟的歌的实际做法：
 
 1. **气质**（写进 `notes.md`）：主歌——夜里一个人在讲，字安静、有排印感，不要背景图形；预副歌——加速；副歌——放开，
    大字、满版、图形、引擎的背景和大镜头都可以；桥段——换一口气，第一句做成整屏文字卡；最后的副歌——最大，决め行
-   那一镜做成整屏文字卡。
+   那一镜做成整屏文字卡。段落之间**不换字体和颜色**（第 9 步定好的），靠版式、字号、动作量拉开。
 2. **试看**：主歌挑一句、副歌挑一句，各看 48 个随机版式，副歌再看一批大字类的入场 / 保持 / 退场：
    ```sh
    ave lyric try film.json --line 6 --parts layout --random 48 --seed 3 --measure -o out/try-verse-layout.png
@@ -163,21 +187,22 @@ font "Dela Gothic One": installed for this user in C:\Users\…\AppData\Local\Mi
    每张 48 个约 13 秒。打开看，记下适合的 id（例：主歌 `dropCap` `elastic` `xdSlowSpread` `tzHook` `xaBrace` `xbArcPoster`；
    副歌 `huge` `halftoneBig` `columnsBig` `tyCropGiant` `poster` `xdKaraoke` `panels` `tySquare` `tile` `xbDiagSplit`）。
 3. **写进分镜表**：`lyricEngine.parts.verse` / `.chorus` / … 的 `allow`（候选池）、`moods`、`backgrounds`；整屏文字卡的镜头写
-   `"engine": { "mode": "full" }`；全片 `deny` 只放会闪的（`@flashes` 等，见第 11 步）。
+   `"engine": { "mode": "full" }`；全片 `deny` 放会闪的（`@flashes` 等，见第 12 步）和第 9 步的 `@own-fonts`。
 4. `fill`、`apply`、`ave frame film.json --every 5 …` 看联系表。乱的地方 `ave lyric show film.json --time <t>` 查部件：
    自测里 0:05、1:20、2:40 三处两句叠在一起，都是同一个版式 `knReflow`（竖横切换时上一句还在）——从主歌的候选池里拿掉
    这**一个**；4:00 一帧整屏洋红是 `panels` 版式的入场，保留（它是这一句的设计，闪烁检查也过了）。
 
-## 10. 审片（必做，至少两轮）
+## 11. 审片（必做，至少两轮）
 
 ```sh
 node <skill>/scripts/storyboard.mjs check film.json --storyboard storyboard.json > out/check.txt 2>&1
 ave frame film.json --at <每个镜头的中点> --cols 6 --width 320 -o out/shots.png
 ave check film.json --no-flashes
 ```
-`check` 约 1.5 分钟（放后台）。逐条过 `08-review.md` 的清单，每条写结论。改：改 `storyboard.json` → `apply` → 再审。
+`check` 约 2 分钟（放后台；其中 `one film` 一条让引擎把每个歌词镜头画两次，看实际用了哪些字体）。逐条过 `08-review.md`
+的清单，每条写结论。改：改 `storyboard.json` → `apply` → 再审。
 
-## 11. 出片（后台跑）
+## 12. 出片（后台跑）
 
 ```sh
 ave render film.json -o out/film.mp4 > out/render.log 2>&1
@@ -194,7 +219,7 @@ ave audio out/film.mp4
 `ave check out/film.mp4` 必须是 `flashes: ok`——不是就用 `ave lyric show film.json --time <报的时间>` 查是哪个部件，把它加进
 分镜表 `lyricEngine.deny`（或那一段的 `deny`），`apply` 后再出片。响度看 `07-delivery.md` 第 1 节。
 
-## 12. 看成片、处理真正读不出的句子、重渲（必做）
+## 13. 看成片、处理真正读不出的句子、重渲（必做）
 
 自动检查抓不全“这一帧读不出”。出片后：
 ```sh
@@ -215,7 +240,7 @@ ave lyric try film.json --line 69 --parts layout:columnsBig --parts layout:huge 
 ave lyric pin film.json --clip lyric-19 --line 69 layout=columnsBig background=none
 ```
 全部钉完 `apply` 一次（输出 `N pinned lines found in film.json kept in storyboard.json ("lyricEngine.lines")`：钉的句子抄进
-分镜表，以后再 apply 也在；同一句唱几遍时带 `"nth"`），`ave frame film.json --time <t>` 确认，再按第 11 步出片、再看一遍
+分镜表，以后再 apply 也在；同一句唱几遍时带 `"nth"`），`ave frame film.json --time <t>` 确认，再按第 12 步出片、再看一遍
 联系表。交付的自查表里写上钉了哪几句、为什么。
 
 ## 常见失败
@@ -226,7 +251,9 @@ ave lyric pin film.json --clip lyric-19 --line 69 layout=columnsBig background=n
 | `apply` 说 `could not ask ave where the lyric shots end` | 脚本找不到 `ave` 命令 | 设 `AVE_CMD="node <ave 目录>/ave.mjs"` 再 apply |
 | 读 film.json 报 `Unexpected token '/'` | film.json 是 JSONC（第一行是注释） | `node <skill>/scripts/jsonc.mjs film.json <字段路径>`；不要写脚本改 film.json |
 | `ave lrc check --project` 说 `(the project is 24 s long so far …)` | 还没跑 `ave beats --project`，工程还是模板的长度 | 不是错；跑完第 3 步就没了 |
-| 全片看起来像一堆无关的东西（票据、搜索栏、色块） | 还没选：引擎全量随机 | 第 9 步：每段一个候选池 |
+| 全片看起来像一堆无关的东西（票据、搜索栏、色块） | 还没选：引擎全量随机 | 第 10 步：每段一个候选池 |
+| 成片像几部片剪在一起：字体变来变去 | 段落换风格，每种风格又有 2–3 个候选字体、每镜随机抽 | 第 9 步：一个 `look`、`fontRoles` 各钉一个、一组 `colors`、`deny` 加 `@own-fonts`；`check` 的 `one film` 列出多出来的字体在哪几镜 |
+| 同一句副歌第二次出来换了个样子 | 引擎每次重新抽 | 分镜默认 `"repeats": "same"`（`11-style.md` 第 7 节）；旧分镜重新 `apply` 就有 |
 | 全片都是一种字幕、主歌副歌分不出 | 选得太窄（一个“安全”白名单给了全片） | 每段一个池；副歌用大字 / 整屏类 |
 | `check` 说某段太久不变 | 镜头太长或取景重复 | 切开那一行、换 `framing` |
 | `check` 的 `hint` 列出字压在亮处的帧 | 字叠在亮窗 / 电线上 | 看那几帧：大字、文字卡是选择，留着；小字淹在窗里的，钉那一句，或那个镜头 `"engine": { "place": "quiet" }` |
