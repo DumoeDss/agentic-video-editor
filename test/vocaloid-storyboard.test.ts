@@ -170,3 +170,82 @@ test('storyboard apply: one shot a line and one look a line by default; a shot o
   assert.notEqual(r.status, 0);
   assert.match(r.stderr + r.stdout, /shot 3 has no length: from 0:14\.0 to 0:14\.0 \(0 s\)/);
 });
+
+test('storyboard apply: part sets ("sets") for the film, a part, a shot — merged by key; the old name "parts" for them is read too', () => {
+  const dir = setup({ sets: { horror: false }, parts: { extra: false, verse: { sets: { kinetic: false } }, chorus: { parts: { extra2: false } } }, lines: [] });
+  const s0 = readJ(path.join(dir, 'storyboard.json'));
+  s0.shots[2].engine = { sets: { horror: true } };
+  fs.writeFileSync(path.join(dir, 'storyboard.json'), JSON.stringify(s0));
+  assert.equal(sb(dir, 'fill', 'storyboard.json').status, 0);
+  const r = sb(dir, 'apply', 'storyboard.json', 'film.json');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /"lyricEngine\.parts\.extra": false: read as the set switch "lyricEngine\.sets\.extra"/);
+  const clips = lyr(readJ(path.join(dir, 'film.json')));
+  const verse = clips.find((c: any) => c.start < 5);
+  const chorus = clips.find((c: any) => c.start > 12);
+  assert.deepEqual(verse.sets, { extra: false, horror: false, kinetic: false });
+  assert.deepEqual(chorus.sets, { extra: false, horror: true, extra2: false }, 'the part\'s old-named switch and the shot\'s own');
+  assert.equal(verse.parts, undefined, 'the clip gets "sets", never the old name');
+  // no direction: no "sets" in the clip (every set is on: ave's default)
+  const plain = setup({ lines: [] });
+  assert.equal(sb(plain, 'fill', 'storyboard.json').status, 0);
+  assert.equal(sb(plain, 'apply', 'storyboard.json', 'film.json').status, 0);
+  for (const c of lyr(readJ(path.join(plain, 'film.json')))) assert.equal(c.sets, undefined);
+  // a set that does not exist: named, nothing written
+  const bad = setup({ sets: { extra3: true }, lines: [] });
+  assert.equal(sb(bad, 'fill', 'storyboard.json').status, 0);
+  const rb = sb(bad, 'apply', 'storyboard.json', 'film.json');
+  assert.notEqual(rb.status, 0);
+  assert.match(rb.stderr, /lyricEngine\.sets\.extra3: not a set \(the sets: extra, extra2, wa, typo, kinetic, horror\)/);
+});
+
+test('storyboard apply --no-import-pins: the pins of a film.json copied from another project stay out (the flag before or after the files)', () => {
+  const dir = setup({ lines: [] });
+  assert.equal(sb(dir, 'fill', 'storyboard.json').status, 0);
+  assert.equal(sb(dir, 'apply', 'storyboard.json', 'film.json').status, 0);
+  const film = readJ(path.join(dir, 'film.json'));
+  lyr(film)[0].lines = [{ text: 'first line', enter: 'blur' }];
+  fs.writeFileSync(path.join(dir, 'film.json'), JSON.stringify(film));
+  const r = sb(dir, 'apply', '--no-import-pins', 'storyboard.json', 'film.json');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /1 pinned line in film\.json not imported \(--no-import-pins\)/);
+  assert.deepEqual(readJ(path.join(dir, 'storyboard.json')).lyricEngine.lines, []);
+  assert.deepEqual(lyr(readJ(path.join(dir, 'film.json'))).flatMap((c: any) => c.lines ?? []), []);
+});
+
+test('storyboard apply: the last line stays until it is sung — the end mark of the lyrics, else the music\'s end (at most 8 s)', () => {
+  const dir = setup({ lines: [] });
+  assert.equal(sb(dir, 'fill', 'storyboard.json').status, 0);
+  assert.equal(sb(dir, 'apply', 'storyboard.json', 'film.json').status, 0);
+  const lastClip = (d: string) => lyr(readJ(path.join(d, 'film.json'))).at(-1);
+  // "fourth line" at 0:20, the music ends at 0:30: held until 0:28 (8 s)
+  assert.equal(lastClip(dir).lastLineEnd, 28);
+  // the engine shows a line at most max(3.6 s, 0.5 s a character + 1.2 s): "fourth line" until 0:26.0 (its own guess: 0:22.3)
+  assert.ok(lastClip(dir).end > 25.5, `the clip runs until the line goes (${lastClip(dir).end})`);
+  for (const c of lyr(readJ(path.join(dir, 'film.json'))).slice(0, -1)) assert.equal(c.lastLineEnd, undefined, 'only the clip with the last line');
+  // an end mark after the last line
+  fs.appendFileSync(path.join(dir, 'mv.lrc'), '\n[00:24.50]-\n');
+  assert.equal(sb(dir, 'apply', 'storyboard.json', 'film.json').status, 0);
+  assert.equal(lastClip(dir).lastLineEnd, 24.5);
+});
+
+test('storyboard apply: last, what the storyboard names that the engine never draws ("random picks"); a part left with no layout fails the apply', () => {
+  const dir = setup({ sets: { extra2: false }, parts: { verse: { allow: ['layout:xdSlowSpread'] }, chorus: { allow: ['layout:xdSlowSpread', 'layout:huge'] } }, lines: [] });
+  assert.equal(sb(dir, 'fill', 'storyboard.json').status, 0);
+  const r = sb(dir, 'apply', 'storyboard.json', 'film.json');
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const tail = r.stdout.slice(r.stdout.indexOf('random picks —'));
+  assert.match(tail, /^random picks — what the storyboard names that the lyric engine never draws \(1 error, 3 warnings\):/);
+  assert.match(tail, /\n {2}ERROR lyric-1 \(verse, 0:02\.8\) allow: no layout is left for random picks: the engine would draw "center" for every shot — "allow" names xdSlowSpread \(its part set 追加分2 \(extra2\) is off/);
+  assert.match(tail, /\n {2}lyric-2 \(chorus, 0:14\.8\) allow\[0\]: "layout:xdSlowSpread" is never drawn at random here/);
+  // the chorus keeps "huge", which takes lines of up to 8 characters: the longer lines are drawn with "center"
+  assert.match(tail, /\n {2}lyric-2 \(chorus, 0:14\.8\) allow: 2 shots are drawn with "center" — line #3 \(shot 1, 9 characters\), line #4 \(shot 1, 10 characters\): none of the layouts random picks may use here takes lines that long \(huge: up to 8\)/);
+  assert.match(tail, /fix the storyboard \("sets", "allow", "deny", "moods"\) and apply again/);
+  // switched on again: nothing to say
+  const s = readJ(path.join(dir, 'storyboard.json'));
+  delete s.lyricEngine.sets;
+  fs.writeFileSync(path.join(dir, 'storyboard.json'), JSON.stringify(s));
+  const ok = sb(dir, 'apply', 'storyboard.json', 'film.json');
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /random picks: every part the storyboard names can be drawn/);
+});

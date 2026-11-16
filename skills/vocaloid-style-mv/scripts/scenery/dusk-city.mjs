@@ -4,8 +4,9 @@
 // the upper left is where the lyrics go.
 //
 // Palettes: "dusk" (sunset), "night" (the same place under the moon, windows lit), "blue" (the blue hour before
-// sunrise), "dawn" (blue morning, pale gold at the horizon). Same seed = same drawing: a film can move from
-// night to dawn.
+// sunrise: cobalt, lighter than the night), "dawn" (朝焼け: a warm peach-and-gold sky, much brighter). Same seed =
+// same drawing: a film can move from night to dawn, each step another light at a glance (storyboard check
+// measures it: "time moves on").
 import { aerial, cloud, f1, glow, haze, mix, ridge, rng, skyGradient, smooth, stars, sun, windows, wobble } from './lib.mjs';
 import { cat, silhouette } from './figures.mjs';
 
@@ -21,7 +22,8 @@ export const palettes = {
     text: 'light',
   },
   night: {
-    sky: [[0, '#04081a'], [0.3, '#0a1532'], [0.55, '#13254c'], [0.75, '#1f3966'], [0.9, '#355381'], [1, '#4a6890']],
+    // the darkest light: a navy sky, the town lit window by window
+    sky: [[0, '#03060f'], [0.3, '#080f27'], [0.55, '#0f1d3e'], [0.75, '#1a2f57'], [0.9, '#2b4572'], [1, '#3b5782']],
     sunDisc: '#f3f5ff', sunGlow: '#a9bfff', sunHalo: '#4f6dc0', sunStrength: 0.55, sunSize: 0.62,
     cloudShadow: '#0e172e', cloudBody: '#1b2a4b', cloudLit: '#4f6896', cloudRim: '#c3d3ff',
     haze: '#6f8fc4', hazeOpacity: 0.16, air: '#30496f',
@@ -31,24 +33,27 @@ export const palettes = {
     text: 'light',
   },
   blue: {
-    // the blue hour before sunrise: a deep blue sky, a pale band at the horizon, the last lights in the windows
-    sky: [[0, '#0b1a45'], [0.3, '#15306a'], [0.55, '#28508e'], [0.75, '#5276ad'], [0.9, '#a3a9c8'], [1, '#e2bfb6']],
-    sunDisc: '#ffe9dc', sunGlow: '#f3b9a6', sunHalo: '#9a8ab8', sunStrength: 0.4, sunSize: 0.75,
-    cloudShadow: '#1d2a55', cloudBody: '#33477c', cloudLit: '#c99cae', cloudRim: '#ffd9cf',
-    haze: '#c6b3cc', hazeOpacity: 0.22, air: '#6f84b0',
-    far: '#46608f', mid: '#1c2b52', near: '#0a1128', ink: '#060b1b',
-    windowWarm: '#ffd690', windowCool: '#a8ccff', windowDark: '#152245', windowsLit: 0.38,
-    star: '#f0f4ff', starOpacity: 0.4, subject: '#060b1b', rim: '#f2c4b8',
+    // the blue hour before sunrise: a saturated cobalt sky (clearly lighter and bluer than the night), a violet-pink
+    // band at the horizon, the last lights in the windows
+    sky: [[0, '#0d2161'], [0.3, '#1a3d8e'], [0.55, '#2f60b6'], [0.75, '#5a83ca'], [0.9, '#9d9fd2'], [1, '#d9b0c6']],
+    sunDisc: '#ffe9dc', sunGlow: '#e6b4c4', sunHalo: '#8f86c8', sunStrength: 0.45, sunSize: 0.75,
+    cloudShadow: '#22306a', cloudBody: '#3c56a2', cloudLit: '#b996c6', cloudRim: '#f1c9dd',
+    haze: '#a99bd2', hazeOpacity: 0.24, air: '#5f7cc2',
+    far: '#4a65a9', mid: '#1d2e64', near: '#0b1534', ink: '#070d24',
+    windowWarm: '#ffd690', windowCool: '#a8ccff', windowDark: '#16255b', windowsLit: 0.4,
+    star: '#f0f4ff', starOpacity: 0.35, subject: '#070d24', rim: '#f2c4d4',
     text: 'light',
   },
   dawn: {
-    sky: [[0, '#173670'], [0.3, '#2c5aa3'], [0.55, '#5b8bc8'], [0.75, '#a7c3e3'], [0.88, '#f0d8c6'], [1, '#ffe8cc']],
-    sunDisc: '#fffbf2', sunGlow: '#ffe3b8', sunHalo: '#ffc9a0', sunStrength: 0.85, sunSize: 0.9,
-    cloudShadow: '#5a6f9e', cloudBody: '#93a9d0', cloudLit: '#ffdcc4', cloudRim: '#fff5ea',
-    haze: '#ffe6d2', hazeOpacity: 0.32, air: '#c8d6ea',
-    far: '#8fa6c8', mid: '#3c5180', near: '#18223d', ink: '#0e1529',
-    windowWarm: '#ffe2a8', windowCool: '#d4ecff', windowDark: '#2b3a5e', windowsLit: 0.1,
-    star: '#ffffff', starOpacity: 0.12, subject: '#121a30', rim: '#ffeedd',
+    // 朝焼け: another light, not a paler blue — a warm sky (peach and gold from the horizon up to a soft blue at the
+    // top), lit clouds, the town in lavender with its windows out; much brighter than the blue hour
+    sky: [[0, '#5d87cf'], [0.3, '#94aadc'], [0.52, '#d4b4cf'], [0.7, '#f7bfa3'], [0.85, '#ffd699'], [1, '#fff1cc']],
+    sunDisc: '#fffdf4', sunGlow: '#ffe0a0', sunHalo: '#ffb27a', sunStrength: 1, sunSize: 1,
+    cloudShadow: '#a986a9', cloudBody: '#eab6be', cloudLit: '#ffd9b0', cloudRim: '#fff4de',
+    haze: '#ffd8b4', hazeOpacity: 0.34, air: '#e9bfb2',
+    far: '#c09fb9', mid: '#5f5079', near: '#2f2946', ink: '#1f1a31',
+    windowWarm: '#ffe6b0', windowCool: '#e6f0ff', windowDark: '#3e3760', windowsLit: 0.06,
+    star: '#ffffff', starOpacity: 0, subject: '#2a2441', rim: '#fff0d8',
     text: 'dark',
   },
 };

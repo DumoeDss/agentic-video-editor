@@ -32,13 +32,15 @@ ave audio film.json
 | 8 | 小字没有淹在亮窗里 | `check` 的 `hint  words over busy or bright parts …`（提示，不判 FAIL）+ `out/shots.png` | 列出的每一帧都看过（`out/words-check/`）：大字、满版、文字卡压在画上是选择，记“看过，设计如此”；过渡帧记“看过，过渡”；小字的笔画被 3 个以上亮窗 / 电线穿过、认不出 → 钉那一句或那个镜头 `"place": "quiet"` |
 | 8b | 没有真正读不出的句子 | 成片联系表 `out/review.png` 每一张 | 没有两句叠住、碎得认不出、小到看不见的；入场 / 退场正在进行的那一两帧不算；有就做 #17 |
 | 8d | 选过（不是全量随机） | `storyboard.json` 的 `lyricEngine` | 每种段落都有方向（`parts.<段落>` 的候选池 / 情绪），是看过 `ave lyric try` 的联系表后写的；至少一处整屏文字卡（`"mode": "full"`）；没有一个“安全”白名单盖住全片 |
+| 8g | 写的部件都抽得到 | `apply` 最后的 `random picks` 一段；`ave validate` | 没有 `ERROR`（某一类被滤空，引擎每个镜头都退回 `center` 之类）；每条 warning 看过：那个 id 是有意关掉的（`sets` / `deny` / `moods`），不是写错了地方（`09-lyric-motion.md` 第 6 节） |
 | 8c | 没有句子被截断 | `check` 的 `no lyric line is cut where a lyric clip ends` | PASS；`note  pickup:` 是弱起，看一眼字是不是跟声音一起出来（`03-storyboard.md` 第 2 节） |
 | 8e | 一句一个样子 | `check` 的 `note  lyric shots` 和两条 `hint`；`ave lyric show film.json` | 没有短于约 0.8 秒的镜头；没有一句在几种不相干的样子之间换（除非那一段明说了要快切）；有就：那一段回到 `"split": "line"`，或那一句写 `single` / `cuts`，或歌词里用 `/` 定切点（`09-lyric-motion.md` 第 8 节） |
 | 8f | 字体是风格指定的 | `ave fonts --project film.json`；`ave validate` | 没有 `MISSING`；`validate` 没有 `uses fonts that are not available here`（有就 `ave fonts install --project film.json`；离线时在自查表里写明用了替代字体） |
 | 9 | 字够大、主歌副歌分得出 | `out/shots.png`（320 宽） | 主歌的字在 320 宽的图里看得清每个字（约 ≥ 10 px 高）；副歌明显更大 / 更满 / 更有冲击 |
 | 10 | 主角不被字盖住 | 主歌 / 桥段的镜头 | 人物的头和上身没有被字压住 |
 | 11 | 副歌入口“打开” | 每段副歌第一拍后 0.3 秒那张 | 和前一张比：取景更宽、有白闪、字换了风格 |
-| 12 | 时间在走 | 联系表从头到尾 | 色板按概念的顺序变（例：夜 → 蓝调 → 黎明），最后一次副歌在最后的时刻 |
+| 12 | 时间在走 | `check` 的 `time moves on`；联系表从头到尾 | PASS：每次换色板，前后两段画面的平均色 ΔE ≥ 20（CIELAB；它报出每一步的 ΔE 和亮度变化）；色板按概念的顺序变（例：夜 → 蓝调 → 黎明），最后一次副歌在最后的时刻 |
+| 12b | 最后一句唱完才走 | `check` 的 `the last line is on screen until it is sung` | PASS：最后一句留到唱完（歌词的结束标记，没有就是音乐结束处）；FAIL 时照它说的做（重新 `apply`；或给歌词加结束标记 `[mm:ss.xx]-`） |
 | 13 | 闪烁安全 | `ave check out/film.mp4` | `flashes: ok`，每秒 ≤ 3 次，没有红闪 |
 | 14 | 确定性 | `ave check film.json --no-flashes` | `ok: every frame … identical` |
 | 15 | 响度 | `ave audio out/film.mp4` 的 `output` 行 | 约 −14 LUFS（−15 到 −13）、true peak ≤ −1 dBTP（`07-delivery.md` 第 1 节） |
@@ -61,6 +63,8 @@ ave audio film.json
 | 歌词引擎放出和这首歌无关的东西（某张卡片、色幕、滚动条） | `ave lyric show film.json --time <t>` 看是哪个部件，把这**一个** `"类别:id"` 加进那一段的 `deny`，`apply`——不要整类禁掉 |
 | 闪烁超标（#13） | `ave lyric show --time <报的时间>` 查部件，加进 `deny`（`@flashes` 含常见的）；分镜自己的闪光只在副歌第一拍 |
 | 片尾多出空白 / 音乐被截 | `storyboard.json` 的 `end` 是音乐结束的秒数；片子比它多 4 秒（署名卡） |
+| 色板换了却看不出（#12 FAIL） | 两个色板太近：换一个更远的（`04-pictures.md` 的 ΔE 表），或自己调色板拉开亮度 / 冷暖（`--palette 色板.json`），重画 `art` 再 `apply` |
+| `random picks` 报 ERROR（#8g） | 照消息做：那一段的 `allow` 全被 `sets` / `deny` / `moods` 滤掉了——打开那个部件包（`"sets": { "extra2": true }`）、从 `deny` / `moods` 里放出来，或换池子 |
 
 ## 4. 交付时写给用户的自查表（样式）
 

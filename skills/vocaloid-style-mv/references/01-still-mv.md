@@ -235,3 +235,8 @@ ave lyric pin film.json --clip lyric-19 --line 69 layout=columnsBig background=n
 | `check` 打出 `note: … exited with 0xC0000409 …; retried once` | 子进程（Node / Chrome）在 Windows 上退出时中止（libuv 的 `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`，退出码 0xC0000409），活通常已经做完 | 脚本自动重跑一次，不用管；连着两次才报错（`= 0xC0000409, twice`），再跑一遍那条命令 |
 | `validate` 说 `uses fonts that are not available here` | 风格要的字体本机没有 | `ave fonts install --project film.json`（只取 Google Fonts 的开源字体，docs/fonts.md）；离线时会用替代字体 |
 | 一句歌词在几种样子之间快速换、有半秒的镜头 | 那一段交给了引擎的切法（`"split": "engine"`）或歌词里 `/` 太多 | 回到默认 `"split": "line"`；或那一句写 `single`（`09-lyric-motion.md` 第 8 节） |
+| `apply` 最后有 `random picks — … (1 error …)`，`apply` 返回 1 | 某一段的 `allow` 被 `sets` / `deny` / `moods` 滤空：引擎会每个镜头都退回 `center` | 照那条消息做：打开那个部件包、从 `deny` / `moods` 里放出来，或换池子（`09-lyric-motion.md` 第 6 节）；warning 逐条看是不是有意的 |
+| 池子里写的版式在片子里一次都没出现 | 被情绪（`moods`）、部件包开关或 `deny` 滤掉了 | `apply` 的 `random picks` 一段会点名；`ave list lyric-parts layout --project film.json --clip <片段>` 看每个版式在那个片段里抽不抽得到 |
+| 最后一句歌词还在唱，字已经没了 | 引擎按字数给最后一句的长度（10 个字 2.5 秒）；旧分镜的 `end` 是最后一个响的音，不是声音停下处 | 重新 `apply`（最后一句留到唱完）；`end` 改成 `ave beats` 的 `silent from`；`check` 的 `the last line …` 量它 |
+| 拷来的旧工程 `apply` 后多出一堆钉子 | `apply` 把 film.json 里的钉子抄回分镜表（为了不丢 `ave lyric pin` 的结果） | `apply … --no-import-pins`，或先 `ave lyric unpin film.json --all`，再清掉分镜表里的旧 `lyricEngine.lines` / `applied` |
+| 换了色板却几乎看不出（`time moves on` FAIL） | 两个色板太近（只是亮一点） | 换更远的色板（`04-pictures.md` 的 ΔE 表），或自己调色板拉开 |

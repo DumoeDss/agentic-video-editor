@@ -83,9 +83,10 @@ node <skill>/scripts/storyboard.mjs fill storyboard.json
 | `look` | 浅色字（`text: light`）：安静段 `ocean`、副歌 `sunset`；深色字：安静段 `paper`、副歌 `sumi` | 换风格本身就告诉观众“副歌来了”；这几种在插画上实测好读、不盖画 |
 
 `apply` 再固定做这些（不在表里）：
-- **歌词**：每个有歌词的镜头一个歌词片段，引擎用整个画面，部件**全量**——除非分镜表的 `lyricEngine` 给了方向：全片的、
-  每段的（`lyricEngine.parts.<段落>`）、每个镜头的（`engine`）：候选池 `allow`、`deny`、`moods`、`schemes`、`fx`、`seed`、
-  `unify`、`mode`（`"full"` = 整屏文字卡）、`place`（`"quiet"` = 字放进安静区）、`backgrounds` / `cameras`。怎么挑、怎么写：
+- **歌词**：每个有歌词的镜头一个歌词片段，引擎用整个画面，部件**全量**（引擎的七个部件包全开，1,715 个部件都可能被
+  抽到）——除非分镜表的 `lyricEngine` 给了方向：全片的、每段的（`lyricEngine.parts.<段落>`）、每个镜头的（`engine`）：
+  候选池 `allow`、`deny`、`moods`、部件包开关 `sets`（`{ "horror": false }`）、`schemes`、`fx`、`seed`、`unify`、`mode`（`"full"` =
+  整屏文字卡）、`place`（`"quiet"` = 字放进安静区）、`backgrounds` / `cameras`。怎么挑、怎么写：
   `09-lyric-motion.md`。固定的只有：字叠在画上时配色跟镜头的 `text` 走（暗画面浅色字），字下面一层柔和阴影；引擎自己的
   全屏闪关着（闪烁由 `ave check` 统一管）；`typeset`（文字整列）开着。
 - **一句一个镜头**：每个歌词片段 `"split": "line"`（一句一个镜头，从出现保持到唱完；歌词里的 `/` 处切开）和
@@ -102,6 +103,11 @@ node <skill>/scripts/storyboard.mjs fill storyboard.json
 - 主角在 `drawRate: 12` 的组里（一秒 12 张，手绘感），整张画 `lineBoil`；层与层之间视差（远的动得少、近的动得多）。
 - 第一帧 = 封面（插画全景 + 大标题：歌名约占画面高度的 1/5，下面一条细线和作者名，放在第一个镜头最大的安静区里，
   字色同样挑安静区大的那种，不淡入），第一句之前离开；最后一句之后 4 秒：署名卡（同样的排法，小一号）+ 淡出到色板最暗的颜色。
+- **最后一句留到唱完**：引擎自己按字数给最后一句一个长度（10 个字 2.5 秒），常常比真唱的短。`apply` 算出最后一句唱到
+  哪里——歌词里最后一句后面的结束标记（`[04:07.39]-` 或只有时间的一行），没有就是分镜表的 `end`（音乐的声音停下处），
+  最多到这句开口后 8 秒——让歌词片段一直开到那里，并告诉引擎（片段的 `"lastLineEnd"`）。`check` 的 `the last line is on
+  screen until it is sung` 量它。`draft` 的 `end` 取 `ave beats` 的 `silent from`（声音停下），不是 `last loud sound`
+  （最后一个响的音：尾句和尾音还在它后面）。
 - 一个间奏前的歌词片段在它最后一句结束处截断（引擎会在长空档里自己放一张“间奏”字卡，不要）。
 
 想改单个镜头：直接改那一行的字段（比如某个副歌用 `light` 取景、某句歌词用另一种 `look`、某个镜头用深色字），然后
@@ -119,6 +125,18 @@ storyboard.json 再 apply**；对 film.json 的手改在下次 apply 时会丢�
 它们抄进分镜表的 `lyricEngine.lines`（输出 `1 pinned line found in film.json kept in storyboard.json`），再写回对应的片段。
 不需要、也不要写补丁脚本去改 film.json。
 
+**从旧工程起步时的钉子**：把整个旧工程拷到新目录再 `apply`，旧 film.json 歌词片段里的钉子也会被这样抄回分镜表——
+这是上面那条规则的结果，不是 bug。不想要旧钉子，两种干净的做法：
+```sh
+node <skill>/scripts/storyboard.mjs apply storyboard.json film.json --no-import-pins   # 只用分镜表自己的 lyricEngine.lines
+ave lyric unpin film.json --all                                                         # 或先清掉 film.json 全部歌词片段的钉子
+```
+（分镜表自己的 `lyricEngine.lines` / `applied` 里如果也有旧钉子，一起删掉。）
+
+`apply` 最后一段是 **random picks**：分镜表点名、引擎却永远抽不到的部件（`allow` 里被 `sets` / `deny` / `moods` 滤掉的，
+逐个点名、说怎么打开）；某一类整个被滤空（引擎每个镜头都退回 `center` 之类）是 `ERROR`，片子不合格、`apply` 返回 1。
+没有问题时只有一行 `random picks: every part the storyboard names can be drawn`。
+
 `validate` 的 warning：`look "…" uses fonts that are not available here` 是正常的（引擎的字体本机没装，用 Noto 代替；
 有字体文件可以按提示写 `fontMap`）。其他 warning 要处理。
 
@@ -130,7 +148,9 @@ PASS  the picture changes visibly at least every 20 s: longest unchanged stretch
 PASS  the first frame is a picture (the cover), not black: first frame brightness 12 %, contrast 7.2 % (a picture: > 8 % and > 4 %)
 PASS  the film ends on a fade (after its end card): last frame brightness 25 %, 3 s before 40 %
 PASS  the choruses look different from the verses: mean difference 9.6 % (composition, light)
+PASS  time moves on: every change of palette is another light: night → blue at 0:40.4: ΔE 25.7, brightness +16.3 L*; blue → dawn at 3:04.4: ΔE 37.7, brightness +26.7 L* (…)
 PASS  no lyric line is cut where a lyric clip ends: none
+PASS  the last line is on screen until it is sung: #75 "…" from 3:59.9 to 4:05.0, sung until 4:05.2
 hint  words over busy or bright parts of the picture: 31 of 109 sampled frames have more than a third of their words there: 2:03.3 (78 %), 2:51.3 (69 %), … — look at those frames (out/words-check): a choice (big type, a card) is fine; small words lost on lit windows are not (pin that line, or "place": "quiet" for that shot)
 note  pickup: …
 ```
@@ -138,6 +158,8 @@ note  pickup: …
 电线、边缘）或和字一样亮，一帧里超过三分之一的字落在这种地方就列出来。字铺满画面、大字压在楼上、文字卡，都会被
 列出——那是选择；要处理的只是小字淹在亮窗里、认不出的那种。带字的抽样帧在 `out/words-check/`。`--no-words` 跳过这条
 （快一分钟）。
+`time moves on`：每次换色板，前后两段画面的平均色（CIELAB，去掉交叉淡化）至少差 ΔE 20；FAIL = 两个色板在片子里看起来
+是同一种光（例：旧的 `dusk-city` 色板在一整首片子里：夜 → 蓝调 14.0、蓝调 → 黎明 17.5），换更远的色板（`04-pictures.md` 的表）。`the last line …`：见第 3 节。
 作对照：第一轮自测那支 65 秒、只有一个取景、底部小字幕的片子，三条都是 FAIL（最长不变 39.0 秒；首帧是黑的：
 亮度 8 %、对比 3.6 %；硬切在副歌末尾：最后一帧和 3 秒前一样亮）。
 （整套 4 分钟的歌约 1.5 分钟：放后台。）任何一条 FAIL：按它给的时间去看那一段，通常是某个镜头太长（切开）、两个

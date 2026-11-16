@@ -6,7 +6,7 @@
 //   node storyboard.mjs draft film.json --analysis analysis/song.json --scene art/scene.json --lyrics lyrics/mv.lrc
 //                       [--title "…"] [--artist "…"] [--text motion|plain] -o storyboard.json
 //   node storyboard.mjs fill storyboard.json [--force]  (after correcting "part" / "from" / "to": the rest again)
-//   node storyboard.mjs apply storyboard.json film.json
+//   node storyboard.mjs apply storyboard.json film.json [--no-import-pins]
 //   node storyboard.mjs check film.json [--storyboard storyboard.json] [--window 20] [--no-words]
 //
 // The order: draft → correct the parts → fill → change any field by hand → apply → choose the lyric engine's
@@ -22,8 +22,10 @@
 // apply: rewrites the film's tracks from the storyboard (camera, parallax layers, palettes, particles, beat
 //   kicks, flashes, lyrics, title and end cards, grain). Keeps canvas, beats, markers, styles. The lyric engine is
 //   whole unless "lyricEngine" steers it — for the film, per part ("parts"), per shot ("engine"): pools, moods,
-//   schemes, fx, a full-screen card ("mode": "full"), the words in a quiet box ("place": "quiet"). Pinned lines:
-//   the storyboard's and what ave lyric pin / unpin did in film.json since the last apply ("applied").
+//   schemes, fx, part sets, a full-screen card ("mode": "full"), the words in a quiet box ("place": "quiet").
+//   Pinned lines: the storyboard's and what ave lyric pin / unpin did in film.json since the last apply
+//   ("applied") — a film.json copied from another project brings its pins along: --no-import-pins leaves them
+//   out. Ends with what the lyric engine can never draw of what the storyboard names ("random picks:" issues).
 // check: renders the picture without lyrics at 1/8 size and measures what a viewer feels: the longest time the
 //   picture stays the same (composition and colour), the first and last frames, how different the choruses
 //   look from the verses; names lines cut where a lyric clip ends, and pickups (lines that start before their
@@ -36,6 +38,9 @@ import { bestBox, cellAt, decodePng, detailOf, lumaOf } from './scenery/quiet.mj
 
 // ------------------------------------------------------------------ small helpers
 
+/** flags without a value (a file name after them is a positional) */
+const BOOL_FLAGS = new Set(['force', 'no-words', 'no-import-pins']);
+
 function args() {
   const a = process.argv.slice(2);
   const pos = [];
@@ -44,7 +49,7 @@ function args() {
     if (a[i] === '-o') o.o = a[++i];
     else if (a[i].startsWith('--')) {
       const k = a[i].slice(2);
-      if (i + 1 < a.length && !a[i + 1].startsWith('--')) o[k] = a[++i];
+      if (!BOOL_FLAGS.has(k) && i + 1 < a.length && !a[i + 1].startsWith('--')) o[k] = a[++i];
       else o[k] = true;
     } else pos.push(a[i]);
   }
@@ -77,16 +82,25 @@ const read = (f) => jsonc(fs.readFileSync(f, 'utf8'));
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const mmss = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 
-/** The lyric lines of an LRC file: time, text (markup removed), the raw text, repeated or not. */
+/**
+ * The lyric lines of an LRC file: time, text (markup removed), the raw text, repeated or not. `lines.endMark`: the
+ * time of an end mark after the last line (a bare time stamp, or "-", "…", "♪") — where the last line stops
+ * being sung — or null.
+ */
 function readLrc(file) {
   const lines = [];
+  const marks = [];
   for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
     if (/^\s*\{.*\}\s*$/.test(raw)) continue; // a player's JSON credits line
     const stamps = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
     if (!stamps.length) continue;
     const body = raw.replace(/\[[^\]]*\]/g, '').trim();
-    if (!body || /^(作词|作曲|编曲|作詞|編曲|词|曲|Lyrics?|Composer|Arranger|Lyricist)\s*[:：]/i.test(body)) continue;
-    if (!/[\p{L}\p{N}]/u.test(body)) continue; // an end marker ("-", "…"), not a line
+    if (/^(作词|作曲|编曲|作詞|編曲|词|曲|Lyrics?|Composer|Arranger|Lyricist)\s*[:：]/i.test(body)) continue;
+    if (!body || !/[\p{L}\p{N}]/u.test(body)) {
+      // an end mark ("-", "…") or a bare time stamp, not a line
+      for (const s of stamps) marks.push(Number(s[1]) * 60 + Number(s[2]));
+      continue;
+    }
     const text = body.replace(/\|.*$/, '').replace(/[*!]/g, '').replace(/\//g, ' ').trim();
     for (const s of stamps) lines.push({ time: Number(s[1]) * 60 + Number(s[2]), text, raw: body, kime: /!\s*(\|.*)?$/.test(body) });
   }
@@ -98,7 +112,22 @@ function readLrc(file) {
     l.occ = count.get(l.key); // the how-many-th time this text is sung (pins' "nth")
   }
   for (const l of lines) l.repeated = count.get(l.key) > 1;
+  const last = lines[lines.length - 1]?.time ?? Infinity;
+  lines.endMark = marks.filter((t) => t > last + 0.3).sort((a, b) => a - b)[0] ?? null;
   return lines;
+}
+
+/** A last line is held this long at most (when neither an end mark nor the music's end says sooner). */
+const LAST_HOLD = 8;
+
+/**
+ * Until when the last line is sung (film time): the lyrics' end mark, else the music's end ("end" of the
+ * storyboard: where the sound stops), at most LAST_HOLD s after the line starts.
+ */
+function lastLineEnd(sb, lines) {
+  const last = lines[lines.length - 1];
+  if (!last) return null;
+  return r3(Math.min(lines.endMark ?? Infinity, sb.end, last.time + LAST_HOLD));
 }
 
 // ------------------------------------------------------------------ defaults (each with its reason)
@@ -141,7 +170,9 @@ function draft(o, pos) {
   const lines = readLrc(o.lyrics);
   if (!lines.length) die(`${o.lyrics}: no timed lyric lines`);
   const bars = an.downbeats?.length ? an.downbeats : an.bars;
-  const end = an.music?.end ?? an.duration;
+  // the music's end: where the sound stops ("silence" of ave beats), not its last loud sound ("end"): a last line
+  // or a last chord fades out after that — the song's file end when it never goes silent
+  const end = an.music ? Math.max(an.music.end, an.music.silence ?? an.duration ?? an.music.end) : an.duration;
   const firstLine = lines[0].time;
   const lastLine = lines[lines.length - 1].time;
   // blocks: each section cut into about 8 bars (a shot), the rest of fewer than 4 bars joins the block before
@@ -210,10 +241,11 @@ function draft(o, pos) {
     palettes: (o.palettes ? o.palettes.split(',') : scene.palettes.map((p) => p.name)).filter(Boolean),
     text: o.text ?? 'motion',
     end: r3(end),
-    // the lyric engine for every lyric clip (apply copies it; edit here, never in film.json): the whole engine
-    // unless you narrow it — for the film ("allow" / "deny" / "moods" / "fx" …), per part ("parts": { "chorus":
-    // { … } }) or per shot (a shot's "engine"); "lines" = parts pinned on lines (see the help)
-    lyricEngine: { allow: [], deny: [], parts: {}, lines: [] },
+    // the lyric engine for every lyric clip (apply copies it; edit here, never in film.json): the whole engine —
+    // every part set on — unless you narrow it: for the film ("allow" / "deny" / "moods" / "sets" / "fx" …), per
+    // part of the song ("parts": { "chorus": { … } }) or per shot (a shot's "engine"); "lines" = parts pinned on
+    // lines (see the help)
+    lyricEngine: { allow: [], deny: [], sets: {}, parts: {}, lines: [] },
     shots: blocks.map((b) => ({ from: b.start, to: b.end, part: b.part })),
   };
   derive(sb, scene, lines, bars, true);
@@ -251,9 +283,10 @@ const HELP = {
   text: 'light | dark — the words\' colour; fill picks the one that has the bigger quiet area in the shot (light words on dark flat sky …)',
   auto: 'the values fill set (do not edit): a field that still has its auto value is fill\'s to change; one you changed is yours',
   lyricEngine:
-    'the lyric engine, for the whole film: by default all of it (every part may be drawn). Narrow or steer it where you want, ' +
+    'the lyric engine, for the whole film: by default all of it (every part of every part set may be drawn). Narrow or steer it where you want, ' +
     'after trying parts on your own picture (ave lyric try): "allow" — random picks only from these parts (ids, "layout:ty*", lists ' +
-    'like "@readable"), "deny" — never these, "moods" — only parts with these mood tags, "schemes" — "light-text" / "dark-text" / ' +
+    'like "@readable"), "deny" — never these, "moods" — only parts with these mood tags, "sets" — part sets switched off ' +
+    '({ "horror": false }; the sets: extra, extra2, wa, typo, kinetic, horror — all on by default), "schemes" — "light-text" / "dark-text" / ' +
     '[indices] (default: the shot\'s "text"), "fx" — engine amounts (default: the engine\'s, flash off), "seed", "unify" (the engine\'s ' +
     '統一感; default off as in the engine), "mode" — "layer" (words over the picture) or "full" (the engine takes the whole frame: its own ' +
     'background, a text card), "place" — "frame" (default: the engine uses the whole frame) or "quiet" (the words in the shot\'s quiet ' +
@@ -263,7 +296,7 @@ const HELP = {
     'its own — the later wins ("deny" adds up). "lines": parts pinned on lines ({ "text": "<the line>", "layout": "huge", … }); pins ' +
     'made with `ave lyric pin film.json …` are copied here by the next apply',
   applied: '"lyricEngine.applied": the pinned lines apply wrote last (do not edit): it tells a pin changed in film.json (ave lyric pin / unpin) from one changed here',
-  engine: 'this shot\'s own lyric engine direction: the fields of "lyricEngine" (allow, deny, moods, schemes, fx, seed, mode, place, backgrounds, cameras …), over its part\'s',
+  engine: 'this shot\'s own lyric engine direction: the fields of "lyricEngine" (allow, deny, moods, sets, schemes, fx, seed, mode, place, backgrounds, cameras …), over its part\'s',
 };
 
 /** The fields that follow from the parts: composition, move, palette, particles, lyric treatment and look. */
@@ -434,7 +467,7 @@ const clampRect = ([x, y, w, h]) => [Math.max(0, Math.min(1 - w, x)), Math.max(0
 
 function apply(o, pos) {
   const [sbFile, film] = pos;
-  if (!sbFile || !film) die('usage: node storyboard.mjs apply storyboard.json film.json');
+  if (!sbFile || !film) die('usage: node storyboard.mjs apply storyboard.json film.json [--no-import-pins]');
   const sb = read(sbFile);
   const p = read(film);
   const dir = path.dirname(path.resolve(film));
@@ -586,7 +619,12 @@ function apply(o, pos) {
   const lyricsRel = rel(sb.lyrics);
   const eng = engineConfig(sb);
   const homes = lineHomes(lines, shots);
-  for (const [k, v] of Object.entries(sb.lyricEngine?.parts ?? {})) if (!shots.some((s) => s.part === k)) console.log(`note: "lyricEngine.parts.${k}": no shot has the part "${k}" (${[...new Set(shots.map((s) => s.part))].join(', ')})${v ? '' : ''}`);
+  for (const [k, v] of Object.entries(sb.lyricEngine?.parts ?? {})) {
+    if (isSetSwitch([k, v])) console.log(`note: "lyricEngine.parts.${k}": ${v}: read as the set switch "lyricEngine.sets.${k}" (write it there: "parts" holds the song's parts)`);
+    else if (!shots.some((s) => s.part === k)) console.log(`note: "lyricEngine.parts.${k}": no shot has the part "${k}" (${[...new Set(shots.map((s) => s.part))].join(', ')})`);
+  }
+  const setProblems = badSets(sb);
+  if (setProblems.length) die(`${setProblems.join('\n')}\nfix them in ${path.basename(sbFile)} and apply again`);
   const groups = [];
   shots.forEach((s, i) => {
     if (s.lyrics === 'none') return;
@@ -599,12 +637,19 @@ function apply(o, pos) {
     g.start = r3(Math.max(i ? groups[i - 1].own[0].time + 0.3 : 0, Math.floor((g.own[0].time - 0.2) * fps + 1e-6) / fps));
   });
   const lastLyric = lines[lines.length - 1]?.time ?? sb.end - 10;
-  const lyricsEnd = r3(Math.min(filmEnd - 4, lastLyric + 4));
+  // the last line stays until it is sung (the engine itself would give it a length from its characters: 2.5 s
+  // for 10): the lyric clips run until then, and the last one tells the engine ("lastLineEnd")
+  const sungEnd = lastLineEnd(sb, lines);
+  const lyricsEnd = r3(Math.min(filmEnd - 4, Math.max(lastLyric + 4, (sungEnd ?? 0) + 0.15)));
   // pins: the storyboard's, and what was done in the film since the last apply (ave lyric pin / unpin) — the
   // storyboard keeps the result. "applied" remembers what apply wrote last, to tell the two apart
-  const rec = reconcilePins(eng.lines, previousPins(film), sb.lyricEngine?.applied);
+  // --no-import-pins: the storyboard's pins only (a film.json copied from another project keeps its pins in its lyric
+  // clips: without the flag apply would take them back into the storyboard)
+  const noImport = !!o['no-import-pins'];
+  const rec = noImport ? { pins: eng.lines, fromFilm: 0, unpinned: 0, changed: false } : reconcilePins(eng.lines, previousPins(film), sb.lyricEngine?.applied);
   const pins = rec.pins;
   const say = (n, what) => n && console.log(`${n} pinned line${n > 1 ? 's' : ''} ${what}`);
+  if (noImport) say(previousPins(film).length, `in ${path.basename(film)} not imported (--no-import-pins): the lyric clips get "lyricEngine.lines" of ${path.basename(sbFile)} only`);
   say(rec.fromFilm, `found in ${path.basename(film)} kept in ${path.basename(sbFile)} ("lyricEngine.lines")`);
   say(rec.unpinned, `unpinned in ${path.basename(film)} (ave lyric unpin) taken out of ${path.basename(sbFile)} too`);
   const appliedNow = JSON.stringify(pins);
@@ -660,6 +705,8 @@ function apply(o, pos) {
         // the whole engine unless the storyboard narrows it (lyricEngine, its parts, the shot's engine)
         ...(allow.length ? { allow } : {}),
         ...(E.deny.length ? { deny: E.deny } : {}),
+        // every part set of the engine is on (ave's default); a direction may switch some off
+        ...(Object.keys(E.sets).length ? { sets: E.sets } : {}),
         ...(E.moods?.length ? { moods: E.moods } : {}),
         // over the picture: the colour schemes of the shot's words (light words on a dark picture); a full card: the engine's
         ...(E.schemes !== undefined ? { schemes: E.schemes } : full ? {} : { schemes: g.text === 'dark' ? 'dark-text' : 'light-text' }),
@@ -669,12 +716,14 @@ function apply(o, pos) {
         // over the picture a soft shadow under light words (a glow under dark ones)
         ...(full ? {} : { filters: [{ type: 'dropShadow', color: g.text === 'dark' ? '#ffffffb0' : '#000000a0', blur: 14, offsetY: 2 }] }),
         ...(clipPins.length ? { lines: clipPins } : {}),
+        // the clip with the song's last line: until when it is sung (lyric time = film time here)
+        ...(sungEnd !== null && g.own.includes(lines[lines.length - 1]) ? { lastLineEnd: sungEnd } : {}),
       });
     } else {
       // plain text: big, inside the shot's quiet area, a line at its top or its bottom by turns; the hit line large
       const B = place ? place.box : [0.06, 0.08, 0.5, 0.3];
       g.own.forEach((l, k) => {
-        const nextT = lines[lines.indexOf(l) + 1]?.time ?? l.time + 5;
+        const nextT = lines[lines.indexOf(l) + 1]?.time ?? (sungEnd !== null ? sungEnd + 0.05 : l.time + 5);
         const open = OPEN.has(g.part);
         const size = l.kime ? 150 : open ? 104 : 80;
         lyricClips.push({
@@ -707,10 +756,17 @@ function apply(o, pos) {
     titleCard('title-card', 0, r3(Math.max(0.9, Math.min(4, firstLine - 0.1))), coverPlace, textColor(shots[0].palette, coverPlace?.text), true, 1, sb, [W, H]),
     titleCard('end-card', endCardAt, filmEnd, endPlace, textColor(lastPal, endPlace?.text), false, 0.8, sb, [W, H]),
   ];
+  // the film fades out to the darkest colour of the last palette's drawing (its ink): a bright palette (dawn) has a
+  // light sky, and a fade to that would be no fade
   const darkest = (() => {
     try {
-      const svg = fs.readFileSync(path.join(path.dirname(scenePath), scene.palettes.find((x) => x.name === lastPal).folder, 'sky.svg'), 'utf8');
-      return svg.match(/stop-color="(#[0-9a-f]{6})"/i)?.[1] ?? '#05060c';
+      const folder = path.join(path.dirname(scenePath), scene.palettes.find((x) => x.name === lastPal).folder);
+      const cols = fs
+        .readdirSync(folder)
+        .filter((f) => f.endsWith('.svg') && f !== 'preview.svg')
+        .flatMap((f) => fs.readFileSync(path.join(folder, f), 'utf8').match(/#[0-9a-f]{6}\b/gi) ?? []);
+      const lum = (c) => 0.2126 * parseInt(c.slice(1, 3), 16) + 0.7152 * parseInt(c.slice(3, 5), 16) + 0.0722 * parseInt(c.slice(5, 7), 16);
+      return cols.sort((a, b) => lum(a) - lum(b))[0] ?? '#05060c';
     } catch {
       return '#05060c';
     }
@@ -742,8 +798,52 @@ function apply(o, pos) {
   fs.writeFileSync(film, head + JSON.stringify(p, null, 2) + '\n');
   if (lyricClips.some((c) => c.type === 'lyricMotion')) trimGaps(film, p, head);
   console.log(`${path.resolve(film)}: ${shots.length} shots, ${runs.length} palette${runs.length > 1 ? 's' : ''} (${runs.map((r) => r.palette).join(' → ')}), ${openRuns.length} open part${openRuns.length === 1 ? '' : 's'}, ${lyricClips.length} lyric clip${lyricClips.length === 1 ? '' : 's'}, film end ${mmss(filmEnd)}`);
+  const bad = lyricClips.some((c) => c.type === 'lyricMotion') ? picksSummary(film, groups, shots) : 0;
   console.log(`next: ave validate ${film}; ave frame ${film} --sheet auto -o out/sheet.png; node storyboard.mjs check ${film}`);
-  return 0;
+  return bad ? 1 : 0;
+}
+
+/**
+ * Last of apply: what the lyric clips name that the engine can never draw at random (validate's "random picks:"
+ * issues: a part of "allow" switched off by its part set, in "deny", outside "moods"; a category left with
+ * nothing, which makes the engine draw its plain part for every shot), each with its clip's part of the song.
+ * Returns the number of errors (the film is invalid until they are fixed).
+ */
+function picksSummary(film, groups, shots) {
+  const r = spawnSync(aveCmd()[0], [...aveCmd().slice(1), 'validate', film, '--json', '--no-audio-check'], { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true, shell: process.platform === 'win32' && aveCmd()[0] === 'ave' });
+  let j;
+  try {
+    j = JSON.parse(r.stdout);
+  } catch {
+    console.log(`note: could not validate ${film} (${aveCmd().join(' ')} validate …): the parts the engine cannot draw are not listed`);
+    return 0;
+  }
+  const p = read(film);
+  const whose = (issue) => {
+    const m = /^tracks\[(\d+)\]\.clips\[(\d+)\]/.exec(issue.path ?? '');
+    const c = m ? p.tracks[+m[1]]?.clips?.[+m[2]] : null;
+    if (!c) return issue.path ?? '';
+    // lyric-<n> is the n-th group of lines (see apply)
+    const g = groups[Number(/^lyric-(\d+)$/.exec(c.id)?.[1]) - 1];
+    return `${c.id}${g ? ` (${shots[g.shot].part}, ${mmss(c.start)})` : ''} ${issue.path.replace(/^tracks\[\d+\]\.clips\[\d+\]\.?/, '')}`.trim();
+  };
+  const errs = (j.errors ?? []).filter((i) => /^random picks:/.test(i.message));
+  const warns = (j.warnings ?? []).filter((i) => /^random picks:/.test(i.message));
+  const other = (j.errors ?? []).filter((i) => !/^random picks:/.test(i.message));
+  if (!errs.length && !warns.length) {
+    console.log('random picks: every part the storyboard names can be drawn');
+    if (other.length) console.log(`note: ave validate ${film} reports ${other.length} other error${other.length === 1 ? '' : 's'} (not about the lyric engine's picks)`);
+    return 0;
+  }
+  console.log('');
+  {
+    console.log(`random picks — what the storyboard names that the lyric engine never draws (${errs.length} error${errs.length === 1 ? '' : 's'}, ${warns.length} warning${warns.length === 1 ? '' : 's'}):`);
+    for (const i of errs) console.log(`  ERROR ${whose(i)}: ${i.message.replace(/^random picks:\s*/, '')}`);
+    for (const i of warns) console.log(`  ${whose(i)}: ${i.message.replace(/^random picks:\s*/, '')}`);
+  }
+  if (other.length) console.log(`note: ave validate ${film} reports ${other.length} other error${other.length === 1 ? '' : 's'} (not about the lyric engine's picks)`);
+  if (errs.length) console.log(`fix the storyboard ("sets", "allow", "deny", "moods") and apply again: ${film} does not render until then`);
+  return errs.length;
 }
 
 /**
@@ -797,23 +897,57 @@ function engineConfig(sb) {
 }
 
 /** lyric clip fields a direction may set as they are */
-const PASS = ['centerFree', 'centerDir', 'colors', 'fontRoles', 'lang', 'parts', 'glyphRes', 'aspect'];
+const PASS = ['centerFree', 'centerDir', 'colors', 'fontRoles', 'lang', 'glyphRes', 'aspect'];
+
+/**
+ * The lyric engine's part sets (its packs of parts: 追加分, 追加分2, 和風, 文字PV系, キネティック, ホラー). Every one
+ * is on unless a direction switches it off with "sets": { "<set>": false }. "sets" is the name in a storyboard
+ * and in a lyric clip; the old name was "parts", which in a storyboard also names the song's parts ("verse",
+ * "chorus" … in "lyricEngine.parts"): a "parts" holding only these switches is read as "sets".
+ */
+const SET_KEYS = ['extra', 'extra2', 'wa', 'typo', 'kinetic', 'horror'];
+const isSetSwitch = ([k, v]) => SET_KEYS.includes(k) && typeof v === 'boolean';
+const isSetMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0 && Object.entries(v).every(isSetSwitch);
 
 /**
  * A shot's lyric engine direction: the storyboard's "lyricEngine", then its part's ("lyricEngine.parts"), then
- * the shot's own ("engine") — a later value wins; "deny" (and the old "denyMore") add up; "fx" merges by key.
+ * the shot's own ("engine") — a later value wins; "deny" (and the old "denyMore") add up; "fx" and "sets" merge
+ * by key.
  */
 function engineFor(sb, s) {
   const g = sb.lyricEngine ?? {};
-  const E = { deny: [], fx: {} };
-  for (const L of [g, g.parts?.[s.part] ?? {}, s.engine ?? {}])
+  const E = { deny: [], fx: {}, sets: {} };
+  // the film's "parts" holds the song's parts; set switches written there by mistake (the old name) count for the film
+  Object.assign(E.sets, Object.fromEntries(Object.entries(g.parts ?? {}).filter(isSetSwitch)));
+  const own = g.parts?.[s.part];
+  for (const L of [g, own && typeof own === 'object' ? own : {}, s.engine ?? {}])
     for (const [k, v] of Object.entries(L)) {
-      if (k === 'parts' || k === 'lines' || k === 'applied' || v === undefined || v === null) continue;
+      if (k === 'lines' || k === 'applied' || v === undefined || v === null) continue;
+      if (k === 'parts') {
+        // in a part's or a shot's direction "parts" can only be the old name of "sets"
+        if (L !== g && isSetMap(v)) Object.assign(E.sets, v);
+        continue;
+      }
       if (k === 'deny' || k === 'denyMore') E.deny.push(...v.filter((x) => !E.deny.includes(x)));
-      else if (k === 'fx') Object.assign(E.fx, v);
+      else if (k === 'fx' || k === 'sets') Object.assign(E[k], v);
       else E[k] = v;
     }
   return E;
+}
+
+/** "sets" of a direction that are not set switches (a typo), for apply to name. */
+function badSets(sb) {
+  const out = [];
+  const g = sb.lyricEngine ?? {};
+  const look = (where, v) => {
+    if (v === undefined) return;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return out.push(`${where}: write { "extra2": false, … } (the sets: ${SET_KEYS.join(', ')})`);
+    for (const [k, x] of Object.entries(v)) if (!isSetSwitch([k, x])) out.push(`${where}.${k}: ${SET_KEYS.includes(k) ? 'true or false' : `not a set (the sets: ${SET_KEYS.join(', ')})`}`);
+  };
+  look('lyricEngine.sets', g.sets);
+  for (const [k, v] of Object.entries(g.parts ?? {})) if (v && typeof v === 'object') look(`lyricEngine.parts.${k}.sets`, v.sets);
+  sb.shots.forEach((s, i) => look(`shots[${i}].engine.sets`, s.engine?.sets));
+  return out;
 }
 
 /** A line's text reduced for matching (markup, spaces and punctuation out). */
@@ -1065,6 +1199,44 @@ function wordsOnQuiet(film, p, picProject, dir) {
   return { sampled, flagged, folder: work };
 }
 
+/**
+ * How far the mean colour must move when the palette changes (CIELAB ΔE, mean of the picture). Measured on a whole
+ * film (4 min, 1/8 size, no words): dusk-city's old palettes gave night → blue 14.0 and blue → dawn 17.5 — "the
+ * same light, a little brighter" to the eye, the progression readable only at the very end; its new ones 25.7 and 37.7.
+ */
+const TIME_DE = 20;
+
+/** sRGB (0–255) → CIELAB (D65). */
+function toLab(r, g, b) {
+  const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const R = lin(r / 255);
+  const G = lin(g / 255);
+  const B = lin(b / 255);
+  const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
+  const X = f((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047);
+  const Y = f(0.2126 * R + 0.7152 * G + 0.0722 * B);
+  const Z = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883);
+  return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+}
+
+/** The mean CIELAB colour of RGB frames (each a Uint8 array of r, g, b …), or null when there are none. */
+function meanLab(frames) {
+  let L = 0;
+  let A = 0;
+  let B = 0;
+  let n = 0;
+  for (const f of frames)
+    for (let i = 0; i + 2 < f.length; i += 3) {
+      const [l, a, b] = toLab(f[i], f[i + 1], f[i + 2]);
+      L += l;
+      A += a;
+      B += b;
+      n++;
+    }
+  return n ? [L / n, A / n, B / n] : null;
+}
+const deltaE = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+
 /** Every lyric line's shots (ave lyric show --json): counts, the shortest, those under 0.8 s, lines that change layout. */
 function lyricShots(film) {
   let j;
@@ -1073,10 +1245,13 @@ function lyricShots(film) {
   } catch {
     return null;
   }
-  const out = { lines: 0, shots: 0, single: 0, min: Infinity, short: [], mixed: [] };
+  const out = { lines: 0, shots: 0, single: 0, min: Infinity, short: [], mixed: [], last: null };
   for (const c of j.clips ?? [])
     for (const l of c.lines ?? []) {
       if (l.interlude || !l.shots?.length) continue;
+      // the song's last line (film time): where its last shot ends
+      const at0 = c.start + l.start;
+      if (!out.last || at0 > out.last.start) out.last = { clip: c.clip, n: l.n, text: l.text, start: at0, shownEnd: c.start + Math.max(...l.shots.map((s) => s.end)) };
       out.lines++;
       out.shots += l.shots.length;
       if (l.shots.length === 1) out.single++;
@@ -1099,7 +1274,8 @@ function boundaryLines(film, sb, lines) {
   const r = run(aveCmd(), ['validate', film, '--json'], { allowFail: true });
   let cut = [];
   try {
-    cut = (JSON.parse(r).issues ?? []).filter((i) => /starts in this clip .* but ends/.test(i.message)).map((i) => i.message.replace(/: lengthen the clip.*$/, ''));
+    const j = JSON.parse(r);
+    cut = [...(j.errors ?? []), ...(j.warnings ?? [])].filter((i) => /starts in this clip .* but ends/.test(i.message)).map((i) => i.message.replace(/: lengthen the clip.*$/, ''));
   } catch {
     /* no JSON: nothing to report */
   }
@@ -1196,6 +1372,24 @@ function check(o, pos) {
       const d = diff(a, b);
       rule(d > 0.05, 'the choruses look different from the verses', `mean difference ${(d * 100).toFixed(1)} % (composition, light)`);
     }
+    // time moves on: every change of palette is another light at a glance — the mean colour of the picture (CIELAB,
+    // over the frames of each run of one palette, the cross-fades left out) moves by at least TIME_DE
+    const runs = [];
+    for (const s of sb.shots) {
+      if (runs.length && runs[runs.length - 1].palette === s.palette) runs[runs.length - 1].to = s.to;
+      else runs.push({ palette: s.palette, from: s.from, to: s.to });
+    }
+    if (runs.length > 1) {
+      const labs = runs.map((r) => meanLab(frames.filter((_, t) => t / 2 >= r.from + 1.5 && t / 2 < r.to - 0.5)));
+      const steps = runs.slice(1).map((r, i) => ({ a: runs[i], b: r, d: labs[i] && labs[i + 1] ? deltaE(labs[i], labs[i + 1]) : null, dl: labs[i] && labs[i + 1] ? labs[i + 1][0] - labs[i][0] : null }));
+      const known = steps.filter((x) => x.d !== null);
+      if (known.length)
+        rule(
+          known.every((x) => x.d >= TIME_DE),
+          'time moves on: every change of palette is another light',
+          `${known.map((x) => `${x.a.palette} → ${x.b.palette} at ${mmss(x.b.from)}: ΔE ${x.d.toFixed(1)}, brightness ${x.dl >= 0 ? '+' : ''}${x.dl.toFixed(1)} L*`).join('; ')} (ΔE of the mean colour, CIELAB; at least ${TIME_DE}; the palettes side by side: node scenery.mjs … --palettes)`,
+        );
+    }
   }
   // the words: on quiet parts of the picture; no line cut where a lyric clip ends
   let words = null;
@@ -1220,6 +1414,19 @@ function check(o, pos) {
     rule(!bad.length, 'every shot of the storyboard has a length', bad.length ? bad.join('; ') : 'yes');
   }
   const sh = lyricShots(film);
+  // the last line stays until it is sung: the storyboard's end of it (end mark of the lyrics, else the music's end),
+  // else what the film's lyric clip says ("lastLineEnd")
+  if (sh?.last) {
+    const clipOf = (id) => p.tracks.flatMap((t) => t.clips ?? []).find((c) => c.id === id);
+    const lc = clipOf(sh.last.clip);
+    const sung = sbData && lyricLines.length ? lastLineEnd(sbData, lyricLines) : typeof lc?.lastLineEnd === 'number' ? lc.lastLineEnd - (lc.offset ?? 0) + lc.start : null;
+    if (sung !== null) {
+      const clipEnd = typeof lc?.end === 'number' ? lc.end : Infinity;
+      const shown = Math.min(sh.last.shownEnd, clipEnd);
+      const why = shown >= sung - 0.5 ? '' : clipEnd < sh.last.shownEnd - 1e-3 ? ` — the lyric clip "${lc.id}" ends at ${mmss(clipEnd)}: apply again (it runs the clips until the last line is sung)` : ` — the engine ended the line there: give the clip "lastLineEnd": ${r3(sung - lc.start + (lc.offset ?? 0))} (apply does), or an end mark after the last line in the lyrics ("[mm:ss.xx]-")`;
+      rule(shown >= sung - 0.5, 'the last line is on screen until it is sung', `#${sh.last.n} "${String(sh.last.text).slice(0, 16)}" from ${mmss(sh.last.start)} to ${mmss(shown)}, sung until ${mmss(sung)}${why}`);
+    }
+  }
   for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}: ${r.detail}`);
   if (sh) {
     console.log(`note  lyric shots: ${sh.lines} lines in ${sh.shots} shots (${sh.single} lines in one shot); the shortest ${sh.min.toFixed(2)} s`);

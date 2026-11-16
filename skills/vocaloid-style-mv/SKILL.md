@@ -66,14 +66,17 @@ description: >-
 8. **生成工程**：`node <skill>/scripts/storyboard.mjs apply storyboard.json film.json`，再 `ave validate film.json`。
    字体：`ave fonts --project film.json` 看歌词风格要的字体从哪来，缺的 `ave fonts install --project film.json` 取来装上
    （只取 Google Fonts 的开源字体；渲染时也会自动取；离线 `--no-font-download`，docs/fonts.md）。
-   合格：`ok`；warning 只允许“字体只在本机有 / 引擎的字体不在本机”这一类。此时歌词引擎是**全量**的（1,715 个部件随机）：
-   这只是起点，下一步才是选。`apply` 随时可以重跑。
+   合格：`ok`；warning 只允许“字体只在本机有 / 引擎的字体不在本机”这一类；`apply` 最后一行是 `random picks: every part the
+   storyboard names can be drawn`。此时歌词引擎是**全量**的（七个部件包全开，1,715 个部件随机）：这只是起点，下一步才是选。
+   `apply` 随时可以重跑。旧工程拷过来做新片：`apply … --no-import-pins`（不把旧 film.json 的钉子抄回来，03 第 4 节）。
 9. **选歌词的样子（必做，这是好不好看的关键）**——`references/09-lyric-motion.md`：
    - 定每段的气质（主歌讲述、预副歌爬坡、副歌放开、桥段换气、决め行整屏），一段一句话写进 `notes.md`；
    - 每段挑一句歌词，用试看工具在**自己的画**上看一批部件：
      `ave lyric try film.json --line <n> --parts layout --random 48 --measure -o out/try-<段落>.png`，打开看，记下好看的 id；
    - 写进分镜表：`lyricEngine.parts.<段落>` = 候选池（`allow`）、情绪（`moods`）、要不要背景 / 大镜头；副歌和决め行用大的、
-     整屏的、有冲击的；想要**整屏文字卡**的镜头写 `"engine": { "mode": "full" }`（一首歌至少一处）；
+     整屏的、有冲击的；想要**整屏文字卡**的镜头写 `"engine": { "mode": "full" }`（一首歌至少一处）；某个部件包这首歌不要
+     （例：不是恐怖题材就关 ホラー）写 `"sets": { "horror": false }`（09 第 3 节）；`apply` 最后的 `random picks` 一段点名池里
+     抽不到的 id，有 `ERROR` 必须改；
    - 一句几个镜头：默认一句一个镜头、一个样子（`"split": "line"`）；长句或要打节奏的那一句在歌词里写 `/` 切开；副歌要逐词
      快切就给那一段 `"split": "engine"` + `fx.density`。`ave lyric show film.json` 看每句的镜头（09 第 8 节）；
    - `fill`、`apply`、`ave frame film.json --every 5 --width 320 --cols 6 -o out/pass1.png` 看一遍，再调。
@@ -81,7 +84,8 @@ description: >-
    那一段的 `deny`。
 10. **审片（必做，至少两轮）**：跑 `references/08-review.md` 的整套检查：`storyboard.mjs check`（画面多久变一次、首尾帧、
     副歌与主歌的差别、有没有句子被片段边界截断；字压在亮处的帧、短于 0.8 秒的镜头、一句换了几种样子的句子作为提示列出）、
-    `ave fonts --project film.json`（没有 MISSING：字体是风格指定的那几套）、`ave frame` 每个镜头一张联系表**逐张看**、
+    `ave fonts --project film.json`（没有 MISSING：字体是风格指定的那几套）、`check` 的 `time moves on`（每次换色板 ΔE ≥ 20）和
+    `the last line is on screen until it is sung`、`ave frame` 每个镜头一张联系表**逐张看**、
     `ave check`（闪烁）。清单里每一条都要有结论（通过 / 不通过 + 改了什么）。
 11. **出片**（后台跑，见上面的工具须知）：`ave render film.json -o out/film.mp4 > out/render.log 2>&1`。4 分钟 1080p
     约 7–8 分钟。完了：`ave check out/film.mp4`（闪烁；不过就把报的时间点上的部件加进 `deny`）、`ave audio out/film.mp4`
@@ -98,7 +102,8 @@ description: >-
   一眼分得出（主歌讲述、副歌放开），决め行整屏级别。唯一的底线：没有真正读不出的句子（两句叠住、碎得认不出、小到
   看不见、淹在亮窗里）。底部一行小字幕只作为“附加的对照字幕”。
 - **画面一直在变**：每 8 小节（≤ 16 秒）换一次取景；任意 20 秒内画面必须有看得见的构图或颜色变化（`check` 会量）。
-- **时间在走**：同一张画按段落换色板（夜 → 蓝调 → 黎明），在副歌入口换。
+- **时间在走**：同一张画按段落换色板（夜 → 蓝调 → 黎明），在副歌入口换；相邻两个色板一眼看得出是另一种光（`check` 量
+  平均色 ΔE ≥ 20）。
 - **副歌要“打开”**：副歌第一拍：镜头从近处拉开到全景 + 一次白闪 + 换字体风格 + 粒子变多；主歌只缓推。
 - **首尾**：第一帧是封面（插画 + 大标题），不是黑屏；最后一句之后留白、署名卡、淡出。
 - **安全**：每秒全屏闪烁 ≤ 3 次（`ave check` 会拦）。
@@ -115,5 +120,5 @@ description: >-
 | `references/06-3d.md` | 用 Blender 渲一段跟拍子的 3D 序列（可选） |
 | `references/07-delivery.md` | 渲染、分享码率、720p、竖版重排 |
 | `references/08-review.md` | **审片清单（硬性）**：每条可判定、带命令；常见毛病与修法 |
-| `references/09-lyric-motion.md` | **选片**：引擎里有哪些家族、试看工具 `ave lyric try`、每段的方向怎么写、整屏文字卡、可选的名单、统一感的变形、逐句钉、竖屏 |
+| `references/09-lyric-motion.md` | **选片**：引擎里有哪些家族和部件包、试看工具 `ave lyric try`、每段的方向怎么写、抽不到的部件怎么报、整屏文字卡、可选的名单、统一感的变形、逐句钉、HUD 小字和装饰的开关、竖屏 |
 | `references/10-music-and-lyrics.md` | `ave beats --map` 的读法、拍子图与吸附、节拍脉冲、LRC 标记、没有时间戳怎么办 |
