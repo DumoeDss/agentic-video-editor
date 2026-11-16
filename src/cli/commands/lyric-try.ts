@@ -24,6 +24,7 @@ export const usage =
   '  --parts: a category (layout), "category:pattern" (layout:ty*), a part id (huge), a named list (@opaque, @readable); repeatable\n' +
   '  filters: --search <text> --pack <pack> --set <set> --mood <tag>… --flag <mark>… --covers ">=30"   --random <N> [--seed <n>]\n' +
   '  --frames hold (default) | enter,hold,exit | all   --rest film (default: the line\'s other parts as in the film) | plain | random\n' +
+  '  parts the clip never draws at random (its "deny", "sets", "moods") are left out; --all-parts shows them, marked on the sheet\n' +
   '  --look <look> --mode layer|full (default: the clip\'s)   --cols <n> --width <px>   --measure (remember how much of the frame each part covers)\n' +
   '  --keep (keep the temporary project: .ave-try-*.json next to the film)   --json';
 
@@ -104,6 +105,7 @@ export async function lyricTryCmd(argv: string[]): Promise<number> {
       cols: { type: 'string' },
       width: { type: 'string' },
       measure: { type: 'boolean' },
+      'all-parts': { type: 'boolean' },
       keep: { type: 'boolean' },
       out: { type: 'string', short: 'o' },
       json: { type: 'boolean' },
@@ -212,6 +214,19 @@ export async function lyricTryCmd(argv: string[]): Promise<number> {
       (!coversOk || (measured.has(k) && coversOk(measured.get(k)!.covers)))
     );
   });
+  // what the clip's random picks can never use (its "deny", "sets", "moods" — not "allow": trying parts for a pool is
+  // what this is for) is left out; --all-parts keeps it, marked on the sheet
+  const { engineProject } = await import('../../server/lyric-clips.ts');
+  const { partSelection, whyNotRandom } = await import('../../server/lyric-select.ts');
+  const clipProject = { ...J.defaultProject(), ...engineProject(raw, p.fps, '16:9') };
+  const clipSel = partSelection(J, clipProject, raw.deny, raw.moods, undefined);
+  const whyOut = new Map(picked.map((x) => [x, whyNotRandom(J, clipProject, clipSel, x, { short: true })] as const).filter(([, w]) => !!w) as Array<[string, string]>);
+  if (whyOut.size && !values['all-parts']) {
+    const reasons = new Map<string, number>();
+    for (const w of whyOut.values()) reasons.set(w, (reasons.get(w) ?? 0) + 1);
+    err(`left out ${whyOut.size} part${whyOut.size === 1 ? '' : 's'} clip "${c.id}" never draws at random (${[...reasons].map(([w, n]) => `${n} ${w}`).join('; ')}) — --all-parts shows them, marked`);
+    picked = picked.filter((x) => !whyOut.has(x));
+  }
   if (values.random) {
     const n = parseInt(values.random, 10);
     if (!(n >= 1)) throw new UsageError('--random <N>: how many parts to draw from the selection');
@@ -356,7 +371,7 @@ export async function lyricTryCmd(argv: string[]): Promise<number> {
       for (const f of r.frames) {
         frames.push(f.frame);
         const cv = covers[r.part] !== undefined ? ` ${Math.round(covers[r.part] * 100)}%` : '';
-        labels.push(`${i + 1} ${r.part}${cv}${r.frames.length > 1 ? ` ${f.phase}` : ''}  ${r.name}`);
+        labels.push(`${i + 1} ${r.part}${cv}${r.frames.length > 1 ? ` ${f.phase}` : ''}  ${whyOut.has(r.part) ? `✕ not drawn at random here: ${whyOut.get(r.part)}` : r.name}`);
       }
     });
 
@@ -371,11 +386,8 @@ export async function lyricTryCmd(argv: string[]): Promise<number> {
     if (!r.result) throw new Error('could not render the sheet');
     for (const e of r.pageErrors) err(`warning: ${e}`);
     // the tried parts the film's clip can never draw at random (its sets, "deny", "moods", "allow"): pinned, they show
-    const { engineProject } = await import('../../server/lyric-clips.ts');
-    const { partSelection, whyNotRandom } = await import('../../server/lyric-select.ts');
-    const clipProject = { ...J.defaultProject(), ...engineProject(raw, p.fps, '16:9') };
-    const clipSel = partSelection(J, clipProject, raw.deny, raw.moods, raw.allow);
-    const notRandom = rows.map((x) => ({ part: x.part, why: whyNotRandom(J, clipProject, clipSel, x.part, { short: true }) })).filter((x) => x.why);
+    const clipSelAll = partSelection(J, clipProject, raw.deny, raw.moods, raw.allow);
+    const notRandom = rows.map((x) => ({ part: x.part, why: whyNotRandom(J, clipProject, clipSelAll, x.part, { short: true }) })).filter((x) => x.why);
     const picks = (c.props.lyricInfo?.picks ?? []) as Array<{ severity: string; message: string }>;
     if (values.json) {
       printJson({ ok: true, file: outFile, line: { n: line.n, text, clip: c.id, time: +(c.start + line.start).toFixed(3) }, look, mode, rest, frames: phases, parts: rows.map((x) => ({ part: x.part, name: x.name, ...(covers[x.part] !== undefined ? { covers: +covers[x.part].toFixed(3) } : {}), random: notRandom.find((y) => y.part === x.part)?.why ?? true })), picks, elapsedMs: Date.now() - t0 });

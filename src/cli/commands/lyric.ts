@@ -20,6 +20,7 @@ export const usage =
   'ave lyric show <project.json> [--clip <id>] [--line <n|text>]… [--time <t>]… [--json]\n' +
   '       ave lyric pin <project.json> [--clip <id>] (--line <n|text>… | --all) [<category>=<id> …] [--shot <k>] [--only <category,…>] [--json]\n' +
   '       ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>] [--json]   (--all without --clip: every lyric clip)\n' +
+  '       ave lyric check <project.json> [--clip <id>] [--line <n>]… [--sheet <lines.png>] [--all] [--json]   (can every line be read: at its middle and before its end)\n' +
   '       ave lyric try <project.json> (--line <n|text> | --time <t>) --parts <category | category:pattern | id | @list>… [--random N] [--frames hold|all] [--rest film|plain|random] [--measure] -o <sheet.png>\n' +
   '  categories: layout enter hold exit decor treatment background camera effect transition (= the field "transitionOut")\n' +
   '  shots of a line: single=true (one shot), cuts=<n> (exactly n, no recap), starts=<s,s,…> (where shots 2, 3, … start, seconds into the line); =none removes\n' +
@@ -317,5 +318,6 @@ export async function lyricCmd(argv: string[]): Promise<number> {
   if (sub === 'pin') return pinCmd(rest, false);
   if (sub === 'unpin') return pinCmd(rest, true);
   if (sub === 'try') return (await import('./lyric-try.ts')).lyricTryCmd(rest);
+  if (sub === 'check') return (await import('./lyric-check.ts')).lyricCheckCmd(rest);
   throw new UsageError(`${sub ? `unknown "ave lyric" command "${sub}"` : 'which one?'}\nusage: ${usage}`);
 }

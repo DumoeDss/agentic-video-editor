@@ -187,7 +187,8 @@ test('pins: only the pinned categories of the pinned line change (plans of 72 co
           if (x.line === lp.line) continue;
           const a = P.parts[x.line].shots.map((s) => ({ ...s, pinned: [] }));
           const b = x.shots.map((s) => ({ ...s, pinned: [] }));
-          if (k === 'transition' && x.line === lp.line + 1 && a[0] && b[0]) a[0] = { ...a[0], enter: b[0].enter };
+          // (the entrance and how long it takes: the transition replaces it)
+          if (k === 'transition' && x.line === lp.line + 1 && a[0] && b[0]) a[0] = { ...a[0], enter: b[0].enter, inDur: b[0].inDur };
           if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${tag}: line #${x.n} changed`);
         }
         // the pinned line: the other categories as they were

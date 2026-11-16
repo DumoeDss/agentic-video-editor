@@ -43,6 +43,13 @@ without installing).
 
 ### New for agents and scripts
 
+- **`ave lyric check`**: can every lyric line be read? Every shot at its middle and just before its exit, judged by the
+  lyric engine's own glyph log and the picture (characters not drawn, faint, covered, outside the frame, out of reading
+  order, other characters instead, too small); `--sheet` one frame per shot.
+- Named lists measured by `scripts/lyric-readability.ts`: `@scramble`, `@slow-reveal`, `@count-in`, `@occlude`, `@smear`,
+  `@faint-copies` (for `deny`; each says below which length of a line not to use it); `@stars`. `"<category>:@list"`.
+- `ave lyric try` leaves out parts the clip never draws at random (its `deny`, `sets`, `moods`); `--all-parts` shows them,
+  marked. "random picks:" issues of the same id and reason in several clips are said once, with the clips.
 - `ave list lyric-parts … --project <film.json> [--clip <id>]`: each part says whether random picks can use it
   in that clip (`random: yes`, or `random: no — <why>`), or in how many of the film's lyric clips.
 - `ave lyric unpin <film.json> --all` without `--clip`: every pin of every lyric clip of the film.
@@ -214,6 +221,13 @@ without installing).
 
 ### New for agents and scripts
 
+- **`ave lyric check`**: can every lyric line be read? Every shot at its middle and just before its exit, judged by the
+  lyric engine's own glyph log and the picture (characters not drawn, faint, covered, outside the frame, out of reading
+  order, other characters instead, too small); `--sheet` one frame per shot.
+- Named lists measured by `scripts/lyric-readability.ts`: `@scramble`, `@slow-reveal`, `@count-in`, `@occlude`, `@smear`,
+  `@faint-copies` (for `deny`; each says below which length of a line not to use it); `@stars`. `"<category>:@list"`.
+- `ave lyric try` leaves out parts the clip never draws at random (its `deny`, `sets`, `moods`); `--all-parts` shows them,
+  marked. "random picks:" issues of the same id and reason in several clips are said once, with the clips.
 - **`ave guide`** — the guide for AI agents: the work loop, choosing building blocks, 21 recipes (including
   three for landscape footage in vertical films and four for secondary grading), the project fields on one page, a checklist before
   delivering (safe areas, sizes, effect levels, the first and last frame); `ave guide ref <doc> [heading]`

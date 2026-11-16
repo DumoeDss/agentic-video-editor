@@ -324,6 +324,28 @@ engine does). On the engine's own background it reads as a transition; over a pi
 middle of a morph looks like two settings of the line on top of each other. `ave lyric show` marks the shot
 before it `→ morph`; `ave lyric pin … --line <n> --shot <that shot> transition=none` makes that join a plain cut.
 
+### Can a line be read: `ave lyric check`
+
+```
+$ ave lyric check film.json --sheet out/lines.png
+#10  "…"  (clip lyric-2)  [layout tzHook · enter tzCountSet · hold wzFurin · exit cut]
+    00:25.225 middle: 1 of 5 characters not drawn (yet / any more)
+    00:25.620 before it leaves: reads
+75 lines (77 shots) checked in 20 lyric clips: 71 shots read at both moments, 6 do not (above); 44 draw faint copies of their words around them (a note: the words themselves read)
+```
+
+Every shot of every line (one shot a line, or one per `/` part) at two moments: its middle (after its entrance) and
+the last moment before its exit starts. The engine draws each moment in a page with its glyph log on (every glyph it
+draws: character, centre, size, angle, opacity), and once more with the words left out: a glyph box that does not
+change is covered by something opaque, or its glyph was broken into pieces flown elsewhere. Named per moment:
+characters not drawn (yet / any more), faint (opacity under 0.5), covered, outside the frame, out of reading order
+(each step from one character to the next must go forward — right, down, both, or to the next row / column — after
+turning by the character's own angle), other characters instead (a count-in), too small (under 16 px at 1080 lines).
+Copies of the line around the one that reads (a layout repeating it in faint rows, a trailing hold) are a note. Exit 1
+when a shot does not read. `--sheet`: one frame per shot (its middle), labelled with the line; `--all`: every shot;
+`--json`. What it does not see: a picture behind the words (that is `ave layout` / the storyboard check's words-check),
+a blur that keeps the glyph in its box.
+
 ### Trying parts on a line: `ave lyric try`
 
 Which of 364 layouts suits this picture and this line? Look, on your own film:
@@ -422,7 +444,19 @@ with nothing falls back to its plain part (named, see below — unless the plain
 | `@readable` | words you can read at once in every frame: plain horizontal settings (`center`, and `quote`: the line between corner brackets), entrances and exits that fade, blur, wipe or slide whole words, quiet holds, slow camera moves, a few thin rules; no effects, backgrounds or transitions. A choice for a quiet section, a long line, a busy picture — not a default for a whole film (it makes one kind of subtitle of everything). Left out on purpose: the vertical setting `vcols` (it repeats the line in faded columns), `tyBaseline` and `justified` (small, or under a texture of repeated lines), `tyFullTrack` (a long line spread thin across the frame, every glyph with its own block or bar when it types in or wipes out), the decoration `tyTextRule` (a rule of tiny copies of the line) | 2 layouts, 9 entrances, 5 exits, 6 holds, 2 decorations, 3 treatments, 6 camera moves (34 parts; and "none" for decoration, background, effect, transition) |
 
 A list name is for one field: `"allow": ["@still-mv"]` is an error (it names a `deny` list), and the other way
-round.
+round. `"<category>:@list"` takes the list's parts of one category only (`"enter:@readable"`: its entrances) — what a
+storyboard writes when it merges `allow` category by category.
+
+**Measured lists of parts that keep words from being read** (for `deny`; none is used unless named): `@scramble`
+(characters out of reading order), `@slow-reveal` (an entrance needs 1.3 s or more before 10 characters are whole),
+`@count-in` (other characters first: digits, random letters, a split-flap), `@occlude` (a screen effect or transition
+covers, replaces or displaces the words at a shot's start), `@smear` (an exit breaks, blurs, burns or drops the
+words 0.3–0.55 s before the line leaves; a hold or layout keeps characters faint or covered), `@faint-copies` (a hold or
+layout draws the line again in rows of about its size, fainter). Measured by `scripts/lyric-readability.ts`: every part
+pinned on a 10-character line of 4 s (the other categories plain), drawn by the engine at the moments its category
+acts, judged from the engine's glyph log and the picture (see [Can a line be read](#can-a-line-be-read)). Each list
+says below which length of a line it should not be used (`ave list lyric-parts @smear`). `@stars`: star and sparkle
+decorations, the starfield background, the star glint effect (by their names and drawings).
 
 **`moods`** — the engine tags most parts with moods (`calm` `editorial` `emotional` `glitch` `graphic`
 `horror` `pop`; `ave list lyric-parts` shows them per part). With `moods`, random picks use only parts with

@@ -139,6 +139,9 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
   const prepared: Prepared[] = [];
   // not problems: printed by validate as notes (a valid project only)
   const projectNotes: Array<{ path: string; message: string }> = [];
+  // "random picks: …" — the same id with the same reason in several clips (a storyboard's part of the song is many
+  // clips) is said once, with the clips it is in
+  const picksSaid = new Map<string, { path: JsonPath; severity: string; message: string; clips: string[] }>();
   const flushNotes = () => {
     if (project && projectNotes.length) project.notes = [...(project.notes ?? []), ...projectNotes.splice(0)];
   };
@@ -221,6 +224,13 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     const report = (issues: PinIssue[]) => {
       for (const i of issues) {
         const p = [...at, ...i.path];
+        if (i.message.startsWith('random picks:') && i.severity !== 'note') {
+          const key = `${i.severity}|${i.message}`;
+          const had = picksSaid.get(key);
+          if (had) had.clips.push(String(c.id ?? pathToString(at)));
+          else picksSaid.set(key, { path: p, severity: i.severity, message: i.message, clips: [String(c.id ?? pathToString(at))] });
+          continue;
+        }
         if (i.severity === 'note') projectNotes.push({ path: pathToString(p), message: i.message });
         else (i.severity === 'error' ? rep.error : rep.warn).call(rep, p, i.message);
       }
@@ -330,6 +340,10 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
           `A font file of your own: "fontMap": {"${missing[0]}": "fonts/…ttf"} (or add it to "fonts")`,
       );
     prepared.push({ path: at, lyrics: text, project: pins.overrides ? { ...project0, overrides: pins.overrides } : project0, patch: pins.patch, parts: pins.parts, lines, cuts: Array.from(plan.cuts as ArrayLike<any>, (x) => [x.start - offset, x.end - offset] as [number, number]), file: fileRel, missingFonts: missing, fonts: faces.map((f) => ({ family: f.family, roles: f.roles })), picks });
+  }
+  for (const x of picksSaid.values()) {
+    const msg = x.clips.length > 1 ? `${x.message} [in ${x.clips.length} lyric clips: ${x.clips.join(', ')}]` : x.message;
+    (x.severity === 'error' ? rep.error : rep.warn).call(rep, x.path, msg);
   }
   flushNotes();
 

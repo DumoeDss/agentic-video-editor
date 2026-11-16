@@ -24,6 +24,12 @@
 //            drift). A coarse filter an agent may choose for a restrained section — it also removes parts that make
 //            a chorus (huge) — never a default. Not a judgement of the parts in other films.
 // None of these lists is used unless a clip names it.
+//   @scramble @slow-reveal @count-in @occlude @smear @faint-copies: what keeps words from being read, MEASURED by
+//            scripts/lyric-readability.ts (JIZURA 0.13.0, look noir, a 10-character line of 4 s, every other category
+//            plain): each part pinned on it, the engine's own glyph log and the picture judged at the moments that
+//            category acts (src/server/lyric-readability.ts: characters drawn, opaque, uncovered, in reading order).
+//            Their ids come from that run (out of the survey's output, not chosen by name); each list says below which
+//            length of a line it should not be used. Not a judgement of the parts on longer lines or as texture.
 //   @flashes screen effects that flash the frame, and entrances / exits / transitions that sweep it with a block
 //            of the style's colour — they can fail ave check's flash safety: in a whole-song test the diagonal
 //            wipe's orange block (sunset style, 40 % of the frame for a few frames) was a saturated red flash.
@@ -97,6 +103,60 @@ export const DENY_LISTS: Record<string, DenyList> = {
       background: ['polka', 'splitH', 'splitV', 'bigStripes'],
       effect: ['whiteFrame', 'blackFrame', 'strobe', 'posterize', 'filmBurn', 'crtOff', 'trackingNoise', 'hueShift', 'gridRepeat', 'rgbSplit'],
     },
+  },
+  scramble: {
+    en: "characters out of reading order: exits that shuffle, gather, spin or drop the glyphs apart (0.1–0.55 s before the line leaves), entrances that drop them in out of order, layouts that set them out of order (measured)",
+    zh: "字序打乱：把字打乱 / 聚拢 / 旋转 / 散落着离场的退场（离场前 0.1–0.55 秒），乱序落入的入场，把字摆乱的版式（实测）",
+    ids: {
+      enter: ['xeBlockDrop', 'xeCeilingFall'],
+      exit: ['collapse', 'spinOut', 'gravity', 'shatterLite', 'crumpleOut', 'dominoOut', 'balloonOff', 'deflateOut', 'tornadoOut', 'hrPulledDown', 'hrTurnAway', 'knStackAway', 'xhGather', 'xhShuffle', 'xhCoinSpin', 'xhConcertina', 'xiPistons', 'kzYankOut', 'kzCrashApart'],
+      effect: ['squash'],
+      layout: ['scatter', 'chochin', 'noren', 'crowdBubbles', 'xbDial', 'xdAxisAlt'],
+    },
+  },
+  'slow-reveal': {
+    en: "entrances that need 1.3 s or more before a line of 10 characters is whole (typing, late rises, one glyph at a time) — not for lines shown shorter than that plus a second (measured)",
+    zh: "慢出：10 个字要 1.3 秒以上才出全的入场（逐字打出、迟到的上升、一个字一个字）——显示时间短于“出全时间 + 1 秒”的句子别用（实测）",
+    ids: {
+      enter: ['hrUneasy', 'hrManifest', 'knReplaceIn', 'tyZoomOne', 'tyRetype', 'xeCloneMorph', 'hzAlreadyThere', 'hzUnwatched', 'hzShakyHand', 'hzFloorSeep', 'hzLateSnap', 'hzLampSweep', 'kzSkipStone', 'tzCaretSet'],
+    },
+  },
+  'count-in': {
+    en: "entrances that show other characters first (digits of a counter, random letters, a split-flap) — not for lines shown shorter than about 1.5 s (measured)",
+    zh: "先显示别的：先跳数字 / 乱码 / 翻牌再落成字的入场——显示不到约 1.5 秒的句子别用（实测）",
+    ids: {
+      enter: ['scramble', 'splitFlap', 'odometer', 'matrixRain', 'tzCountSet'],
+    },
+  },
+  occlude: {
+    en: "screen effects and transitions that cover, replace or displace the frame where the words are, at a shot start (0.05–0.35 s): the words do not show then — not for lines shown shorter than about 1 s, nor for a line that must hit at once (measured)",
+    zh: "挡字：镜头开头 0.05–0.35 秒把字所在的画面盖住 / 替换 / 挪开的画面效果和衔接——显示不到约 1 秒的句子、要一下打中的句子别用（实测）",
+    ids: {
+      effect: ['bulge', 'macroBlock', 'duotone', 'ditherBit', 'kaleido', 'lightRays', 'filmAdvance', 'perspectiveTilt', 'ripple', 'focusLines', 'speedLines', 'negativeRing', 'snapshot', 'squash', 'hrSignalLoss', 'rgbSplit', 'whipBlur', 'lightSweep', 'splitSlide', 'xrShearSnap', 'xrColumnDrop', 'xrQuadCycle', 'xrFlipTiles', 'xrWaist', 'xrSyncBend', 'xrDropBounce', 'xrDiagSlice', 'xrSlotReel', 'xrCrossSplit', 'xrNested', 'xrExposureDip', 'xrDropout', 'xrPixelSparks', 'hzTear', 'hzColdBreath', 'kzKnockSmear', 'kzShockArcs', 'kzDustLanding', 'kzBulldoze', 'tzRuleFlash', 'tzRegTicks', 'wzShojiPass'],
+      transition: ['knCornerSwing', 'xqStripShuffle', 'xqLightLeak', 'xqPagePeel', 'xqFlipOver', 'hzBlackout', 'kzCrushDown', 'kzCarousel', 'wzFusumaPass', 'wzMawariButai'],
+    },
+  },
+  smear: {
+    en: "exits that break, blur, burn, drop or wipe the words while 0.3–0.55 s of the line remain; holds and layouts that keep some characters faint or covered — not for lines shown shorter than about 2 s (measured)",
+    zh: "弄碎 / 弄糊：离场前 0.3–0.55 秒就把字打碎、模糊、烧掉、坠落、擦掉的退场；一直让部分字淡 / 被盖住的保持和版式——显示不到约 2 秒的句子别用（实测）",
+    ids: {
+      exit: ['fall', 'sinkMask', 'waveOut', 'blurOutStagger', 'undraw', 'burn', 'sweepCover', 'peelOff', 'scorchOut', 'lampOff', 'tornadoOut', 'rollUpOut', 'fanClose', 'mosaicOut', 'candleOut', 'hrTurnAway', 'hrSwallow', 'hrDrain', 'knWordKick', 'knDiveGlyph', 'tyKeyLast', 'xhKanaFirst', 'xhCombOut', 'xhEndsOut', 'xhFlick', 'xhHopFar', 'xhEatAlong', 'xhShutters', 'xhStomp', 'xhCoinSpin', 'xhPageTurn', 'xhTiltSlide', 'xhPieceStrata', 'xhPieceThin', 'xhPieceParts', 'xiCropTurns', 'xiFinder', 'xiMothHoles', 'xiRings', 'xiPistons', 'xiTwinPlates', 'xiRollShutter', 'xiInverseBand', 'xjQuarterTurn', 'xjPuckHit', 'xjRubberSnap', 'xjSlump', 'xjDoubleVision', 'xjThroughFocus', 'xjStepFade', 'hzOutOfLight', 'hzThumbSmear', 'hzRetinal', 'hzFlatline', 'hzBackAway', 'kzYankOut', 'wzShojiKage', 'wzSumiNijimi', 'wzHanaChiru', 'wzKasumi', 'wzFuroshiki', 'wzToro'],
+      hold: ['hzPresence'],
+      layout: ['tile', 'hrFlashlight', 'cube', 'blocks', 'crowdBubbles', 'tyKeySplit', 'kzWedge', 'xbIsoStack', 'xdHelix', 'tzWarichu'],
+    },
+  },
+  'faint-copies': {
+    en: "holds and layouts that draw the line again in rows of about its size, fainter (echoes, reflections, cyclic shifts, tiles): over a picture the copies do not read — fine as a texture under a short phrase (up to about 6 characters), not where every word must read (measured)",
+    zh: "重复变淡：把同一句以差不多的大小再画几行、越来越淡的保持和版式（回声、倒影、循环错位、平铺）——叠在画上那几行读不出；短语（约 6 字以内）当纹理可以，每个字都要读的地方别用（实测）",
+    ids: {
+      hold: ['echoTrail', 'xkDoubleVision', 'xkReflection', 'hzLoom'],
+      layout: ['tile', 'wave', 'gloss', 'stack', 'hrRedacted', 'mirror', 'zoomRepeat', 'balloons', 'magnets', 'shadowPlay', 'glitchGrid', 'tyErode', 'hzReflection', 'xdPivotFan', 'xdDrum', 'xdCyclic', 'xdSkewSweep', 'xdStretchEcho', 'xdColumnEcho', 'xdSpiralEcho'],
+    },
+  },
+  stars: {
+    en: 'stars and sparkles of a night sky — star and twinkle decorations, a starfield background, a star glint effect (by their names and drawings): a daylight picture has none (the still MV storyboard keeps them off on daylight palettes)',
+    zh: '夜空的星星和闪光——星星 / 闪烁装饰、星空背景、星芒效果（按名字和画法挑出）：白天的画面里没有（静止系分镜在白天色板上自动关掉）',
+    ids: { decor: ['constellation', 'twinkle', 'starField', 'starburst', 'xnStars', 'heartsStars'], background: ['starfield'], effect: ['starGlint'] },
   },
   ui: {
     en: 'app / web interface gimmicks: search bar, chat, notifications, browser windows, dialogs, progress bars, cursors, like counters',

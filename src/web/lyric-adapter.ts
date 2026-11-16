@@ -478,7 +478,7 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
     return { sb, R, plan, params: p, fonts: [], lines, timing: { frames: 0, ms: 0, max: 0, reused: 0 } };
   }
 
-  function draw(s: State, g: Ctx2D, t: number, width: number, height: number, fast = false): void {
+  function draw(s: State, g: Ctx2D, t: number, width: number, height: number, fast = false, extra: Record<string, unknown> = {}): void {
     const { sb, R, params } = s;
     const flags = params.debug ?? {};
     const J = sb.J;
@@ -503,7 +503,7 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
     const H = s.plan.H;
     const k = Math.min(width / W, height / H);
     const exact = Math.abs(width / W - height / H) < 1e-3 * k;
-    const opt: Record<string, unknown> = { scale: exact ? width / W : k, transparent: params.transparent };
+    const opt: Record<string, unknown> = { scale: exact ? width / W : k, transparent: params.transparent, ...extra };
     if (flags.tightBlur !== false) tightBlur(g);
     if (flags.drawStats && !(g as any).__aveStats) instrument(g, sb);
     if (fast) opt.fast = true;
@@ -612,6 +612,73 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
         } catch (e) {
           out[style] = '';
         }
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      return out;
+    },
+
+    /**
+     * Readability probe (ave lyric check, scripts/lyric-readability.ts): at each lyric time, the shot on screen and
+     * every glyph the engine draws in its main pass — character, centre, size, angle, opacity (the engine's own
+     * glyph log) — and for each glyph how much of its box changes when the words are left out ("vis": 0 = covered
+     * by something opaque, broken into pieces flown elsewhere or not drawn; drawn words: about 0.15 and more).
+     * Its own engine instance (the clip's is not touched); the size should have the design aspect.
+     */
+    async readability(o: { params: LyricParams; times: number[]; width: number; height: number }): Promise<any[]> {
+      const p = { ...o.params, debug: { ...(o.params.debug ?? {}), stepCache: false } };
+      const s = build(p, o.width, o.height);
+      const J = s.sb.J;
+      const c = document.createElement('canvas');
+      c.width = o.width;
+      c.height = o.height;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      const origDraw = J.drawItem;
+      const textless = (env: any, it: any) => {
+        const h0 = env.hideText;
+        env.hideText = true;
+        try {
+          return origDraw(env, it);
+        } finally {
+          env.hideText = h0;
+        }
+      };
+      const out: any[] = [];
+      for (const t of o.times) {
+        const log: any[] = [];
+        draw(s, g, t, o.width, o.height, false, { glyphLog: log });
+        const A = g.getImageData(0, 0, o.width, o.height).data.slice();
+        J.drawItem = textless;
+        try {
+          draw(s, g, t, o.width, o.height, false);
+        } finally {
+          J.drawItem = origDraw;
+        }
+        const B = g.getImageData(0, 0, o.width, o.height).data;
+        const cut = (s.plan.cuts as any[]).find((x) => x.utext != null && t >= x.start - 1e-6 && t < x.end - 1e-6) ?? null;
+        const glyphs = log.slice(0, 400).map((e) => {
+          const [a, b, , , ex, ey] = e.m;
+          const k = Math.hypot(a, b);
+          const size = (e.px || 0) * k;
+          // the glyph box (its em square around the drawing origin, the glyph's centre), sampled on a grid
+          const r = Math.max(1, size * 0.42);
+          let n = 0;
+          let changed = 0;
+          const st = Math.max(1, Math.floor((2 * r) / 14));
+          for (let y = Math.floor(ey - r); y <= ey + r; y += st)
+            for (let x = Math.floor(ex - r); x <= ex + r; x += st) {
+              if (x < 0 || y < 0 || x >= o.width || y >= o.height) continue;
+              const i = (y * o.width + x) * 4;
+              n++;
+              if (Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]) + Math.abs(A[i + 3] - B[i + 3]) > 90) changed++;
+            }
+          return { ch: String(e.ch), x: +ex.toFixed(1), y: +ey.toFixed(1), size: +size.toFixed(1), angle: +((Math.atan2(b, a) * 180) / Math.PI).toFixed(1), a: +(+e.a).toFixed(3), vis: n ? +(changed / n).toFixed(3) : 0 };
+        });
+        out.push({
+          t,
+          cut: cut ? { line: cut.line, text: String(cut.utext ?? cut.text ?? ''), lineText: String(cut.lineText ?? ''), start: +cut.start, end: +cut.end, inDur: +cut.inDur || 0, outDur: +cut.outDur || 0, layout: cut.layout, enter: cut.enter, exit: cut.exit, hold: cut.hold } : null,
+          glyphs,
+          logged: log.length,
+        });
         await new Promise((r) => setTimeout(r, 0));
       }
       return out;

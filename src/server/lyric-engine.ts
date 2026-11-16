@@ -208,7 +208,8 @@ export function engineEntry(e: Engine): string {
     `export const render = (ctx) => m.render(ctx);\n` +
     `export const dispose = (ctx) => m.dispose(ctx);\n` +
     `export const preview = (opts) => m.preview(opts);\n` +
-    `export const partPreview = (opts) => m.partPreview(opts);\n`;
+    `export const partPreview = (opts) => m.partPreview(opts);\n` +
+    `export const readability = (opts) => m.readability(opts);\n`;
   if (!fs.existsSync(entry) || fs.readFileSync(entry, 'utf8') !== want) fs.writeFileSync(entry, want);
   return entry;
 }

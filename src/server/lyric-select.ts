@@ -27,6 +27,13 @@ export function moodsOf(J: any): string[] {
 /** The parts a "deny" entry stands for ("category:id" each), or an error message. */
 export function denyTargets(J: any, item: string, lists: typeof DENY_LISTS = DENY_LISTS, field = 'deny'): { parts: string[]; error?: string } {
   const out: string[] = [];
+  // "<category>:@list": the list's parts of that category only (a storyboard merges "allow" category by category)
+  const scoped = /^([A-Za-z]+):(@[\w-]+)$/.exec(item);
+  if (scoped) {
+    if (!(CAT_KEYS as string[]).includes(scoped[1])) return { parts: [], error: `"${scoped[1]}" is not a category${didYouMean(scoped[1], [...CAT_KEYS])}` };
+    const r = denyTargets(J, scoped[2], lists, field);
+    return r.error ? r : { parts: r.parts.filter((x) => x.startsWith(`${scoped[1]}:`)) };
+  }
   if (item.startsWith('@')) {
     const L = lists[item.slice(1)];
     if (!L) {
@@ -104,15 +111,17 @@ export function partSelection(J: any, project: any, deny: string[] | undefined, 
         plainNamed.add(k);
         return;
       }
-      if (item.startsWith('@') && !r.error) {
-        const L = ALLOW_LISTS[item.slice(1)];
+      const listName = /^(?:([A-Za-z]+):)?@([\w-]+)$/.exec(item);
+      if (listName && !r.error && ALLOW_LISTS[listName[2]]) {
+        const L = ALLOW_LISTS[listName[2]];
         for (const [k, ids] of Object.entries(L.ids) as Array<[CatKey, string[]]>) {
+          if (listName[1] && listName[1] !== k) continue;
           keep.set(k, keep.get(k) ?? new Set());
           if (ids.includes(PLAIN[k]!)) plainOnly.add(k);
         }
       }
       if (r.error) return issues.push({ path: ['allow', i], severity: 'error', message: r.error });
-      if (!r.parts.length && !item.startsWith('@')) return issues.push({ path: ['allow', i], severity: 'warning', message: `"${item}" matches no part (ave list lyric-parts --search …)` });
+      if (!r.parts.length && !listName) return issues.push({ path: ['allow', i], severity: 'warning', message: `"${item}" matches no part (ave list lyric-parts --search …)` });
       allowed.push({ i, item, parts: r.parts });
       for (const p of r.parts) {
         const [k, id] = p.split(':') as [CatKey, string];

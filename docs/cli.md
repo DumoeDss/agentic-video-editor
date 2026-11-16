@@ -733,9 +733,10 @@ ave lyric show <project.json> [--clip <id>] [--line <n|text>]… [--json]       
 ave lyric show <project.json> --time <t> [--time <t>]… [--clip <id>] [--json]  # the line and shot on screen at a time
 ave lyric pin <project.json> [--clip <id>] (--line <n|text>… | --all) [<category>=<id> …] [--shot <k>] [--only <category,…>] [--json]
 ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>] [--json]
+ave lyric check <project.json> [--clip <id>] [--line <n>]… [--sheet <lines.png> [--width <px>] [--cols <n>]] [--all] [--json]   # can every line be read
 ave lyric try <project.json> (--line <n|text> | --time <t>) [--clip <id>] --parts <what>… [--search <text>] [--pack <pack>] [--set <set>] [--mood <tag>]… [--flag <mark>]… [--covers ">=30"]
               [--random <N> [--seed <n>]] [--frames hold|enter,hold,exit|all] [--rest film|plain|random] [--look <look>] [--mode layer|full]
-              [--cols <n>] [--width <px>] [--measure] [--keep] -o <sheet.png> [--json]
+              [--cols <n>] [--width <px>] [--measure] [--all-parts] [--keep] -o <sheet.png> [--json]
 ```
 
 What the engine picked for each line of a [lyric motion clip](lyric-motion.md#parts-of-a-line), shot by shot,
@@ -759,7 +760,12 @@ none, `transition=none` or `transitionOut=none`), for every shot of the lines or
 ([lyric-motion.md](lyric-motion.md#how-many-shots-a-line-gets)); `show` marks the engine's recap shot
 `(recap: the whole line again)`;
 without pairs, what the lines show now — all categories, or `--only enter,layout` (freeze a result you
-like, then change one thing). `unpin` removes pins (`--only` some categories; `--all` the whole `"lines"`).
+like, then change one thing). `check`: every shot of every line at its middle and just before its exit starts —
+characters not drawn, faint, covered, outside the frame, out of reading order, other characters instead, too small —
+listed with the time and the shot's parts; exit 1 when one does not read; `--sheet` one frame per shot
+([lyric-motion.md](lyric-motion.md#can-a-line-be-read)). `try` leaves out parts the clip never draws at random (its
+`deny`, `sets`, `moods`; not `allow`), saying how many and why; `--all-parts` keeps them, marked on the sheet.
+`unpin` removes pins (`--only` some categories; `--all` the whole `"lines"`).
 The categories: `layout enter hold exit decor treatment background camera effect transition`.
 A project with several lyric clips needs `--clip` — except `unpin --all`, which without `--clip` takes every pin
 of every lyric clip (a film copied from another project, a fresh start). `show` prints, under each clip, what it

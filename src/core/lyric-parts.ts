@@ -119,6 +119,9 @@ export interface ShotParts {
   pinned: CatKey[];
   /** the engine's recap shot: the whole line again after its parts */
   recap?: boolean;
+  /** seconds its entrance and its exit take (the words are whole in between) */
+  inDur?: number;
+  outDur?: number;
 }
 
 export interface LineParts {
@@ -316,6 +319,9 @@ export function partsOfPlan(J: any, plan: any, offset: number): LineParts[] {
         effect: fx ? String(fx.type) : 'none',
         transitionOut: transitionOutOf(plan, c),
         transitionDur: joinDur(plan, c),
+        // how long its entrance and its exit take (s): the words are whole between them
+        inDur: +(+c.inDur || 0).toFixed(3),
+        outDur: +(+c.outDur || 0).toFixed(3),
         pinned: [],
         ...(c.recap ? { recap: true } : {}),
       };
