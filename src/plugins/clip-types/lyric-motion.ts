@@ -155,6 +155,11 @@ const lyricMotion: ClipTypeDef = {
     }).optional(),
     /** font roles of the style replaced by engine font keys (e.g. "mincho_black"); validate lists the keys */
     fontRoles: obj({ display: z.string().optional(), serif: z.string().optional(), body: z.string().optional() }).optional(),
+    /**
+     * a line sung again: "same" = shown exactly as the first time it was sung (in this clip or an earlier one: its
+     * shots, parts, their parameters, colour scheme, accents), without "unify"; "engine" (default) = drawn anew
+     */
+    repeats: z.enum(['same', 'engine']).optional(),
     /** glyph raster resolution limit in pixels (pieces / shatter effects); default 768 */
     glyphRes: z.number().int().min(128).max(2048).optional(),
     /**

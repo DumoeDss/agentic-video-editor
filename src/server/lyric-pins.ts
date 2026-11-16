@@ -114,13 +114,31 @@ const sig = (c: any, f: string) => JSON.stringify(f === 'decor' ? c.decor : c[f]
  * Work out the pins of a clip. `project`: the engine project (defaults merged, lyrics included);
  * `offset`: lyric time − clip time. Issues carry paths below the clip.
  */
+/** What a line showed the first time it was sung (the engine's lock of a line), by its text. */
+export type FirstTimes = Map<string, { snap: any[]; seed: number }>;
+
+/** What each line of a plan shows, for "repeats": "same" in a later clip (J.lineSnapshot: the engine's lock). */
+export function firstTimesOf(J: any, plan: any, lines: Iterable<number>): FirstTimes {
+  const out: FirstTimes = new Map();
+  const ls = Array.from(plan.lines as ArrayLike<any>);
+  for (const li of lines) {
+    const l = ls[li];
+    if (!l || l.interlude) continue;
+    const key = String(l.text ?? '').trim();
+    if (!key || out.has(key)) continue;
+    const snap = J.lineSnapshot(plan, li);
+    if (snap) out.set(key, { snap, seed: l.seed });
+  }
+  return out;
+}
+
 export function resolvePins(
   J: any,
   project: any,
   entriesIn: LineEntry[] | undefined,
   offset: number,
   denied?: Set<string>,
-  opts: { split?: string; lineLook?: string } = {},
+  opts: { split?: string; lineLook?: string; repeats?: string; shownBefore?: FirstTimes } = {},
 ): Resolved {
   const issues: PinIssue[] = [];
   const planWith = (ov: Record<string, any> | null) => J.plan(ov ? { ...project, overrides: ov } : project, null);
@@ -141,11 +159,23 @@ export function resolvePins(
     mark?.(parts);
     return { overrides, patch, plan, parts, issues };
   };
-  if (!entriesIn?.length && opts.lineLook !== 'line') return finish(P0, hasSplit ? JSON.parse(JSON.stringify(splitOv)) : null, null);
+  const sameRepeats = opts.repeats === 'same';
+  if (!entriesIn?.length && opts.lineLook !== 'line' && !sameRepeats) return finish(P0, hasSplit ? JSON.parse(JSON.stringify(splitOv)) : null, null);
   const entries: LineEntry[] = entriesIn ?? [];
 
   // ---- which engine lines each entry pins (by text, then "nth")
   const lines = Array.from(P0.lines as ArrayLike<any>);
+  // "repeats": "same": the first time each text is sung, and the later times (the same text exactly)
+  const repeatOf = new Map<number, number>();
+  if (sameRepeats) {
+    const first = new Map<string, number>();
+    lines.forEach((l, li) => {
+      const key = String(l.text ?? '').trim();
+      if (l.interlude || !key) return;
+      if (first.has(key)) repeatOf.set(li, first.get(key)!);
+      else first.set(key, li);
+    });
+  }
   const at = (li: number) => `#${li + 1} at ${fmtStamp(lines[li].start).slice(1, -1)}`;
   const targetsOf: number[][] = entries.map(() => []);
   const owner = new Map<number, number>();
@@ -210,6 +240,19 @@ export function resolvePins(
     (e.shots ?? []).forEach((s, k) => check(['lines', i, 'shots', k], s));
   });
   if (issues.some((x) => x.severity === 'error')) return finish(P0, hasSplit ? JSON.parse(JSON.stringify(splitOv)) : null, null);
+  // "repeats": "same": a pin of a line also holds for the later times it is sung (they show the first time), unless
+  // an entry of their own pins them
+  const carried = new Set<number>();
+  if (sameRepeats)
+    entries.forEach((e, i) => {
+      for (const fi of [...targetsOf[i]])
+        for (const [li, f] of repeatOf)
+          if (f === fi && !owner.has(li)) {
+            owner.set(li, i);
+            targetsOf[i].push(li);
+            carried.add(li);
+          }
+    });
 
   // ---- the lines' own seeds and shot counts (the engine's line-level "seed", "single", "cuts", "cutTime")
   const ov: Record<string, any> = JSON.parse(JSON.stringify(splitOv));
@@ -217,6 +260,7 @@ export function resolvePins(
   entries.forEach((e, i) => {
     if (!e.seed && e.single === undefined && !e.cuts && !e.starts?.length) return;
     for (const li of targetsOf[i]) {
+      if (carried.has(li)) continue; // its shots are the first time's (locked below)
       const o = (ov[li] ??= {});
       ownLines.add(li);
       if (e.seed) o.seed = e.seed | 0;
@@ -227,7 +271,7 @@ export function resolvePins(
       if (!Object.keys(o).length) delete ov[li];
     }
   });
-  const base = JSON.stringify(ov) !== JSON.stringify(splitOv) ? planWith(Object.keys(ov).length ? ov : null) : P0;
+  let base = JSON.stringify(ov) !== JSON.stringify(splitOv) ? planWith(Object.keys(ov).length ? ov : null) : P0;
   if (base !== P0) {
     const moved = changedLines(P0, base, (c) => ownLines.has(c.line));
     if (moved.length) {
@@ -239,6 +283,40 @@ export function resolvePins(
         message: `a line's own ${f.seed ? 'seed' : 'shot count'} also changes ${moved.length} other line${moved.length > 1 ? 's' : ''}: ${listLines(moved, lines)} — the engine picks every line with the ones before it in mind (recently used parts, the colour scheme). To keep a line as it is, pin its parts before changing another line this way (ave lyric pin --line …)`,
       });
     }
+  }
+
+  // ---- "repeats": "same": a line sung again shows what it showed the first time — its shots, parts, their
+  // parameters, colour scheme and accents (the engine's own lock of a line: overrides[line].lock / lockedCuts). The
+  // first time is the one an earlier clip showed (shownBefore), else this plan's. A lock changes what the engine
+  // remembers for the lines after it, so a first time after a locked line is read from a plan with that lock.
+  if (sameRepeats) {
+    const locks: Array<{ li: number; fi: number | null; key: string }> = [];
+    lines.forEach((l, li) => {
+      const key = String(l.text ?? '').trim();
+      if (l.interlude || !key || ownLines.has(li)) return;
+      if (opts.shownBefore?.has(key)) locks.push({ li, fi: null, key });
+      else if (repeatOf.has(li)) locks.push({ li, fi: repeatOf.get(li)!, key });
+    });
+    let cur = base;
+    const added: number[] = [];
+    const inCur = new Set<number>();
+    for (const L of locks) {
+      let snap: any[] | null;
+      let seed: number;
+      if (L.fi === null) ({ snap, seed } = opts.shownBefore!.get(L.key)!);
+      else {
+        if (added.some((lj) => lj < L.fi! && !inCur.has(lj))) {
+          cur = planWith(ov);
+          added.forEach((x) => inCur.add(x));
+        }
+        snap = J.lineSnapshot(cur, L.fi);
+        seed = (cur.lines as any[])[L.fi].seed;
+      }
+      if (!snap) continue;
+      ov[L.li] = { ...(ov[L.li] ?? {}), lock: true, lockedSeed: seed, lockedCuts: snap };
+      added.push(L.li);
+    }
+    if (added.length) base = planWith(ov);
   }
 
   // ---- per shot: what differs from the engine's own draw goes to the engine (cutTech) or into ave's patch

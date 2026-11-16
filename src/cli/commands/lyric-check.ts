@@ -35,6 +35,35 @@ interface Check {
   notes: string[];
 }
 
+export interface ShotMoment {
+  x: LineParts;
+  k: number;
+  of: number;
+  /** clip time: the middle of the shot (after its entrance), the last moment before its exit starts */
+  mid: number;
+  end: number;
+}
+
+/**
+ * The two moments of every shot of every line of the clips (clip time; a line cut with "/" has a shot per part):
+ * its middle (after its entrance), and the last moment before its exit starts. `only`: line numbers.
+ */
+export function shotMoments(clips: RClip[], only: Set<number> | null = null): Array<{ c: RClip; lines: ShotMoment[] }> {
+  return clips.map((c) => {
+    const parts = ((c.props.lyricInfo?.parts ?? []) as LineParts[]).filter((x) => !x.interlude && x.shots.length && (!only || only.has(x.n)));
+    return {
+      c,
+      lines: parts.flatMap((x) =>
+        x.shots.map((sh, k) => {
+          const mid = Math.min(sh.end - 0.05, Math.max((sh.start + sh.end) / 2, sh.start + (sh.inDur ?? 0) + 0.05));
+          const end = Math.max(mid, sh.end - (sh.outDur ?? 0) - 0.05);
+          return { x, k, of: x.shots.length, mid, end };
+        }),
+      ),
+    };
+  });
+}
+
 export async function lyricCheckCmd(argv: string[]): Promise<number> {
   const { values, positionals } = parse(argv, { clip: { type: 'string' }, line: { type: 'string', multiple: true }, sheet: { type: 'string' }, width: { type: 'string' }, cols: { type: 'string' }, all: { type: 'boolean' }, json: { type: 'boolean' } }, usage);
   if (positionals.length !== 1) throw new UsageError(`expected one project file\nusage: ${usage}`);
@@ -52,21 +81,7 @@ export async function lyricCheckCmd(argv: string[]): Promise<number> {
   const clips = [...allClips(p)].map((x) => x.clip).filter((c) => c.type === 'lyricMotion' && !c.scope && (!values.clip || c.id === values.clip));
   if (!clips.length) throw new UsageError(values.clip ? `no lyric motion clip "${values.clip}"` : 'the project has no lyric motion clip ("type": "lyricMotion")');
   const only = values.line?.length ? new Set(values.line.flatMap((x) => x.split(',')).map((x) => parseInt(x, 10))) : null;
-  // the two moments of every shot of a line (clip time; a line cut with "/" has a shot per part): its middle (after
-  // its entrance), and the last moment before its exit starts
-  const plan = clips.map((c) => {
-    const parts = ((c.props.lyricInfo?.parts ?? []) as LineParts[]).filter((x) => !x.interlude && x.shots.length && (!only || only.has(x.n)));
-    return {
-      c,
-      lines: parts.flatMap((x) =>
-        x.shots.map((sh, k) => {
-          const mid = Math.min(sh.end - 0.05, Math.max((sh.start + sh.end) / 2, sh.start + (sh.inDur ?? 0) + 0.05));
-          const end = Math.max(mid, sh.end - (sh.outDur ?? 0) - 0.05);
-          return { x, k, of: x.shots.length, mid, end };
-        }),
-      ),
-    };
-  });
+  const plan = shotMoments(clips, only);
   const checks: Check[] = [];
   const { openSession } = await import('../session.ts');
   const session = await openSession(l, 1);

@@ -63,7 +63,8 @@ Besides the [common fields of visual clips](schema.md#common-fields-of-visual-cl
 | `aspect` | `"auto"`, `"16:9"`, `"9:16"`, `"1:1"`, `"4:5"`, `"21:9"`, `"4:3"`, `"3:4"` | `"auto"` | the engine's design size; `auto` = the clip box's. Another box aspect is drawn centred (a warning says so) |
 | `lang` | `"auto"`, `"ja"`, `"zh-Hans"`, `"zh-Hant"`, `"ko"`, `"en"` | `"auto"` | lyric language: font faces and how lines are cut into phrases |
 | `typeset` | bool | `false` | 文字整列: kana set tighter, particles smaller, first character larger, lines shown 0.2 s before their time |
-| `unify` | bool | `false` | 統一感: one look per section, repeated lines shown the same way, the `!` line becomes a big hit, morphs ([what a morph looks like](#unify-morphs)) |
+| `unify` | bool | `false` | 統一感: one look per section, repeated lines shown the same way, the `!` line becomes a big hit, morphs ([what a morph looks like](#unify-morphs)), thin → bold on a variable face |
+| `repeats` | `"same"`, `"engine"` | `"engine"` | a line sung again: `"same"` = shown exactly as the first time it was sung — in this clip or an earlier one — without `unify` ([Repeated lines](#repeated-lines-shown-the-same)); `"engine"` = drawn anew |
 | `centerFree`, `centerDir` | bool, `"tb"`/`"lr"` | `false`, `"tb"` | keep the centre free: lyrics in side bands |
 | `title`, `artist` | string | – | a title card before the first line (when there is room) |
 | `sets` | `{ extra, extra2, wa, typo, kinetic, horror }` (bools) | all `true` | the engine's part sets random picks may use: every one is on; `false` switches one off ([Part sets](#part-sets)). The old name `parts` is still read (`sets` wins) |
@@ -72,12 +73,12 @@ Besides the [common fields of visual clips](schema.md#common-fields-of-visual-cl
 | `timing` | `{ lineScale, start }` | – | lines without a time stamp: length factor, and the first line's time |
 | `beatSync` | bool | `false` | beat-driven parts follow the project's beats: its beat map `"beats"` (every beat where it really is — `ave beats <song> --project`), or else its fixed grid (`bpm` / `beatOffset`) |
 | `colors` | `{ bg, fg, sub, accent, ghostA, ghostB }` | – | colour overrides of the style |
-| `fontRoles` | `{ display, serif, body }` | – | replace a role's fonts with an engine font key (`mincho_black`, `round`, …; an unknown key lists them) |
+| `fontRoles` | `{ display, serif, body }` | – | replace a role's fonts with an engine font key (`mincho_black`, `round`, …; an unknown key lists them): one font a role instead of the style's 1–3. Most parts keep to them; `@own-fonts` lists the ones that draw a font of their own ([Fonts](#fonts)) |
 | `glyphRes` | 128…2048 | `768` | resolution limit of glyphs broken into pieces (shatter / assemble effects) |
 | `lines` | array | – | parts pinned on lyric lines: `[{ "text": "<the line>", "enter": "slideL", "layout": "vcols", … }]` — the rest stays random ([Parts of a line](#parts-of-a-line)); a line's shots: `"single": true`, `"cuts": 2`, `"starts": [1.2]` ([How many shots a line gets](#how-many-shots-a-line-gets)) |
 | `split` | `"engine"`, `"line"` | `"engine"` | how many shots a line gets: the engine's count, or one shot a line (`/` in the lyrics cuts it there) ([How many shots a line gets](#how-many-shots-a-line-gets)) |
 | `lineLook` | `"shot"`, `"line"` | `"shot"` | the shots of one line: each its own random parts, or all in the first shot's layout and background |
-| `deny` | array of strings | – | parts random picks must not use: ids, `"layout:kn*"`, `"*:hr*"`, named lists `"@opaque"` `"@slates"` `"@3d"` `"@ui"` `"@flashes"` `"@still-mv"` ([Choosing what the engine picks](#choosing-what-the-engine-picks)) |
+| `deny` | array of strings | – | parts random picks must not use: ids, `"layout:kn*"`, `"*:hr*"`, named lists `"@opaque"` `"@slates"` `"@3d"` `"@ui"` `"@flashes"` `"@still-mv"` `"@own-fonts"` … ([Choosing what the engine picks](#choosing-what-the-engine-picks)) |
 | `allow` | array of strings | – | random picks only from these parts, in the categories named: ids, `"enter:blur*"`, named list `"@readable"`; `deny` still applies on top |
 | `moods` | array of strings | – | random picks only from parts tagged with one of these moods (`calm` `editorial` `emotional` `glitch` `graphic` `horror` `pop`) |
 | `schemes` | `"dark-text"`, `"light-text"`, or `[indices]` | – | the colour schemes of the style the clip may use |
@@ -324,6 +325,18 @@ engine does). On the engine's own background it reads as a transition; over a pi
 middle of a morph looks like two settings of the line on top of each other. `ave lyric show` marks the shot
 before it `→ morph`; `ave lyric pin … --line <n> --shot <that shot> transition=none` makes that join a plain cut.
 
+### Repeated lines shown the same
+
+`"repeats": "same"`: a line sung again (the same text) shows what it showed the first time — the same shots, parts,
+their parameters, colour scheme and accents. The first time may be in an earlier clip: clips are read in the order of
+the project, each remembers what the lines it shows look like, and a later clip with `"repeats": "same"` takes them
+over. A pin on the first time holds for the later times too (unless an entry pins them). How: the engine's own lock of
+a line (`overrides[line].lock` with the line's snapshot, `J.lineSnapshot`), worked out in Node and given to the page
+with the plan. The engine's `unify` does this too, but in one switch with section palettes, キメ, morphs between the
+shots of a line and thin → bold on Noto Sans / Serif JP's variable weights (which do not follow `fontRoles`); with
+`repeats` it is not needed. A lock changes what the engine remembers for the lines after it (recently used parts), so
+the other lines may draw otherwise than without it.
+
 ### Can a line be read: `ave lyric check`
 
 ```
@@ -366,7 +379,9 @@ in the clip's look, mode and box. `--parts` picks what to try: a category (`layo
 `--set`, `--mood`, `--flag`, `--covers` narrow all of it; `--random N` (`--seed`) draws N. `--frames hold` (one
 frame each, the default) or `enter,hold,exit` / `all`. The other categories of the line: as the film shows
 them (`--rest film`, default), plain (`--rest plain`: centre, fade in, blur out, nothing else) or the engine's
-draw (`--rest random`). `--look`, `--mode full` try another look, or a full-screen card. `--measure` records
+draw (`--rest random`). `--look`, `--mode full` try another look, or a full-screen card; `--font-roles look` draws
+with the look's own fonts (comparing looks), `--font-roles display=shippori,serif=mincho,body=mincho_light` with those
+(comparing fonts) — the clip's `fontRoles` otherwise. `--measure` records
 how much of the frame each part covers (its hold frame against the picture: text, plates, backgrounds) for
 `ave list lyric-parts --covers`. How: a temporary project next to the film — the picture as an image and one
 lyric clip that sings the line once per part with that part pinned (`"lines"` with `nth`), planned once,
@@ -458,6 +473,15 @@ acts, judged from the engine's glyph log and the picture (see [Can a line be rea
 says below which length of a line it should not be used (`ave list lyric-parts @smear`). `@stars`: star and sparkle
 decorations, the starfield background, the star glint effect (by their names and drawings).
 
+**`@own-fonts`** (for `deny`): parts that draw text in a font of their own instead of the clip's `fontRoles` — the
+lyric itself in a brush face (the 和風 boards), handwriting (notes, letters, postcards), a pixel face (LED, a
+handheld), the style's mono face (a terminal, a receipt, a punch card, `knTypeSlam`, the outer ring of `orbit`), a
+type specimen, ransom letters; or labels and numbers in a heavy gothic (signs, price tags, tickets). Measured by
+`scripts/lyric-fonts.ts`: every part pinned on a 10-character line with the three roles pinned to one font each (two
+sets of roles, five seeds for the categories that choose fonts), the page's font probe naming every family drawn
+([Fonts](#fonts)); 52 parts measured, 4 more from the parts' code (they pick such a face at random less often). The
+other 1,659 parts drew only the roles (and the HUD's mono face).
+
 **`moods`** — the engine tags most parts with moods (`calm` `editorial` `emotional` `glitch` `graphic`
 `horror` `pop`; `ave list lyric-parts` shows them per part). With `moods`, random picks use only parts with
 at least one of them; parts without tags (the plain cut, "none") stay. Through the same "enabled" map. (The
@@ -494,7 +518,7 @@ line's length too (each says how many characters it takes: `huge` up to 8, `tile
 
 ## Several lyric clips in a row
 
-One song, several looks: put lyric motion clips one after another, each with `"offset"` = its start (lyric
+One song, several clips (a look, a pool, a direction per part): put lyric motion clips one after another, each with `"offset"` = its start (lyric
 time = film time) and **`"range": "clip"`** — a clip then shows exactly the lines that **start** while it is
 on, each to its end. A line belongs to one clip only: never cut by the clip before, never repeated by the
 next.
@@ -568,6 +592,32 @@ warning: tracks[1].clips[0].look: look "noir" uses fonts that are not available 
 `validate` reads the installed families from the font files' name tables (cached in
 `.cache/system-fonts.json`); the render page checks again in the browser and reports (through the
 module warning channel) a face that is missing only there.
+
+### What a film really draws: `ave lyric fonts`
+
+`ave fonts --project` lists the faces the styles and plans *ask for*. `ave lyric fonts film.json` measures what is
+drawn: every shot of every line, at its middle and just before it leaves, drawn by the engine in a page with its glyph
+log on (each glyph's canvas font, size, opacity) and with `fillText` / `strokeText` watched for text a part writes on a
+canvas itself. Per family: in how many shots, for the lyric's own characters or for other text (labels, numbers);
+a Latin-only face (IBM Plex Mono) draws Japanese with the next family of its list (IBM Plex Sans JP); text in the HUD's
+mono face that is none of the lyric's characters is HUD — listed, not counted. Then the looks of the clips and their
+colours (`colors`: accent, ghosts).
+
+```
+$ ave lyric fonts film.json
+…ilm.json: 80 shots of 75 lines in 21 lyric clips, each drawn at its middle and before it leaves
+font families drawn (shots that show them):
+  Noto Serif JP 300/500                18 shots (23%)  lyric 17 · other text 4  — #2 00:05.085, …
+  Zen Kaku Gothic New 900              17 shots (21%)  lyric 17 · other text 0  — #1 00:02.045, …
+  …
+  IBM Plex Mono 500 (HUD)              21 shots (26%)  lyric 0 · other text 21  — …
+10 families (the HUD's mono face not counted)
+looks: ocean 45 shots (10 clips) · sumi 19 shots (7 clips) · sunset 16 shots (4 clips)
+colours: the look's own colours (no "colors") in every lyric clip
+```
+(A film with three looks and no `fontRoles`: each look has 1–3 faces a role, picked shot by shot.) `--json` gives
+every shot's families too. Pinning `fontRoles` and denying `@own-fonts` brings such a film to the families of the
+roles.
 
 ## In the editor
 

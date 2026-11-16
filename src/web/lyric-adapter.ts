@@ -685,6 +685,94 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
     },
 
     /**
+     * Font probe (ave lyric fonts, scripts/lyric-fonts.ts): at each lyric time, the fonts the engine really draws
+     * text with — every glyph of its main pass (the engine's glyph log: the canvas font it was drawn with, its size
+     * and opacity), and text a part writes on a canvas itself (fillText / strokeText outside the engine's text
+     * drawing). Per font: how many characters, how many of them belong to the shot's lyric line, the largest size
+     * (px on this canvas) and opacity. Its own engine instance (the clip's is not touched).
+     */
+    async fonts(o: { params: LyricParams; times: number[]; width: number; height: number }): Promise<any[]> {
+      const p = { ...o.params, debug: { ...(o.params.debug ?? {}), stepCache: false } };
+      const s = build(p, o.width, o.height);
+      const J = s.sb.J;
+      const c = document.createElement('canvas');
+      c.width = o.width;
+      c.height = o.height;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      const origDraw = J.drawItem;
+      let depth = 0;
+      // text drawn by the engine's own text function is in the glyph log; anything else a part writes is seen here
+      const own: Array<{ font: string; text: string; a: number }> = [];
+      const protos = [CanvasRenderingContext2D, (globalThis as any).OffscreenCanvasRenderingContext2D].filter(Boolean).map((k) => k.prototype as any);
+      const orig = protos.map((q) => [q.fillText, q.strokeText]);
+      const spy = (fn: any) =>
+        function (this: CanvasRenderingContext2D, text: string, ...rest: any[]) {
+          if (!depth && String(text ?? '').trim()) own.push({ font: this.font, text: String(text), a: this.globalAlpha });
+          return fn.call(this, text, ...rest);
+        };
+      const out: any[] = [];
+      J.drawItem = (env: any, it: any) => {
+        depth++;
+        try {
+          return origDraw(env, it);
+        } finally {
+          depth--;
+        }
+      };
+      // the families of the style's font roles (after "fontRoles"): what the clip asks for
+      const famOf = (k: string) => String((J.faceOf ? J.faceOf(k) : J.FONTS[k])?.family ?? k).replace(/["']/g, '').trim();
+      const roles: Record<string, string[]> = {};
+      for (const r of ['display', 'serif', 'body']) roles[r] = [...new Set<string>(((s.plan.style?.fonts?.[r] ?? []) as string[]).map(famOf))];
+      protos.forEach((q, i) => {
+        q.fillText = spy(orig[i][0]);
+        q.strokeText = spy(orig[i][1]);
+      });
+      try {
+        for (const t of o.times) {
+          const log: any[] = [];
+          own.length = 0;
+          draw(s, g, t, o.width, o.height, false, { glyphLog: log });
+          const cut = (s.plan.cuts as any[]).find((x) => x.utext != null && t >= x.start - 1e-6 && t < x.end - 1e-6) ?? null;
+          const words = new Set([...String(cut?.lineText ?? cut?.utext ?? '')].filter((ch) => ch.trim()));
+          const by = new Map<string, { font: string; n: number; lyric: number; latin: number; size: number; a: number; chars: string }>();
+          const add = (font: string, ch: string, size: number, a: number) => {
+            if (!ch.trim() || a < 0.08 || size < 3) return;
+            const e = by.get(font) ?? { font, n: 0, lyric: 0, latin: 0, size: 0, a: 0, chars: '' };
+            e.n++;
+            if (words.has(ch)) e.lyric++;
+            if (ch.charCodeAt(0) < 0x2e80) e.latin++;
+            e.size = Math.max(e.size, +size.toFixed(1));
+            e.a = Math.max(e.a, +(+a).toFixed(3));
+            if (e.chars.length < 12 && !e.chars.includes(ch)) e.chars += ch;
+            by.set(font, e);
+          };
+          for (const e of log) {
+            const [a, b] = e.m;
+            add(String(e.font), String(e.ch), (e.px || 0) * Math.hypot(a, b), +e.a);
+          }
+          for (const x of own) {
+            const px = parseFloat(/([\d.]+)px/.exec(x.font)?.[1] ?? '0');
+            for (const ch of x.text) add(x.font, ch, px, x.a);
+          }
+          out.push({
+            t,
+            cut: cut ? { line: cut.line, text: String(cut.utext ?? cut.text ?? ''), layout: cut.layout } : null,
+            fonts: [...by.values()],
+            roles,
+          });
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      } finally {
+        J.drawItem = origDraw;
+        protos.forEach((q, i) => {
+          q.fillText = orig[i][0];
+          q.strokeText = orig[i][1];
+        });
+      }
+      return out;
+    },
+
+    /**
      * Small pictures of ONE part (the editor's library of lyric parts): the engine's own preview plan
      * (J.previewPlan, the plan of its parts thumbnails) — a sample word, every other category at a neutral
      * choice (layout "center", entrance "pop" / "cut", hold "breathe" / "still", no decoration, no treatment,

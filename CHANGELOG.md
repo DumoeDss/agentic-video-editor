@@ -43,6 +43,13 @@ without installing).
 
 ### New for agents and scripts
 
+- **`ave lyric fonts`**: the font families a film's lyric clips really draw — every shot drawn by the engine at its
+  middle and before it leaves (its glyph log, and text a part writes on a canvas itself): per family the shots, for the
+  lyric or for other text, the HUD's mono face apart; the looks and colours of the clips. `ave fonts --project` lists
+  what the looks ask for; this is what is on screen.
+- **`@own-fonts`** (for `deny`): the 56 parts that draw text in a font of their own instead of the clip's
+  `fontRoles` (brush, handwriting, pixel, mono faces; labels in a heavy gothic), measured by `scripts/lyric-fonts.ts`.
+- `ave lyric try --font-roles look | display=…,serif=…,body=…`: try parts with the look's own fonts, or other fonts.
 - **`ave lyric check`**: can every lyric line be read? Every shot at its middle and just before its exit, judged by the
   lyric engine's own glyph log and the picture (characters not drawn, faint, covered, outside the frame, out of reading
   order, other characters instead, too small); `--sheet` one frame per shot.
@@ -77,6 +84,10 @@ without installing).
 
 ### New in projects
 
+- **Lyric motion `"repeats": "same"`**: a line sung again shows exactly what it showed the first time — its shots,
+  parts, their parameters, colour scheme and accents — also when the first time is in an earlier clip; a pin on the
+  first time holds for the later ones. Without `unify` (which binds this to section palettes, キメ and morphs): the
+  engine's own lock of a line, worked out by ave. The default stays `"engine"` (drawn anew).
 - **Lyric motion `"lines"`**: parts pinned per lyric line — found by its text (`nth` for a repeated line),
   any of the ten categories (0–3 decorations), a line's own `seed`, per shot in `shots`; the rest stays
   random. Given to the engine through its own per-shot override, only where the part differs from the
@@ -123,6 +134,14 @@ without installing).
 
 ### New for music videos
 
+- **Still MV skill: one film, one style.** A new step before choosing lyric parts (references/11-style.md): one look,
+  `fontRoles` pinned one font a role (at most 3 families), one set of `colors` — set once in the storyboard's
+  `lyricEngine` and inherited by key; a second look only for one or two parts with a `styleWhy`. The table of the
+  engine's 27 styles and their fonts, the fonts' characters, starting configurations by the song's mood (look, fonts,
+  colours, moods, sets, deny lists), comparing on one's own picture (`ave lyric try --font-roles`). The storyboard's
+  default no longer changes the look for the choruses (they open with size, weight, layout, framing, particles,
+  light); a line sung again is shown as the first time (`"repeats": "same"`); `check` adds **one film** (the families
+  really drawn ≤ 3, one look, one set of colours; each extra named by shot); the review adds the whole-film look.
 - **Beat map**: `"beats"` in a project lists the time of every beat; `"8b"`, `"2bar"`, `"@drop+2b"`,
   `"duration": "2b"` then follow the music when its tempo moves. `ave beats <song> --map` tracks every
   beat (a steady song keeps its grid), finds sections (and which are alike), stops and impacts (drops,

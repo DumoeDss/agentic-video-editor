@@ -135,6 +135,8 @@ async function projectFonts(file: string, json: boolean): Promise<number> {
     out(
       `another machine: ${[elsewhere.length ? `${elsewhere.length} installed famil${elsewhere.length === 1 ? 'y' : 'ies'} must be installed there too (ave fonts install --project ${file} fetches the open ones; or list the files in the project's "fonts")` : '', fetched.length ? `the font store's ${fetched.length} famil${fetched.length === 1 ? 'y is' : 'ies are'} fetched there again when it renders` : ''].filter(Boolean).join('; ')}`,
     );
+  // the lyric looks name the faces they may draw with; which ones a film really draws, in how many shots, is measured
+  if (lyricRows.length) out(`the lyric looks' faces above are what they may draw with; what the film really draws, shot by shot: ave lyric fonts ${file}`);
   return EXIT.OK;
 }
 

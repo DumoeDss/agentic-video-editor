@@ -25,7 +25,8 @@ export const usage =
   '  filters: --search <text> --pack <pack> --set <set> --mood <tag>… --flag <mark>… --covers ">=30"   --random <N> [--seed <n>]\n' +
   '  --frames hold (default) | enter,hold,exit | all   --rest film (default: the line\'s other parts as in the film) | plain | random\n' +
   '  parts the clip never draws at random (its "deny", "sets", "moods") are left out; --all-parts shows them, marked on the sheet\n' +
-  '  --look <look> --mode layer|full (default: the clip\'s)   --cols <n> --width <px>   --measure (remember how much of the frame each part covers)\n' +
+  '  --look <look> --mode layer|full (default: the clip\'s)   --font-roles display=<key>,serif=<key>,body=<key> | look (the look\'s own fonts; default: the clip\'s "fontRoles")\n' +
+  '  --cols <n> --width <px>   --measure (remember how much of the frame each part covers)\n' +
   '  --keep (keep the temporary project: .ave-try-*.json next to the film)   --json';
 
 const PHASES = ['enter', 'hold', 'exit'] as const;
@@ -101,6 +102,7 @@ export async function lyricTryCmd(argv: string[]): Promise<number> {
       frames: { type: 'string' },
       rest: { type: 'string' },
       look: { type: 'string' },
+      'font-roles': { type: 'string' },
       mode: { type: 'string' },
       cols: { type: 'string' },
       width: { type: 'string' },
@@ -294,6 +296,10 @@ export async function lyricTryCmd(argv: string[]): Promise<number> {
     for (const k of CARRY) if (raw[k] !== undefined) tryClip[k] = raw[k];
     if (rest === 'random') for (const k of ['allow', 'deny', 'moods']) if (raw[k] !== undefined) tryClip[k] = raw[k];
     Object.assign(tryClip, { id: 'try', type: 'lyricMotion', start: 0, end: total, look, mode, lyrics, lines: entries, unify: false });
+    // other fonts to compare: the look's own (--font-roles look), or roles given here
+    const fr = values['font-roles'];
+    if (fr === 'look') delete tryClip.fontRoles;
+    else if (fr) tryClip.fontRoles = Object.fromEntries(fr.split(',').map((x) => x.split('=').map((y) => y.trim())).filter((x) => x.length === 2 && x[0] && x[1]));
     const tp = {
       schemaVersion: 1,
       name: 'lyric-try',

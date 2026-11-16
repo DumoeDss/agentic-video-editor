@@ -30,6 +30,14 @@
 //            category acts (src/server/lyric-readability.ts: characters drawn, opaque, uncovered, in reading order).
 //            Their ids come from that run (out of the survey's output, not chosen by name); each list says below which
 //            length of a line it should not be used. Not a judgement of the parts on longer lines or as texture.
+//   @own-fonts parts that draw text in a font of their own instead of the clip's "fontRoles", MEASURED by
+//            scripts/lyric-fonts.ts (JIZURA 0.13.0, look noir, every part pinned on a 10-character line with the three
+//            roles pinned to one font each — two sets of roles, five seeds for layouts / decorations / holds /
+//            entrances / exits): the page's font probe (the engine's glyph log and text a part writes on a canvas
+//            itself) named a family that is none of the roles (the HUD's mono face not counted). 52 measured; 4 more
+//            from the parts' code, which pick such a face at random less often than the seeds caught: wzFurin and
+//            wzSenjafuda (a brush face 40 % of the time, like the other 和風 boards), tyStatCount and xbPolyTrack (the
+//            style's mono face for the lyric among its roles). The rest of the 1,715 parts drew only the roles.
 //   @flashes screen effects that flash the frame, and entrances / exits / transitions that sweep it with a block
 //            of the style's colour — they can fail ave check's flash safety: in a whole-song test the diagonal
 //            wipe's orange block (sunset style, 40 % of the frame for a few frames) was a saturated red flash.
@@ -151,6 +159,19 @@ export const DENY_LISTS: Record<string, DenyList> = {
     ids: {
       hold: ['echoTrail', 'xkDoubleVision', 'xkReflection', 'hzLoom'],
       layout: ['tile', 'wave', 'gloss', 'stack', 'hrRedacted', 'mirror', 'zoomRepeat', 'balloons', 'magnets', 'shadowPlay', 'glitchGrid', 'tyErode', 'hzReflection', 'xdPivotFan', 'xdDrum', 'xdCyclic', 'xdSkewSweep', 'xdStretchEcho', 'xdColumnEcho', 'xdSpiralEcho'],
+    },
+  },
+  'own-fonts': {
+    en: "parts that draw text in a font of their own, not the clip's \"fontRoles\" (measured): the lyric itself in a brush, handwriting, pixel or mono face (和風 boards, notes, LED / terminal / receipt type, a type specimen, ransom letters), or labels and numbers in a heavy gothic (signs, price tags, tickets) — deny them where the film keeps one type voice",
+    zh: "自带字体：不跟片段的 fontRoles、用自己的字体写字的部件（实测）——歌词本身用毛笔、手写、像素或等宽体（和风的板子、便签、LED / 终端 / 小票、字样本、拼贴信），或者标签和数字用粗黑体（站牌、价签、票）。全片一个字体声音时 deny 它们",
+    ids: {
+      decor: ['indexNum', 'tyTextRule'],
+      layout: [
+        'cassette', 'clapper', 'contour', 'crossword', 'dotMatrix', 'edgeFrame', 'ema', 'hrRedacted', 'hrSpiritPhoto', 'hrWallScrawl', 'hzFogWindow', 'hzTornNote', 'kakejiku', 'knTypeSlam', 'kzLineFeed',
+        'ledScroll', 'letterPaper', 'nameTag', 'omikuji', 'orbit', 'polaroid', 'postcard', 'priceTag', 'proofread', 'ransom', 'routeMap', 'stationSign', 'stickyNotes', 'tanzaku', 'tySplitType', 'tyStatCount', 'type',
+        'typeSpecimen', 'warningLabel', 'wzAndon', 'wzBanzuke', 'wzByobu', 'wzChikkan', 'wzFurin', 'wzGenjiGumo', 'wzNobori', 'wzNoshi', 'wzSenjafuda', 'wzShikishi', 'wzShogi', 'wzSudare', 'wzTenugui', 'wzTorii', 'wzUchiwa',
+        'xaPunchCard', 'xaReceipt', 'xbPolyTrack', 'xcHandheld', 'xdSquareWave',
+      ],
     },
   },
   stars: {
