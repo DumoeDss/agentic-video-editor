@@ -112,6 +112,52 @@ test('"repeats": "same": a line sung again shows its first time — in a later c
   assert.notEqual(s[5], s[1]);
 });
 
+test('a pin changes its line and the times it is sung again ("repeats": "same"), never another line — parts, a line\'s own shot count or seed, in this clip and the later ones', { skip, timeout: 400000 }, () => {
+  const d = dir();
+  const lrc = ['[00:01.00]夜の街を歩いてゆく', '[00:05.00]光の先へ', '[00:09.00]青い風が吹いて', '[00:13.00]夢の中で', '[00:17.00]夜の街を歩いてゆく', '[00:21.00]光の先へ', '[00:25.00]新しい朝が来る', '[00:29.00]遠い声が聞こえる', '[00:33.00]'].join('\n');
+  const mk = (lines?: unknown[]) =>
+    project(d, lrc, [
+      { id: 'a', type: 'lyricMotion', start: 0, end: 16.5, offset: 0, range: 'clip', lyricsFile: 'l.lrc', look: 'noir', seed: 5, split: 'line', repeats: 'same', ...(lines ? { lines } : {}) },
+      { id: 'b', type: 'lyricMotion', start: 16.5, end: 33, offset: 16.5, range: 'clip', lyricsFile: 'l.lrc', look: 'noir', seed: 9, split: 'line', repeats: 'same' },
+    ], 33);
+  const shown = (file: string) => {
+    const r = ave('lyric', 'show', file, '--json');
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const out: Record<number, string> = {};
+    for (const c of JSON.parse(r.stdout).clips) for (const l of c.lines) if (!l.interlude && l.shots.length) out[l.n] = l.shots.map((s: any) => [s.layout, s.enter, s.exit, s.hold, s.decor.join('+'), s.treatment, s.background, s.camera, s.effect, s.transitionOut].join(' ')).join(' | ');
+    return out;
+  };
+  const changed = (a: Record<number, string>, b: Record<number, string>) => Object.keys({ ...a, ...b }).map(Number).filter((n) => a[n] !== b[n]);
+  const s0 = shown(mk());
+  const other = (now: string, ...ids: string[]) => ids.find((x) => x !== now)!;
+  // a part of line 2 (sung again at line 6, in clip b)
+  const lay = other(s0[2].split(' ')[0], 'center', 'huge');
+  let s = shown(mk([{ text: '光の先へ', nth: 1, layout: lay }]));
+  assert.equal(s[2].split(' ')[0], lay);
+  assert.equal(s[6], s[2], 'its later time shows it too');
+  assert.deepEqual(changed(s0, s), [2, 6], 'and nothing else');
+  // the entrance of line 1 (sung again at line 5)
+  const ent = other(s0[1].split(' ')[1], 'blur', 'fade');
+  s = shown(mk([{ text: '夜の街を歩いてゆく', nth: 1, enter: ent }]));
+  assert.equal(s[5], s[1]);
+  assert.deepEqual(changed(s0, s), [1, 5]);
+  // the camera of line 4 (clip a): clip b locks line 4 (shown before) — it used to lock what the pin showed, and the
+  // engine's memory of cameras moved lines 7 and 8 of clip b
+  const cam = other(s0[4].split(' ')[7], 'push', 'driftDiag');
+  s = shown(mk([{ text: '夢の中で', camera: cam }]));
+  assert.equal(s[4].split(' ')[7], cam);
+  assert.deepEqual(changed(s0, s), [4]);
+  // a line's own shot count and seed: the engine remembers what it draws for the lines after it — they stay
+  s = shown(mk([{ text: '青い風が吹いて', cuts: 2 }]));
+  assert.equal(s[3].split(' | ').length, 2);
+  assert.deepEqual(changed(s0, s), [3]);
+  s = shown(mk([{ text: '光の先へ', nth: 1, seed: 4 }]));
+  assert.deepEqual(changed(s0, s).filter((n) => n !== 2 && n !== 6), [], 'a seed of its own changes line 2 (and line 6, its later time) alone');
+  // and validate warns of nothing moved
+  const v = ave('validate', mk([{ text: '青い風が吹いて', cuts: 2 }, { text: '光の先へ', nth: 1, layout: lay }]), '--json');
+  assert.ok(!JSON.parse(v.stdout).warnings.some((w: any) => /also change/.test(w.message)), v.stdout);
+});
+
 test('the lyric engine entry is named by its content and written once: another version\'s entry (an older ave on the same cache) never replaces it', { skip }, async () => {
   const { engineEntry, isLyricEntry } = await import('../src/server/lyric-engine.ts');
   const e = locateEngine().engine!;
@@ -144,6 +190,62 @@ test('lines: "decor": "" means no decoration, like [] (as ave lyric pin … deco
     assert.deepEqual(l.shots[0].decor, [], `decor ${JSON.stringify(decor)}`);
     assert.ok(l.shots[0].pinned.includes('decor'));
   }
+});
+
+test('ave lyric pin says what it pinned is not shown, and why; "exit": "cut" holds with "transitionOut": "none"; a line\'s transitionOut is not the join between its own shots', { skip, timeout: 300000 }, () => {
+  const d = dir();
+  const lrc = ['[00:01.00]夜の街を歩いてゆく', '[00:04.00]光の先へ行こう', '[00:07.00]青い風が/吹いて', '[00:10.00]夢の中で/見た景色', '[00:13.00]'].join('\n');
+  const file = project(d, lrc, [{ id: 'a', type: 'lyricMotion', start: 0, end: 13, offset: 0, lyricsFile: 'l.lrc', look: 'noir', seed: 3, split: 'line' }], 13);
+  const show = () => {
+    const r = ave('lyric', 'show', file, '--json');
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    return JSON.parse(r.stdout).clips[0].lines as any[];
+  };
+  // a transition from line 1 into line 2 replaces line 2's entrance: pinning the entrance says so at once
+  let r = ave('lyric', 'pin', file, '--line', '1', 'transition=xqHalftone');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  r = ave('lyric', 'pin', file, '--line', '2', 'enter=blur');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /not as pinned \(1\):\n\s+warning: .*lines\[1\]\.enter: line #2 .*the entrance "blur" is not shown: the shot takes over from the one before with the transition "xqHalftone", which replaces it — pin "transitionOut": "none" on line #1/);
+  // a join the engine draws between the two shots of a line (cut at "/"; morphs under "unify"): a line-level
+  // "transitionOut" is not that join, and says so
+  const lines = (f: string) => JSON.parse(ave('lyric', 'show', f, '--json').stdout).clips[0].lines as any[];
+  let found: { f: string; n: number; join: string } | null = null;
+  for (let seed = 1; seed <= 16 && !found; seed++) {
+    const f = project(dir(), lrc, [{ id: 'a', type: 'lyricMotion', start: 0, end: 13, offset: 0, lyricsFile: 'l.lrc', look: 'noir', seed, split: 'line', unify: true }], 13);
+    const l = lines(f).find((x) => x.shots.length > 1 && x.shots[0].transitionOut && x.shots[0].transitionOut !== 'none');
+    if (l) found = { f, n: l.n, join: l.shots[0].transitionOut };
+  }
+  assert.ok(found, 'a line whose two shots the engine joins (seeds 1–16)');
+  r = ave('lyric', 'pin', found.f, '--line', String(found.n), 'transition=none');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.ok(r.stdout.includes(`"transitionOut" of a line is its join into the next line; between its own shots the engine still joins shot 1 → 2 "${found.join}"`), r.stdout);
+  // per shot: the join goes, and an exit "cut" pinned with it holds (it was compared with the join's "cut" and left out)
+  r = ave('lyric', 'pin', found.f, '--line', String(found.n), '--shot', '1', 'transition=none', 'exit=cut');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.doesNotMatch(r.stdout, /instead of the exit "cut"/);
+  const s1 = lines(found.f).find((l) => l.n === found!.n).shots[0];
+  assert.equal(s1.transitionOut, 'none');
+  assert.equal(s1.exit, 'cut');
+});
+
+test('ave lyric pin --all without --clip: what every lyric clip shows now, pinned — nothing changes', { skip, timeout: 300000 }, () => {
+  const d = dir();
+  const lrc = ['[00:01.00]夜の街を歩いてゆく', '[00:05.00]光の先へ', '[00:09.00]青い風が吹いて', '[00:13.00]夢の中で', '[00:17.00]夜の街を歩いてゆく', '[00:21.00]'].join('\n');
+  const file = project(d, lrc, [
+    { id: 'a', type: 'lyricMotion', start: 0, end: 12.5, offset: 0, range: 'clip', lyricsFile: 'l.lrc', look: 'noir', seed: 5, split: 'line', repeats: 'same' },
+    { id: 'b', type: 'lyricMotion', start: 12.5, end: 21, offset: 12.5, range: 'clip', lyricsFile: 'l.lrc', look: 'noir', seed: 9, split: 'line', repeats: 'same' },
+  ], 21);
+  const shown = () => JSON.stringify(JSON.parse(ave('lyric', 'show', file, '--json').stdout).clips.map((c: any) => c.lines.map((l: any) => l.shots.map(({ pinned: _, ...s }: any) => s))));
+  const before = shown();
+  const r = ave('lyric', 'pin', file, '--all');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /pinned what they show now: every category — every line of 2 lyric clips \(a, b;/);
+  assert.doesNotMatch(r.stdout, /not as pinned/);
+  assert.equal(shown(), before);
+  const p = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(p.tracks[1].clips.map((c: any) => c.lines.length), [3, 2]);
+  assert.match(ave('lyric', 'pin', file, '--all', 'layout=center').stderr, /values \(layout=…, cuts=…\) and --shot need --clip/);
 });
 
 test('ave lyric try: comparing another look while the clip pins its fonts says that --font-roles look shows the look\'s own', { skip, timeout: 180000 }, () => {

@@ -15,10 +15,11 @@ import { CAT_KEYS, catOfField, linesOps, partOf, pinCurrent, prune, setLineShots
 import type { RClip, RProject } from '../../core/types.ts';
 import { formatTime } from '../../core/time.ts';
 import { EXIT, UsageError, err, out, parse, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
+import { formatIssue, type Issue } from '../../core/errors.ts';
 
 export const usage =
   'ave lyric show <project.json> [--clip <id>] [--line <n|text>]… [--time <t>]… [--json]\n' +
-  '       ave lyric pin <project.json> [--clip <id>] (--line <n|text>… | --all) [<category>=<id> …] [--shot <k>] [--only <category,…>] [--json]\n' +
+  '       ave lyric pin <project.json> [--clip <id>] (--line <n|text>… | --all) [<category>=<id> …] [--shot <k>] [--only <category,…>] [--json]   (--all without --clip and values: what every lyric clip shows now)\n' +
   '       ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>] [--json]   (--all without --clip: every lyric clip)\n' +
   '       ave lyric check <project.json> [--clip <id>] [--line <n>]… [--sheet <lines.png>] [--all] [--json]   (can every line be read: at its middle and before its end)\n' +
   '       ave lyric fonts <project.json> [--clip <id>] [--json]   (the font families really drawn, in how many shots; the looks and colours of the clips)\n' +
@@ -182,7 +183,7 @@ async function show(argv: string[]): Promise<number> {
     // what the clip names that random picks can never use (validate says the same)
     for (const pk of r.picks) out(`  ${pk.severity}: ${pk.message}`);
     for (const lp of r.lines) {
-      const tag = [lp.count > 1 ? `nth ${lp.nth} of ${lp.count}` : '', lp.entry !== null ? `lines[${lp.entry}]` : '', lp.seed ? `seed ${lp.seed}` : ''].filter(Boolean).join(', ');
+      const tag = [lp.count > 1 ? `nth ${lp.nth} of ${lp.count}` : '', lp.entry !== null ? `lines[${lp.entry}]` : '', lp.from ? `pins of its first time, in "${lp.from}"` : '', lp.seed ? `seed ${lp.seed}` : ''].filter(Boolean).join(', ');
       out(`#${lp.n}  ${fmt(lp.start)}–${fmt(lp.end)}  ${lp.interlude ? '(interlude)' : lp.text}${tag ? `  [${tag}]` : ''}`);
       for (const s of lp.shots) out(shotLine(s, lp.shots.length));
     }
@@ -191,14 +192,21 @@ async function show(argv: string[]): Promise<number> {
 }
 
 // ------------------------------------------------------------------ pin / unpin
-async function write(l: Loaded, ops: EditOp[]): Promise<{ changed: number }> {
+/**
+ * Write the edited file (validated first). `warnings`: the lyric clips' warnings the edit brought (a pinned part the
+ * engine does not show and why, a pin that also changes other lines) — ave validate says the same.
+ */
+async function write(l: Loaded, ops: EditOp[]): Promise<{ changed: number; warnings: Issue[] }> {
   const src = fs.readFileSync(l.file, 'utf8');
   const applied = applyEdits(src, ops);
   const tmp = `${l.file}.ave-check.json`;
   fs.writeFileSync(tmp, applied.text);
+  let warnings: Issue[] = [];
   try {
     const check = await loadProject(tmp);
     if (!check.ok) throw new Error(`the result would be invalid: ${splitIssues(check.issues).errors.map((e) => `${e.path}: ${e.message}`).slice(0, 3).join('; ')}`);
+    const had = new Set(l.issues.map((i) => `${i.path}|${i.message}`));
+    warnings = splitIssues(check.issues).warnings.filter((i) => /\.(lines|repeats)(\[|\.|$)/.test(i.path) && !had.has(`${i.path}|${i.message}`));
   } finally {
     fs.rmSync(tmp, { force: true });
   }
@@ -209,7 +217,15 @@ async function write(l: Loaded, ops: EditOp[]): Promise<{ changed: number }> {
   while (p < a.length && p < b.length && a[p] === b[p]) p++;
   let s = 0;
   while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
-  return { changed: Math.max(a.length, b.length) - p - s };
+  return { changed: Math.max(a.length, b.length) - p - s, warnings };
+}
+
+/** The warnings an edit brought, after its line of output (what is pinned but not shown, and why). */
+function sayWarnings(ws: Issue[]): void {
+  if (!ws.length) return;
+  out(`  not as pinned (${ws.length}):`);
+  for (const w of ws.slice(0, 12)) out(`    ${formatIssue(w)}`);
+  if (ws.length > 12) out(`    … and ${ws.length - 12} more (ave validate lists them)`);
 }
 
 async function pinCmd(argv: string[], remove: boolean): Promise<number> {
@@ -249,16 +265,20 @@ async function pinCmd(argv: string[], remove: boolean): Promise<number> {
   if (shot !== undefined && !(shot >= 0)) throw new UsageError('--shot is 1, 2, … (ave lyric show numbers the shots)');
   const l = await load(file, !!values.json);
   if (!l) return EXIT.INVALID;
-  // unpin --all without --clip: every lyric clip of the film (a film copied from another project, a fresh start)
-  if (remove && values.all && !values.clip && lyricClips(l.project).length > 1) {
+  // --all without --clip: every lyric clip of the film. unpin: a film copied from another project, a fresh start; pin
+  // (no values): what every line shows now — the whole film kept as it is while a clip's settings change ("seed",
+  // "deny", "moods", "look", the engine's version)
+  if (values.all && !values.clip && lyricClips(l.project).length > 1) {
+    if (!remove && (assign.length || shot !== undefined)) throw new UsageError('--all without --clip pins what every lyric clip shows now; values (layout=…, cuts=…) and --shot need --clip');
     const only = catList(values.only);
     const ops: EditOp[] = [];
     const touched: string[] = [];
     for (const c of lyricClips(l.project)) {
       const before = c.props.lines as LineEntry[] | undefined;
-      if (!before?.length) continue;
+      if (remove && !before?.length) continue;
       const parts = partsOf(c);
-      const after = only ? unpin(before, parts, parts.filter((p) => !p.interlude).map((p) => p.line), only) : [];
+      const all = parts.filter((p) => !p.interlude).map((p) => p.line);
+      const after = !remove ? pinCurrent(before ?? [], parts, all, only) : only ? unpin(before!, parts, all, only) : [];
       const o = linesOps(before, after, c.jsonPath) as EditOp[];
       if (o.length) {
         ops.push(...o);
@@ -267,12 +287,15 @@ async function pinCmd(argv: string[], remove: boolean): Promise<number> {
     }
     if (!ops.length) {
       if (values.json) printJson({ ok: true, file: l.file, clips: [], changed: 0 });
-      else out(`${l.file}: nothing to change (no lyric clip has pinned lines${only ? ` in ${only.join(', ')}` : ''})`);
+      else out(`${l.file}: nothing to change (${remove ? `no lyric clip has pinned lines${only ? ` in ${only.join(', ')}` : ''}` : 'every line is pinned as it is shown'})`);
       return EXIT.OK;
     }
     const r = await write(l, ops);
-    if (values.json) printJson({ ok: true, file: l.file, clips: touched, linesChanged: r.changed });
-    else out(`${l.file}: unpinned ${only ? only.join(', ') : 'everything'} — every line of ${touched.length} lyric clip${touched.length === 1 ? '' : 's'} (${touched.join(', ')}; ${r.changed} line${r.changed === 1 ? '' : 's'} of the file changed)`);
+    if (values.json) printJson({ ok: true, file: l.file, clips: touched, linesChanged: r.changed, warnings: r.warnings });
+    else {
+      out(`${l.file}: ${remove ? 'unpinned' : 'pinned what they show now:'} ${only ? only.join(', ') : remove ? 'everything' : 'every category'} — every line of ${touched.length} lyric clip${touched.length === 1 ? '' : 's'} (${touched.join(', ')}; ${r.changed} line${r.changed === 1 ? '' : 's'} of the file changed)`);
+      sayWarnings(r.warnings);
+    }
     return EXIT.OK;
   }
   const c = pickClip(l.project, values.clip);
@@ -305,10 +328,11 @@ async function pinCmd(argv: string[], remove: boolean): Promise<number> {
     return EXIT.OK;
   }
   const r = await write(l, ops);
-  if (values.json) printJson({ ok: true, file: l.file, clip: c.id, lines: targets.map((x) => x + 1), entries: after, linesChanged: r.changed });
+  if (values.json) printJson({ ok: true, file: l.file, clip: c.id, lines: targets.map((x) => x + 1), entries: after, linesChanged: r.changed, warnings: r.warnings });
   else {
     out(`${l.file}: ${what} — line${targets.length > 1 ? 's' : ''} ${lines} of "${c.id}" (${r.changed} line${r.changed === 1 ? '' : 's'} of the file changed)`);
-    out(`  ave lyric show ${file} --line ${targets.length === 1 ? targets[0] + 1 : lines.replace(/#/g, '').replace(/ /g, '')}   (and ave validate: it says when a pinned part is not shown, and why)`);
+    sayWarnings(r.warnings);
+    out(`  ave lyric show ${file} --clip ${c.id} --line ${targets.length === 1 ? targets[0] + 1 : lines.replace(/#/g, '').replace(/ /g, '')}`);
   }
   return EXIT.OK;
 }

@@ -12,7 +12,11 @@
 // ave uses the per-shot entries, and only where the pinned part differs from what the engine draws anyway
 // (so a pin of what is shown changes nothing). Exceptions, done by ave on the plan (applyPlanPatch): a
 // second / third decoration and the screen effect (the engine has no per-shot override for them). A
-// line's own seed uses the engine's line-level "seed" (that one changes later lines: reported).
+// line's own seed and shot count use the engine's line-level "seed" / "cuts" / "single" / "cutTime": the lines
+// after it are then locked to what they show without it (the engine's lock; ave gives back the shot starts and
+// the delay between characters, which the lock does not keep), and the join into the line stays. With "repeats":
+// "same", a line sung again is locked to what its first time showed without pins, the pins put on top (a lock
+// steers what the engine draws after it). So a pin changes its line and the times it is sung again, nothing else.
 import { CAT_KEYS, PART_CATEGORIES, applyPlanPatch, catOf, edgeAccent, entryText, fieldOf, lineKey, nextJoin, partsOfPlan, pinnedOf, shotsOf, type CatKey, type LineEntry, type LineParts, type PlanPatch } from '../core/lyric-parts.ts';
 import { levenshtein } from '../core/strings.ts';
 import { fmtStamp } from '../core/lyrics.ts';
@@ -31,6 +35,12 @@ export interface Resolved {
   patch: PlanPatch | null;
   /** the final plan (patched) */
   plan: any;
+  /** what the lines show without the pins of this clip (its locks, shot counts and "lineLook" included): what a later
+   * clip with "repeats": "same" locks a line sung again to, the pins then put on top (= plan when nothing is pinned) */
+  first: any;
+  /** what the lines show with none of the clip's pins (only when they give a line its own seed or shot count): what a
+   * later clip locks the lines it does not show to (so such a pin does not move that clip's lines) */
+  plain?: any;
   parts: LineParts[];
   issues: PinIssue[];
 }
@@ -108,14 +118,26 @@ const FIELDS: Record<CatKey, string[]> = {
   transition: ['trans', 'transP', 'transDur', 'morph'],
 };
 const CUT_FIELDS = ['line', 'start', 'end', 'layout', 'enter', 'exit', 'hold', 'treat', 'bg', 'cam', 'trans', 'decor', 'scheme', 'seed', 'inDur', 'outDur', 'params', 'treatP', 'bgP', 'camP', 'transP', 'transDur', 'morph', 'kime', 'stagger', 'text'];
-const sig = (c: any, f: string) => JSON.stringify(f === 'decor' ? c.decor : c[f] ?? null);
+const sig = (c: any, f: string) => (f === 'start' || f === 'end' ? (+c[f]).toFixed(6) : JSON.stringify(f === 'decor' ? c.decor : c[f] ?? null));
 
 /**
  * Work out the pins of a clip. `project`: the engine project (defaults merged, lyrics included);
  * `offset`: lyric time − clip time. Issues carry paths below the clip.
  */
-/** What a line showed the first time it was sung (the engine's lock of a line), by its text. */
-export type FirstTimes = Map<string, { snap: any[]; seed: number }>;
+/**
+ * What a line showed the first time it was sung, by its text: the engine's lock of the line (what it shows without
+ * pins: a lock changes what the engine remembers for the lines after it, so a pin in it would move them) and the
+ * pins of that first time, put on top in the later clip (`entry`, without the line's own seed and shot count —
+ * the lock holds those; `from`: the clip). `plain`: the lock without the clip's pins of a line's own seed or shot count
+ * (of this line or one before it), for a later clip that does not show the line.
+ */
+export type FirstTimes = Map<string, { snap: any[]; seed: number; line: number; entry?: LineEntry; from?: string; plain?: { snap: any[]; seed: number } }>;
+
+/** The pins of an entry a later time of the line takes over ("repeats": "same"): its parts, not its seed or shots. */
+export function carriedPins(e: LineEntry): LineEntry {
+  const { nth: _n, seed: _s, single: _1, cuts: _c, starts: _t, ...rest } = e;
+  return rest;
+}
 
 /** What each line of a plan shows, for "repeats": "same" in a later clip (J.lineSnapshot: the engine's lock). */
 export function firstTimesOf(J: any, plan: any, lines: Iterable<number>): FirstTimes {
@@ -127,7 +149,7 @@ export function firstTimesOf(J: any, plan: any, lines: Iterable<number>): FirstT
     const key = String(l.text ?? '').trim();
     if (!key || out.has(key)) continue;
     const snap = J.lineSnapshot(plan, li);
-    if (snap) out.set(key, { snap, seed: l.seed });
+    if (snap) out.set(key, { snap, seed: l.seed, line: li });
   }
   return out;
 }
@@ -138,7 +160,7 @@ export function resolvePins(
   entriesIn: LineEntry[] | undefined,
   offset: number,
   denied?: Set<string>,
-  opts: { split?: string; lineLook?: string; repeats?: string; shownBefore?: FirstTimes } = {},
+  opts: { split?: string; lineLook?: string; repeats?: string; shownBefore?: FirstTimes; first?: boolean; shows?: (plan: any) => Set<number> | null; plainOnly?: boolean } = {},
 ): Resolved {
   const issues: PinIssue[] = [];
   const planWith = (ov: Record<string, any> | null) => J.plan(ov ? { ...project, overrides: ov } : project, null);
@@ -154,10 +176,10 @@ export function resolvePins(
   }
   const hasSplit = Object.keys(splitOv).length > 0;
   const P0 = planWith(hasSplit ? splitOv : null);
-  const finish = (plan: any, overrides: Record<string, any> | null, patch: PlanPatch | null, mark?: (parts: LineParts[]) => void): Resolved => {
+  const finish = (plan: any, overrides: Record<string, any> | null, patch: PlanPatch | null, mark?: (parts: LineParts[]) => void, first = plan, plain?: any): Resolved => {
     const parts = partsOfPlan(J, plan, offset);
     mark?.(parts);
-    return { overrides, patch, plan, parts, issues };
+    return { overrides, patch, plan, first, ...(plain ? { plain } : {}), parts, issues };
   };
   const sameRepeats = opts.repeats === 'same';
   if (!entriesIn?.length && opts.lineLook !== 'line' && !sameRepeats) return finish(P0, hasSplit ? JSON.parse(JSON.stringify(splitOv)) : null, null);
@@ -165,6 +187,10 @@ export function resolvePins(
 
   // ---- which engine lines each entry pins (by text, then "nth")
   const lines = Array.from(P0.lines as ArrayLike<any>);
+  // the lines this clip shows ("range"; null: all), for "repeats": "same": pins carried to a line sung again are put on
+  // the lines it shows; a line it does not show, sung before, is locked below to what the earlier clip showed without
+  // its seeds and shot counts of lines (`plain`)
+  const shows = sameRepeats ? (opts.shows?.(P0) ?? null) : null;
   // "repeats": "same": the first time each text is sung, and the later times (the same text exactly)
   const repeatOf = new Map<number, number>();
   if (sameRepeats) {
@@ -247,7 +273,7 @@ export function resolvePins(
     entries.forEach((e, i) => {
       for (const fi of [...targetsOf[i]])
         for (const [li, f] of repeatOf)
-          if (f === fi && !owner.has(li)) {
+          if (f === fi && !owner.has(li) && (!shows || shows.has(li))) {
             owner.set(li, i);
             targetsOf[i].push(li);
             carried.add(li);
@@ -271,19 +297,49 @@ export function resolvePins(
       if (!Object.keys(o).length) delete ov[li];
     }
   });
-  let base = JSON.stringify(ov) !== JSON.stringify(splitOv) ? planWith(Object.keys(ov).length ? ov : null) : P0;
-  if (base !== P0) {
-    const moved = changedLines(P0, base, (c) => ownLines.has(c.line));
-    if (moved.length) {
-      const first = entries.findIndex((e) => e.seed || e.single !== undefined || e.cuts || e.starts?.length);
-      const f = entries[first];
-      issues.push({
-        path: ['lines', first, f.seed ? 'seed' : f.cuts ? 'cuts' : f.single !== undefined ? 'single' : 'starts'],
-        severity: 'warning',
-        message: `a line's own ${f.seed ? 'seed' : 'shot count'} also changes ${moved.length} other line${moved.length > 1 ? 's' : ''}: ${listLines(moved, lines)} — the engine picks every line with the ones before it in mind (recently used parts, the colour scheme). To keep a line as it is, pin its parts before changing another line this way (ave lyric pin --line …)`,
-      });
+  const plainOf = (li: number, f: { plain?: { snap: any[]; seed: number } }) => !!f.plain && (opts.plainOnly || (shows !== null && !shows.has(li)));
+  // "repeats": "same" across clips: a line an earlier clip showed is locked below to what it showed there without
+  // pins, and the pins of that first time are put on top of it here like pins of this clip (so a pin changes that
+  // line and the times it is sung again, never what the engine remembers for other lines) — on the lines this clip
+  // shows. This clip's own pins of the line win, category by category.
+  const fromBefore = new Map<number, { e: LineEntry; from: string }>();
+  if (sameRepeats && opts.shownBefore && !opts.plainOnly)
+    lines.forEach((l, li) => {
+      const f = l.interlude || ownLines.has(li) || (shows && !shows.has(li)) ? undefined : opts.shownBefore!.get(String(l.text ?? '').trim());
+      if (f?.entry) fromBefore.set(li, { e: f.entry, from: f.from ?? 'an earlier clip' });
+    });
+  // a line's own seed or shot count changes what the engine remembers for the lines after it (recently used parts,
+  // the colour scheme) — so does a line sung again shown as a first time that had them. The lines after it are
+  // locked to what they show without any pin (the engine's lock of a line: its shots, parts, parameters, colours and
+  // accents), and the join into it from the line before stays: such a pin changes that line alone (and the times it
+  // is sung again)
+  const differs = new Set<number>(ownLines);
+  if (sameRepeats && !opts.plainOnly)
+    lines.forEach((l, li) => {
+      if (l.interlude || ownLines.has(li)) return;
+      const f = opts.shownBefore?.get(String(l.text ?? '').trim());
+      if (f ? f.plain && !plainOf(li, f) : repeatOf.has(li) && differs.has(repeatOf.get(li)!)) differs.add(li);
+    });
+  const N = differs.size ? resolvePins(J, project, [], offset, denied, { ...opts, first: true, plainOnly: true }) : null;
+  if (N) {
+    const from = Math.min(...differs);
+    const nl = N.plan.lines as any[];
+    lines.forEach((l, li) => {
+      if (li <= from || l.interlude || differs.has(li)) return;
+      const snap = J.lineSnapshot(N.plan, li);
+      if (!snap) return;
+      // (and where its shots start: the lock weighs a recap shot by its characters, the draw by the other shots)
+      const cs = shotsOf(N.plan, li);
+      const cutTime = cs.length > 1 ? Object.fromEntries(cs.slice(1).map((c, k) => [k + 1, c.start - cs[0].start])) : undefined;
+      ov[li] = { ...(ov[li] ?? {}), lock: true, lockedSeed: nl[li].seed, lockedCuts: snap, ...(cutTime ? { cutTime } : {}) };
+    });
+    // the join into the line (a transition replaces the exit of the one before): as without the pin
+    for (const li of ownLines) {
+      const c0 = shotsOf(N.plan, li)[0];
+      if (c0 && !c0.morph) ov[li] = { ...(ov[li] ?? {}), cutTech: { 0: { trans: c0.trans ? String(c0.trans) : 'none' } } };
     }
   }
+  let base = JSON.stringify(ov) !== JSON.stringify(splitOv) ? planWith(Object.keys(ov).length ? ov : null) : P0;
 
   // ---- "repeats": "same": a line sung again shows what it showed the first time — its shots, parts, their
   // parameters, colour scheme and accents (the engine's own lock of a line: overrides[line].lock / lockedCuts). The
@@ -303,7 +359,10 @@ export function resolvePins(
     for (const L of locks) {
       let snap: any[] | null;
       let seed: number;
-      if (L.fi === null) ({ snap, seed } = opts.shownBefore!.get(L.key)!);
+      if (L.fi === null) {
+        const f = opts.shownBefore!.get(L.key)!;
+        ({ snap, seed } = plainOf(L.li, f) ? f.plain! : f);
+      }
       else {
         if (added.some((lj) => lj < L.fi! && !inCur.has(lj))) {
           cur = planWith(ov);
@@ -340,61 +399,84 @@ export function resolvePins(
       });
       coherent.add(li);
     });
-  const patch: { decor: NonNullable<PlanPatch['decor']>; effect: NonNullable<PlanPatch['effect']> } = { decor: [], effect: [] };
-  /** pinned values per (line, shot), and where they were written (for messages) */
-  const wanted: Array<{ li: number; k: number; cat: CatKey; v: string | string[]; path: Array<string | number> }> = [];
+  // (the "lineLook" part of the per-shot overrides: kept in what a later clip locks a line sung again to)
+  const coherentTech = JSON.stringify([...tech]);
+  const patch: { decor: NonNullable<PlanPatch['decor']>; effect: NonNullable<PlanPatch['effect']>; stagger?: PlanPatch['stagger'] } = { decor: [], effect: [] };
+  const patched = () => (patch.decor.length || patch.effect.length || patch.stagger?.length ? patch : null);
+  /** pinned values per (line, shot), and where they were written (for messages); `via`: pins of an earlier clip */
+  const wanted: Array<{ li: number; k: number; cat: CatKey; v: string | string[]; path: Array<string | number>; via?: string }> = [];
   const transPins: Array<{ li: number; k: number; target: any; v: string; path: Array<string | number> }> = [];
+  const pinLine = (e: LineEntry, li: number, pathOf: (k: number, cat: CatKey) => Array<string | number>, skip?: (k: number, cat: CatKey, n: number) => boolean, via?: string) => {
+    const shots = shotsOf(base, li);
+    const tag = via ? ` (${via})` : '';
+    shots.forEach((cut, k) => {
+      const pins = pinnedOf(e, k, shots.length);
+      for (const [cat, v] of Object.entries(pins) as Array<[CatKey, string | string[]]>) {
+        if (skip?.(k, cat, shots.length)) continue;
+        const path = pathOf(k, cat);
+        wanted.push({ li, k, cat, v, path, via });
+        if (cat === 'transition') {
+          const j = nextJoin(base, cut);
+          if (!j.joinable) {
+            // ("none" is what it shows then; a line sung again whose first time joined the line after it: nothing to say)
+            if (v !== 'none' && !via)
+              issues.push({ path, severity: 'warning', message: `line ${at(li)}${shots.length > 1 ? ` shot ${k + 1}` : ''}${tag}: no transition can join it to the next shot — ${j.why}` });
+            continue;
+          }
+          const now = j.next.trans ? String(j.next.trans) : j.next.morph ? 'morph' : 'none';
+          if (now !== v) transPins.push({ li, k, target: j.next, v: String(v), path });
+          continue;
+        }
+        if (cat === 'effect') {
+          const now = edgeAccent(J, base, cut)?.type ?? 'none';
+          if (now !== v) patch.effect.push({ line: li, k, id: String(v) });
+          continue;
+        }
+        if (cat === 'decor') {
+          const L = v as string[];
+          const B = Array.from(cut.decor ?? [], (d: any) => String(d.id));
+          if (JSON.stringify(L) === JSON.stringify(B)) continue;
+          if (L.length <= 1 || base.typeset) {
+            if (L[0] !== B[0] || B.length !== 1) techOf(li, k).decor = L[0] ?? 'none';
+            if (L.length > 1) issues.push({ path, severity: 'warning', message: `"typeset" shows one decoration per shot: ${L.slice(1).map((x) => `"${x}"`).join(', ')} not shown${tag}` });
+          } else patch.decor.push({ line: li, k, ids: L, seed: (cut.seed >>> 0) % 1e9 });
+          continue;
+        }
+        const g = catOf(cat)!.group;
+        const now = String(cat === 'treatment' ? cut.treat : cat === 'background' ? cut.bg : cat === 'camera' ? cut.cam : cut[g]);
+        // an entrance or exit a join replaced reads "cut" in the plan, whatever was drawn under it: written anyway (a
+        // "transitionOut": "none" pinned too brings the drawn one back — an "exit": "cut" pin must hold then)
+        const joined = (cat === 'enter' && (cut.trans || cut.morph)) || (cat === 'exit' && ((j) => j.joinable && (j.next.trans || j.next.morph))(nextJoin(base, cut)));
+        if (now !== v || joined) techOf(li, k)[g] = String(v);
+      }
+    });
+  };
+  // pins of a first time in an earlier clip first: this clip's own pins of the line are written over them
+  for (const [li, { e, from }] of fromBefore) {
+    const own = owner.has(li) ? entries[owner.get(li)!] : undefined;
+    pinLine(e, li, () => ['repeats'], (k, cat, n) => own !== undefined && pinnedOf(own, k, n)[cat] !== undefined, `pinned where it is first sung, in "${from}"`);
+  }
   entries.forEach((e, i) => {
     for (const li of targetsOf[i]) {
-      const shots = shotsOf(base, li);
+      const n = shotsOf(base, li).length;
       (e.shots ?? []).forEach((s, k) => {
-        if (k >= shots.length && s && Object.keys(s).length)
-          issues.push({ path: ['lines', i, 'shots', k], severity: 'warning', message: `line ${at(li)} has ${shots.length} shot${shots.length > 1 ? 's' : ''} (the engine cuts a line by its length and "fx.density"): shots[${k}] is not used` });
+        if (k >= n && s && Object.keys(s).length)
+          issues.push({ path: ['lines', i, 'shots', k], severity: 'warning', message: `line ${at(li)} has ${n} shot${n > 1 ? 's' : ''} (the engine cuts a line by its length and "fx.density"): shots[${k}] is not used` });
       });
-      shots.forEach((cut, k) => {
-        const pins = pinnedOf(e, k, shots.length);
-        for (const [cat, v] of Object.entries(pins) as Array<[CatKey, string | string[]]>) {
-          const fromShot = (e.shots?.[k] as any)?.[fieldOf(cat)] !== undefined;
-          const path = fromShot ? ['lines', i, 'shots', k, fieldOf(cat)] : ['lines', i, fieldOf(cat)];
-          wanted.push({ li, k, cat, v, path });
-          if (cat === 'transition') {
-            const j = nextJoin(base, cut);
-            if (!j.joinable) {
-              issues.push({ path, severity: 'warning', message: `line ${at(li)}${shots.length > 1 ? ` shot ${k + 1}` : ''}: no transition can join it to the next shot — ${j.why}` });
-              continue;
-            }
-            const now = j.next.trans ? String(j.next.trans) : j.next.morph ? 'morph' : 'none';
-            if (now !== v) transPins.push({ li, k, target: j.next, v: String(v), path });
-            continue;
-          }
-          if (cat === 'effect') {
-            const now = edgeAccent(J, base, cut)?.type ?? 'none';
-            if (now !== v) patch.effect.push({ line: li, k, id: String(v) });
-            continue;
-          }
-          if (cat === 'decor') {
-            const L = v as string[];
-            const B = Array.from(cut.decor ?? [], (d: any) => String(d.id));
-            if (JSON.stringify(L) === JSON.stringify(B)) continue;
-            if (L.length <= 1 || base.typeset) {
-              if (L[0] !== B[0] || B.length !== 1) techOf(li, k).decor = L[0] ?? 'none';
-              if (L.length > 1) issues.push({ path, severity: 'warning', message: `"typeset" shows one decoration per shot: ${L.slice(1).map((x) => `"${x}"`).join(', ')} not shown` });
-            } else patch.decor.push({ line: li, k, ids: L, seed: (cut.seed >>> 0) % 1e9 });
-            continue;
-          }
-          const g = catOf(cat)!.group;
-          const now = String(cat === 'treatment' ? cut.treat : cat === 'background' ? cut.bg : cat === 'camera' ? cut.cam : cut[g]);
-          if (now !== v) techOf(li, k)[g] = String(v);
-        }
-      });
+      pinLine(e, li, (k, cat) => ((e.shots?.[k] as any)?.[fieldOf(cat)] !== undefined ? ['lines', i, 'shots', k, fieldOf(cat)] : ['lines', i, fieldOf(cat)]));
     }
   });
 
   // transitions: the engine's per-shot "trans" belongs to the shot that takes over (target). It also changes
   // the entrance the engine remembers for later picks — given the entrance it drew, that memory stays.
-  const build = () => {
+  const build = (t: Iterable<[number, Record<number, Record<string, string>>]> = tech) => {
     const o: Record<string, any> = JSON.parse(JSON.stringify(ov));
-    for (const [li, ks] of tech) o[li] = { ...(o[li] ?? {}), cutTech: JSON.parse(JSON.stringify(ks)) };
+    for (const [li, ks] of t) {
+      const had = o[li]?.cutTech ?? {};
+      const ct: Record<string, any> = { ...had };
+      for (const [k, v] of Object.entries(ks)) ct[k] = { ...(had[k] ?? {}), ...v };
+      o[li] = { ...(o[li] ?? {}), cutTech: JSON.parse(JSON.stringify(ct)) };
+    }
     return Object.keys(o).length ? o : null;
   };
   const kOf = (cut: any) => shotsOf(base, cut.line).indexOf(cut);
@@ -416,27 +498,50 @@ export function resolvePins(
   }
   const overrides = build();
   const fin = overrides ? planWith(overrides) : base;
+  // what the lines show without this clip's pins (for a later clip with "repeats": "same"); the same plan when
+  // nothing is pinned
+  let first = fin;
+  if (opts.first && (JSON.stringify([...tech]) !== coherentTech || patch.decor.length || patch.effect.length)) first = planWith(build(JSON.parse(coherentTech)));
+  // and without the lines' own seeds and shot counts either (a later clip locks the lines it does not show to it)
+  const plain = opts.first && N ? N.first : undefined;
 
   // ---- what else moved (the engine's own behaviour): lines without pins must stay as they were
-  const pinnedLines = new Set<number>([...targetsOf.flat(), ...coherent]);
+  const pinnedLines = new Set<number>([...targetsOf.flat(), ...coherent, ...fromBefore.keys(), ...differs]);
   const allowed = new Map<any, Set<string>>();
   for (const t of transPins) {
     const c = shotsOf(fin, t.target.line)[kOf(t.target)];
     if (c) allowed.set(c, new Set(['enter', 'inDur', 'trans', 'transP', 'transDur', 'morph']));
   }
-  if (fin !== base) {
-    const moved = changedLines(base, fin, (c) => pinnedLines.has(c.line), allowed);
+  // the lines locked to what they show without the pins: the delay between characters as there too (the engine's lock
+  // keeps everything else of a line, this one it draws anew)
+  if (N) {
+    const st: NonNullable<PlanPatch['stagger']> = [];
+    lines.forEach((l, li) => {
+      if (l.interlude || differs.has(li)) return;
+      const a = shotsOf(N.plan, li);
+      const b = shotsOf(fin, li);
+      if (a.length === b.length) b.forEach((c, k) => c.stagger !== a[k].stagger && st.push({ line: li, k, v: a[k].stagger }));
+    });
+    if (st.length) {
+      patch.stagger = st;
+      applyPlanPatch(J, fin, { stagger: st }, project);
+    }
+  }
+  // (against the clip without any pin when a line has its own seed or shot count: the lines after it are locked)
+  const ref = N ? N.plan : base;
+  if (fin !== ref) {
+    const moved = changedLines(ref, fin, (c) => pinnedLines.has(c.line), allowed);
     if (moved.length)
       issues.push({ path: ['lines'], severity: 'warning', message: `these pins also change line${moved.length > 1 ? 's' : ''} ${listLines(moved, lines)} (the engine's own behaviour; docs/lyric-motion.md, "What a pin changes")` });
   }
-  applyPlanPatch(J, fin, patch.decor.length || patch.effect.length ? patch : null, project);
+  applyPlanPatch(J, fin, patched(), project);
 
   // ---- is every pinned part shown? (a transition replaces the entrance and the exit around it, …)
   for (const w of wanted) {
     const cuts = shotsOf(fin, w.li);
     const c = cuts[w.k];
     if (!c) continue;
-    const where = `line ${at(w.li)}${cuts.length > 1 ? ` shot ${w.k + 1}` : ''}`;
+    const where = `line ${at(w.li)}${cuts.length > 1 ? ` shot ${w.k + 1}` : ''}${w.via ? ` (${w.via})` : ''}`;
     const prevOf = (cut: any) => (fin.cuts as any[])[(fin.cuts as any[]).indexOf(cut) - 1];
     const say = (m: string) => issues.push({ path: w.path, severity: 'warning', message: `${where}: ${m}` });
     if (w.cat === 'enter' && c.enter !== w.v) {
@@ -463,33 +568,75 @@ export function resolvePins(
       if (now !== null && now !== w.v) say(`the engine shows "${now}" instead of the transition "${w.v}"`);
     }
   }
+  // a line's "transitionOut" is its join into the next line: the joins between its own shots are per shot. Said when
+  // the line pins one and the engine joins its shots with a transition the shots do not pin
+  entries.forEach((e, i) => {
+    if (e.transitionOut === undefined) return;
+    for (const li of targetsOf[i]) {
+      const cuts = shotsOf(fin, li);
+      const inner = cuts.slice(0, -1).flatMap((c, k) => {
+        if ((e.shots?.[k] as any)?.transitionOut !== undefined) return [];
+        const j = nextJoin(fin, c);
+        const now = j.joinable ? (j.next.trans ? String(j.next.trans) : j.next.morph ? 'morph' : null) : null;
+        return now ? [`shot ${k + 1} → ${k + 2} "${now}"`] : [];
+      });
+      if (inner.length)
+        issues.push({
+          path: ['lines', i, 'transitionOut'],
+          severity: 'warning',
+          message: `line ${at(li)}: "transitionOut" of a line is its join into the next line; between its own shots the engine still joins ${inner.join(', ')} — pin those per shot: "shots": [{ "transitionOut": ${JSON.stringify(e.transitionOut)} }, …] (ave lyric pin … --shot 1 transition=${e.transitionOut})`,
+        });
+    }
+  });
 
-  return finish(fin, overrides, patch.decor.length || patch.effect.length ? patch : null, (parts) => {
-    entries.forEach((e, i) => {
-      for (const li of targetsOf[i]) {
+  return finish(
+    fin,
+    overrides,
+    patched(),
+    (parts) => {
+      for (const [li, { e, from }] of fromBefore) {
         const p = parts[li];
-        p.entry = i;
-        p.seed = e.seed ?? null;
+        p.from = from;
         for (const s of p.shots) s.pinned = Object.keys(pinnedOf(e, s.k, p.shots.length)) as CatKey[];
       }
-    });
-  });
+      entries.forEach((e, i) => {
+        for (const li of targetsOf[i]) {
+          const p = parts[li];
+          p.entry = i;
+          p.seed = e.seed ?? null;
+          for (const s of p.shots) s.pinned = [...new Set([...s.pinned, ...(Object.keys(pinnedOf(e, s.k, p.shots.length)) as CatKey[])])];
+        }
+      });
+    },
+    first,
+    plain,
+  );
 }
 
 /** Lines (sorted, unique) with a cut that differs between plans a and b, among cuts not `skip`ped. */
 function changedLines(a: any, b: any, skip: (c: any) => boolean, allowed?: Map<any, Set<string>>): number[] {
   const out = new Set<number>();
-  const A = a.cuts as any[];
-  const B = b.cuts as any[];
-  if (A.length !== B.length) {
-    for (const c of [...A, ...B]) if (!skip(c) && c.line >= 0) out.add(c.line);
-    return [...out].sort((x, y) => x - y);
+  // line by line (a line with another shot count leaves the others comparable)
+  const byLine = (cs: any[]) => {
+    const m = new Map<number, any[]>();
+    for (const c of cs) (m.get(c.line) ?? m.set(c.line, []).get(c.line)!).push(c);
+    return m;
+  };
+  const A = byLine(a.cuts as any[]);
+  const B = byLine(b.cuts as any[]);
+  for (const li of new Set([...A.keys(), ...B.keys()])) {
+    const x = A.get(li) ?? [];
+    const y = B.get(li) ?? [];
+    if (x.some(skip) || y.some(skip)) continue;
+    if (x.length !== y.length) {
+      out.add(li);
+      continue;
+    }
+    y.forEach((c, i) => {
+      const ok = allowed?.get(c);
+      if (CUT_FIELDS.some((f) => !ok?.has(f) && sig(x[i], f) !== sig(c, f))) out.add(li);
+    });
   }
-  B.forEach((c, i) => {
-    if (skip(c)) return;
-    const ok = allowed?.get(c);
-    if (CUT_FIELDS.some((f) => !ok?.has(f) && sig(A[i], f) !== sig(c, f))) out.add(c.line);
-  });
   // screen events of lines without pins
   const ev = (p: any) => {
     const o = new Map<number, string[]>();
@@ -498,7 +645,8 @@ function changedLines(a: any, b: any, skip: (c: any) => boolean, allowed?: Map<a
       const li = cut ? cut.line : -1;
       if (li < 0 || skip(cut)) continue;
       if (!o.has(li)) o.set(li, []);
-      o.get(li)!.push(`${e.t.toFixed(5)}:${e.type}:${(+e.amp).toFixed(5)}:${(+e.dur).toFixed(5)}`);
+      // (times to the millisecond: a locked line keeps its accents to 0.1 ms)
+      o.get(li)!.push(`${e.t.toFixed(3)}:${e.type}:${(+e.amp).toFixed(5)}:${(+e.dur).toFixed(5)}`);
     }
     return o;
   };

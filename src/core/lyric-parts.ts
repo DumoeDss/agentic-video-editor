@@ -139,6 +139,8 @@ export interface LineParts {
   end: number;
   /** the index of the "lines" entry that pins this line, or null */
   entry: number | null;
+  /** "repeats": "same": the clip whose pins of this line's first time it shows too (they are pinned there) */
+  from?: string;
   seed: number | null;
   shots: ShotParts[];
 }
@@ -153,6 +155,9 @@ export interface PlanPatch {
   schemes?: number[];
   /** the lines the clip shows ("range" of the clip): the other lines' cuts and screen events are left out */
   keep?: { lines: number[]; title: boolean };
+  /** the delay between characters a shot's entrance has without the pins (a line locked to what it shows without them
+   * keeps its parts, parameters, colours and accents; this one the engine draws anew) */
+  stagger?: Array<{ line: number; k: number; v: number }>;
 }
 
 const EPS = 1e-6;
@@ -248,6 +253,12 @@ export function applyPlanPatch(J: any, plan: any, patch: PlanPatch | null | unde
       }
     }
     plan.events.sort((a: any, b: any) => a.t - b.t);
+  }
+  for (const s of patch.stagger ?? []) {
+    const cut = shotsOf(plan, s.line)[s.k];
+    if (!cut) continue;
+    cut.stagger = s.v;
+    if (cut.companion) cut.companion.stagger = s.v;
   }
   if (patch.schemes?.length) {
     // the schemes the clip may use: every cut's scheme mapped into the list (the same picks, other colours)

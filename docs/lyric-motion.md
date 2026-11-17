@@ -190,8 +190,8 @@ ave lyric unpin film.json --line 12 --only enter
 |---|---|
 | `text` | the line, as sung (time stamps, `*…*`, `/`, a final `!`, `\|note`, spaces and letter case do not matter) |
 | `nth` | when the text is sung more than once: `1`, `2`, … (time order), or `"all"` |
-| `seed` | the line's own variation of what is not pinned (`0` = the clip's) — changes other lines too, see below |
-| `layout` … `transitionOut` | the pinned parts; a value is for every shot of the line (`transitionOut`: the join into the next line) |
+| `seed` | the line's own variation of what is not pinned (`0` = the clip's) — the lines after it stay, see below |
+| `layout` … `transitionOut` | the pinned parts; a value is for every shot of the line (`transitionOut`: the join into the next line — the joins between the line's own shots are pinned per shot, in `shots`) |
 | `shots` | per shot (1st, 2nd, …): wins over the line's values; `null` / `{}` = as the line; `transitionOut` here = into the next shot |
 
 **Why lines are found by their text.** A line number shifts when a line is added above, and a mistyped
@@ -201,7 +201,8 @@ sung — an entry with a repeated text and no `nth` is an error that lists them 
 twice from one row (`[00:12.00][00:45.00]…`) counts twice. `ave lyric show` numbers the lines (`#12`) for
 the command line; `ave lyric pin --line 12` writes the text for you.
 
-**Checks** (`ave validate`, also when `ave lyric pin` writes):
+**Checks** (`ave validate`; `ave lyric pin` prints the warnings its edit brought, and so does the storyboard's
+`apply` in the skill):
 
 ```
 error: tracks[1].clips[0].lines[0].enter: unknown entrance "slidel"; closest: "slideL" (左からスライド), "slideR" (右からスライド), "slice" (スライス) — ave list lyric-parts enter --search "slid"
@@ -276,9 +277,21 @@ line changes. What the engine itself shows beyond the line:
   with a transition is not shown (nor a pinned `exit` before one); `validate` warns and says which
   `transitionOut` to pin `"none"`. `typeset` shows one decoration per shot and never a treatment together
   with a decoration; `unify` morphs some shots out of the one before (warned the same way).
-- **A line's own `seed`** uses the engine's line-level override: it re-rolls that line and, through the
-  memory and the colour scheme, usually later lines. `validate` names them; to keep a line as it is, pin it
-  first (`ave lyric pin --line …`), then give the other line a seed.
+- **A line's own `seed` or shot count** (`single`, `cuts`, `starts`) uses the engine's line-level override: it
+  re-rolls that line, and the engine's memory and colour scheme would move on differently for every line after
+  it. ave locks those lines to what they show without it (the engine's lock of a line: shots, parts, parameters,
+  colours, accents; the shot starts and the delay between characters, which the lock does not keep, ave gives
+  back) and keeps the join into the line from the one before as it was: only that line changes (and, with
+  `"repeats": "same"`, the times it is sung again). Measured on a film of 21 clips: two pins changed 7 lines of
+  later clips before, none now (`test/lyric-style.test.ts`, `test/lyric-parts.test.ts`). `validate` names any
+  other line that still changes.
+- **`transitionOut` of a line** is its join into the next line. Between the line's own shots the engine joins
+  them by itself (a transition, or `morph` under `unify`); those joins are pinned per shot — `"shots": [{
+  "transitionOut": "none" }]`, `ave lyric pin … --shot 1 transition=none`. `validate` warns when a line pins
+  `transitionOut` and its own shots are still joined by a transition.
+- **The whole film as it is now**: `ave lyric pin film.json --all` (no `--clip`) pins what every line of every
+  lyric clip shows — to keep the picks while a clip's settings change (`seed`, `deny`, `moods`, `sets`, the
+  engine's version), which re-roll every line that is not pinned. A pin of one line never needs it.
 
 **Done by ave, not by the engine.** The engine has no per-shot override for a second or third decoration
 nor for screen effects. ave adds them to the engine's plan before drawing, the same in every page
@@ -330,9 +343,12 @@ before it `→ morph`; `ave lyric pin … --line <n> --shot <that shot> transiti
 `"repeats": "same"`: a line sung again (the same text) shows what it showed the first time — the same shots, parts,
 their parameters, colour scheme and accents. The first time may be in an earlier clip: clips are read in the order of
 the project, each remembers what the lines it shows look like, and a later clip with `"repeats": "same"` takes them
-over. A pin on the first time holds for the later times too (unless an entry pins them). How: the engine's own lock of
-a line (`overrides[line].lock` with the line's snapshot, `J.lineSnapshot`), worked out in Node and given to the page
-with the plan. The engine's `unify` does this too, but in one switch with section palettes, キメ, morphs between the
+over. A pin on the first time holds for the later times too (unless an entry pins them; an entry's own values win,
+category by category; `ave lyric show` says `pins of its first time, in "<clip>"`). How: the engine's own lock of a
+line (`overrides[line].lock` with the line's snapshot, `J.lineSnapshot`), worked out in Node and given to the page
+with the plan. The lock is what the line showed **without** its pins — they are put on top of the later time like
+pins of that clip — and a line a clip does not show is locked to what it showed without its own seed or shot count:
+a pin changes its line and the times it is sung again, never what the engine remembers for the other lines. The engine's `unify` does this too, but in one switch with section palettes, キメ, morphs between the
 shots of a line and thin → bold on Noto Sans / Serif JP's variable weights (which do not follow `fontRoles`); with
 `repeats` it is not needed. A lock changes what the engine remembers for the lines after it (recently used parts), so
 the other lines may draw otherwise than without it.

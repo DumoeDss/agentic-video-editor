@@ -208,14 +208,18 @@ test('pins: only the pinned categories of the pinned line change (plans of 72 co
   assert.deepEqual(problems.slice(0, 10), []);
 });
 
-test('pins: a pinned part that is not shown is named with the reason; a line\'s own seed names the other lines it changes', { skip }, async () => {
+test('pins: a pinned part that is not shown is named with the reason; a line\'s own seed changes no other line', { skip }, async () => {
   const P = partsOfLoad(await load(project(clipOf())));
   // a shot that takes over with a transition: its entrance is not shown
   const withTrans = P.find((p) => p.shots.length && P[p.line - 1]?.shots.at(-1)?.transitionOut && !['none', 'morph', null].includes(P[p.line - 1].shots.at(-1)!.transitionOut));
   const seeded = await load(project(clipOf({ lines: [{ text: P[0].text, seed: 5 }] })));
   assert.equal(seeded.ok, true);
-  const w = seeded.issues.find((i) => i.path === 'tracks[0].clips[0].lines[0].seed');
-  if (w) assert.match(w.message, /a line's own seed also changes \d+ other lines?: #\d/);
+  // the lines after it are locked to what they show without it (src/server/lyric-pins.ts): nothing else moves
+  assert.deepEqual(seeded.issues.filter((i) => /also change/.test(i.message)).map((i) => i.message), []);
+  const P1 = partsOfLoad(seeded);
+  const sig = (p: LineParts) => JSON.stringify(p.shots.map(({ pinned: _, ...s }) => s));
+  const moved = P.filter((p, li) => li !== 0 && !p.interlude && sig(p) !== sig(P1[li]));
+  assert.deepEqual(moved.map((p) => p.n), [], 'a seed of its own changes line 1 alone');
   if (withTrans) {
     const r = await load(project(clipOf({ lines: [{ text: withTrans.text, enter: 'slideL' }] })));
     assert.match(r.issues.find((i) => i.path === 'tracks[0].clips[0].lines[0].enter')!.message, /the entrance "slideL" is not shown: the shot takes over from the one before with the transition .* pin "transitionOut": "none" on line #\d/);

@@ -8,6 +8,18 @@ without installing).
 
 ### ⚠ Behaves differently
 
+- **Lyric motion: a pin changes its line, nothing else.** A pin of a line's parts (`ave lyric pin`) could change
+  other lines in later clips with `"repeats": "same"` (the lock of a line sung again held what the pin showed, and a
+  lock steers what the engine draws after it): measured on a film of 21 clips, two pins changed 7 other lines. The
+  lock now holds what the line shows without pins, the pins are put on top. A line's own `seed` / shot count
+  (`single`, `cuts`, `starts`) changed every later line of its clip: the lines after it are now locked to what they
+  show without it. A film **with** such pins shows those other lines once more as they were before the pins (a film
+  without pins is drawn as before). `ave lyric pin film.json --all` (without `--clip`) pins what every lyric clip
+  shows now.
+- **Lyric motion: `"exit": "cut"` together with `"transitionOut": "none"` holds.** Where the engine had joined the
+  shot to the next one, the pinned exit was compared with the joined "cut" and left out; removing the join brought
+  the drawn exit back ("the engine shows … instead of the exit").
+
 - **Lyric motion: every part set of the engine is on by default.** The engine's own editor leaves 追加分
   (`extra`), 追加分2 (`extra2`) and ホラー (`horror`) off, so random picks could use 457 of its 1,715 parts; a
   lyric clip now switches all of them on (1,715). The same project draws other parts than before; the old picks:

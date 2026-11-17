@@ -770,7 +770,11 @@ none, `transition=none` or `transitionOut=none`), for every shot of the lines or
 ([lyric-motion.md](lyric-motion.md#how-many-shots-a-line-gets)); `show` marks the engine's recap shot
 `(recap: the whole line again)`;
 without pairs, what the lines show now — all categories, or `--only enter,layout` (freeze a result you
-like, then change one thing). `check`: every shot of every line at its middle and just before its exit starts —
+like, then change one thing); `--all` without `--clip` and without pairs: every line of every lyric clip (the
+whole film kept while a clip's settings or the engine change). A pin changes its line, and with `"repeats": "same"`
+the times it is sung again — no other line ([lyric-motion.md](lyric-motion.md#what-a-pin-changes)). After writing,
+`pin` / `unpin` print the warnings the edit brought (`not as pinned (n):` — a pinned part the engine does not show,
+and why: a transition that replaces an exit, …) — `ave validate` says the same. `check`: every shot of every line at its middle and just before its exit starts —
 characters not drawn, faint, covered, outside the frame, out of reading order, other characters instead, too small —
 listed with the time and the shot's parts; exit 1 when one does not read; `--sheet` one frame per shot
 ([lyric-motion.md](lyric-motion.md#can-a-line-be-read)). `fonts`: every shot drawn the same way, the font families

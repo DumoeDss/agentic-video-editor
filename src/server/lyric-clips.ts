@@ -17,9 +17,9 @@ import { ENGINE_NAME, engineEntry, engineMeta, howToPoint, locateEngine, lyricBu
 import { installedFamilies } from './system-fonts.ts';
 import { missingFontHint, provideFamilies } from './font-attach.ts';
 import { storeFamily } from './font-store.ts';
-import { firstTimesOf, resolvePins, type FirstTimes, type PinIssue, type Resolved } from './lyric-pins.ts';
+import { carriedPins, firstTimesOf, resolvePins, type FirstTimes, type PinIssue, type Resolved } from './lyric-pins.ts';
 import { layoutFallbacks, partSelection, rangeKeep, schemeSubset } from './lyric-select.ts';
-import { SETS_ON, applyPlanPatch, type LineParts, type PlanPatch } from '../core/lyric-parts.ts';
+import { SETS_ON, applyPlanPatch, type LineEntry, type LineParts, type PlanPatch } from '../core/lyric-parts.ts';
 
 export const LYRIC_TYPE = 'lyricMotion';
 
@@ -144,6 +144,7 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
   const picksSaid = new Map<string, { path: JsonPath; severity: string; message: string; clips: string[] }>();
   // what each line showed the first time it was sung, in the clips so far ("repeats": "same")
   const shownBefore: FirstTimes = new Map();
+  const anySame = found.some((x) => x.clip.repeats === 'same');
   const flushNotes = () => {
     if (project && projectNotes.length) project.notes = [...(project.notes ?? []), ...projectNotes.splice(0)];
   };
@@ -264,7 +265,12 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     const full = enginePlanProject(J, project0, text);
     let pins: Resolved;
     try {
-      pins = resolvePins(J, full, c.lines, offset, sel.off, { split: c.split, lineLook: c.lineLook, repeats: c.repeats, shownBefore });
+      const duration = rc?.duration ?? c.duration ?? Infinity;
+      const shows = (pl: any) => {
+        const k = rangeKeep(pl, c.range, offset, duration, 1 / fps, endLine).keep;
+        return k ? new Set(k.lines) : null;
+      };
+      pins = resolvePins(J, full, c.lines, offset, sel.off, { split: c.split, lineLook: c.lineLook, repeats: c.repeats, shownBefore, first: anySame, shows });
     } catch (e) {
       rep.error(lyricsAt, `the engine could not lay out these lyrics: ${(e as Error).message}`);
       continue;
@@ -280,9 +286,20 @@ export async function prepareLyricClips(input: any, project: RProject | undefine
     const keep = endLine === null ? rk.keep : { lines: (rk.keep?.lines ?? Array.from({ length: (plan.lines as ArrayLike<any>).length }, (_, i) => i)).filter((i) => i !== endLine), title: rk.keep?.title ?? true };
     const extra: PlanPatch = { ...(sch.indices ? { schemes: sch.indices } : {}), ...(keep ? { keep } : {}) };
     // what the lines this clip shows look like the first time they are sung, before ave's colour-scheme step: a later
-    // clip with "repeats": "same" shows them the same
+    // clip with "repeats": "same" shows them the same — locked to what they show without pins (a lock changes what
+    // the engine remembers for the lines after it: a pin in it would move them), the pins put on top there
     const shown = keep ? keep.lines : Array.from(plan.lines as ArrayLike<any>, (_, i) => i);
-    for (const [k, v] of firstTimesOf(J, plan, shown)) if (!shownBefore.has(k)) shownBefore.set(k, v);
+    if (anySame) {
+      const plain = pins.plain ? firstTimesOf(J, pins.plain, shown) : null;
+      for (const [k, v] of firstTimesOf(J, pins.first, shown)) {
+        if (shownBefore.has(k)) continue;
+        const ei = pins.parts[v.line]?.entry;
+        const e = ei != null ? (c.lines as LineEntry[] | undefined)?.[ei] : undefined;
+        const pl = plain?.get(k);
+        const other = pl && (pl.seed !== v.seed || JSON.stringify(pl.snap) !== JSON.stringify(v.snap));
+        shownBefore.set(k, { ...v, ...(e ? { entry: carriedPins(e), from: String(c.id ?? pathToString(at)) } : {}), ...(other ? { plain: { snap: pl!.snap, seed: pl!.seed } } : {}) });
+      }
+    }
     if (extra.schemes || extra.keep) {
       applyPlanPatch(J, plan, extra, full);
       pins.patch = { ...(pins.patch ?? {}), ...extra };
