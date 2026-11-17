@@ -311,6 +311,7 @@ const HELP = {
   lyrics: 'motion (the lyric engine) | plain (text clips) | none',
   look: 'not set by fill: the lyric look is the film\'s ("lyricEngine.look"). A shot of its own look is an exception: give its "engine" a "look" and a "styleWhy" (why this shot looks otherwise); check counts the looks',
   text: 'light | dark — the words\' colour; fill picks the one that has the bigger quiet area in the shot (light words on dark flat sky …)',
+  media: 'not set by fill: a picture or a video of its own for this shot (the user\'s pictures, generated ones, footage), path relative to this file — it covers the painted picture for the shot (a picture pushes in slowly unless "move" is "still"; a video plays muted), graded like the rest; set "text" by its brightness. "in": the second of the video the shot starts at; "speed": 0.5 = slow motion. A project (.json, hand-made shot groups as long as the song) plays at the song\'s time ("in" defaults to the shot\'s "from")',
   auto: 'the values fill set (do not edit): a field that still has its auto value is fill\'s to change; one you changed is yours',
   lyricEngine:
     'the lyric engine, for the whole film. Its style first (11-style.md): "look" — one look for the film (ave list lyric-looks), "fontRoles" — ' +
@@ -522,6 +523,12 @@ function apply(o, pos) {
   const badLen = shotLengthProblems(shots);
   if (badLen.length) die(`${badLen.join('\n')}\nfix "from" / "to" in ${path.basename(sbFile)} (a shot's "to" is the next one's "from"), then fill and apply again`);
   for (const [i, s] of shots.entries()) {
+    if (s.media !== undefined) {
+      const f = typeof s.media === 'string' ? path.resolve(path.dirname(path.resolve(sbFile)), s.media) : null;
+      if (!f || !fs.existsSync(f)) die(`shot ${i + 1}: "media" ${JSON.stringify(s.media)} — no such file (a picture or a video, relative to ${path.basename(sbFile)})`);
+      if (s.in !== undefined && !(typeof s.in === 'number' && s.in >= 0)) die(`shot ${i + 1}: "in" is the second of the video the shot starts at (a number ≥ 0)`);
+      if (s.speed !== undefined && !(typeof s.speed === 'number' && s.speed > 0 && s.speed <= 4)) die(`shot ${i + 1}: "speed" is the video's playback rate (0.25 … 4; 0.5 = slow motion)`);
+    }
     if (!scene.framings[s.framing]) die(`shot ${i + 1}: framing "${s.framing}" is not in ${sb.scene} (${Object.keys(scene.framings).join(', ')})`);
     if (!scene.palettes.find((x) => x.name === s.palette)) die(`shot ${i + 1}: palette "${s.palette}" is not in ${sb.scene} (${scene.palettes.map((x) => x.name).join(', ')})`);
   }
@@ -631,6 +638,25 @@ function apply(o, pos) {
     filters: [{ type: 'lineBoil', amount: 1.1, scale: 40, drawRate: 12 }],
     clips: inner,
   };
+  // ---- shots with their own picture or video ("media": the user's pictures, generated ones, footage): above the
+  // painted picture, below everything else (particles, the look, flashes, lyrics, grain), so they are graded like it;
+  // a picture pushes in slowly (unless the shot's "move" is "still"), a video plays muted from "in" at "speed"; a
+  // project (.json: hand-made shot groups of 05-multi-scene.md, as long as the song) plays at the song's time
+  const VIDEO = /\.(mp4|mov|webm|mkv|m4v|avi)$/i;
+  const PROJECT = /\.jsonc?$/i;
+  const mediaClips = [];
+  shots.forEach((s, i) => {
+    if (s.media === undefined) return;
+    const src = rel(s.media);
+    const end = i === shots.length - 1 ? '@filmEnd' : s.to;
+    const inner = PROJECT.test(s.media)
+      ? { id: `media-${i + 1}-shots`, type: 'comp', src, muted: true, end: 'end', in: s.in ?? s.from }
+      : VIDEO.test(s.media)
+        ? { id: `media-${i + 1}-video`, type: 'video', src, muted: true, end: 'end', ...(s.in ? { in: s.in } : {}), ...(s.speed ? { speed: s.speed } : {}) }
+        : { id: `media-${i + 1}-picture`, type: 'image', src, end: 'end' };
+    const still = s.move === 'still' || VIDEO.test(s.media) || PROJECT.test(s.media);
+    mediaClips.push({ id: `media-${i + 1}`, type: 'group', start: s.from, end, ...(still ? {} : { scale: [{ t: 0, v: 1 }, { t: 'end', v: 1.06, ease: 'easeInOutSine' }] }), clips: [inner] });
+  });
   // ---- particles (screen space), one clip per shot that has them
   const pk = scene.particles ?? {};
   const partClips = [];
@@ -836,6 +862,7 @@ function apply(o, pos) {
   p.audio = p.audio ?? { loudness: -14 };
   p.tracks = [
     { id: 'scene', type: 'visual', clips: [cam] },
+    ...(mediaClips.length ? [{ id: 'media', type: 'visual', label: 'shots with their own picture or video ("media" in the storyboard)', clips: mediaClips }] : []),
     { id: 'particles', type: 'visual', clips: partClips },
     { id: 'grade', type: 'visual', clips: grade },
     ...(scrims.length ? [{ id: 'scrims', type: 'visual', label: 'soft scrims under words where the picture is not quiet enough', clips: scrims }] : []),

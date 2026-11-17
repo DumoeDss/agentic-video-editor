@@ -37,6 +37,38 @@ function setup(lyricEngine: Record<string, unknown> = { denyMore: ['layout:quote
 }
 const lyr = (f: any) => f.tracks.find((t: any) => t.id === 'lyrics').clips;
 
+test('storyboard apply: a shot with "media" of its own (a picture, a video) shows it above the painted picture, below the rest; a missing file is named', () => {
+  const dir = setup();
+  fs.copyFileSync(path.resolve('examples/assets/photo-gradient.png'), path.join(dir, 'photo.png'));
+  fs.copyFileSync(path.resolve('examples/assets/clip-480p24.mp4'), path.join(dir, 'street.mp4'));
+  let r = sb(dir, 'fill', 'storyboard.json');
+  assert.equal(r.status, 0, r.stderr);
+  const s = readJ(path.join(dir, 'storyboard.json'));
+  s.shots[1].media = 'photo.png';
+  Object.assign(s.shots[2], { media: 'street.mp4', in: 1.5, speed: 0.5 });
+  // hand-made shot groups in a project as long as the song (05-multi-scene.md)
+  fs.writeFileSync(path.join(dir, 'scenes.json'), JSON.stringify({ schemaVersion: 1, canvas: { width: 1920, height: 1080, fps: 30 }, duration: 34, tracks: [{ id: 'v', type: 'visual', clips: [{ id: 'c', type: 'color', color: '#335', start: 0, end: 34 }] }] }));
+  s.shots[3].media = 'scenes.json';
+  fs.writeFileSync(path.join(dir, 'storyboard.json'), JSON.stringify(s));
+  r = sb(dir, 'apply', 'storyboard.json', 'film.json');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const f = readJ(path.join(dir, 'film.json'));
+  assert.deepEqual(f.tracks.slice(0, 3).map((t: any) => t.id), ['scene', 'media', 'particles']);
+  const [pic, vid] = f.tracks[1].clips;
+  assert.deepEqual([pic.start, pic.end, pic.clips[0].type, pic.clips[0].src], [2, 14, 'image', 'photo.png']);
+  assert.ok(Array.isArray(pic.scale), 'a picture pushes in slowly');
+  assert.deepEqual([vid.start, vid.end, vid.clips[0].type, vid.clips[0].src, vid.clips[0].muted, vid.clips[0].in, vid.clips[0].speed], [14, 28, 'video', 'street.mp4', true, 1.5, 0.5]);
+  assert.equal(vid.scale, undefined, 'a video is not pushed');
+  const comp = f.tracks[1].clips[2];
+  assert.deepEqual([comp.start, comp.clips[0].type, comp.clips[0].src, comp.clips[0].in, comp.clips[0].muted], [28, 'comp', 'scenes.json', 28, true], 'a project plays at the song\'s time');
+  // a file that is not there
+  s.shots[1].media = 'nope.png';
+  fs.writeFileSync(path.join(dir, 'storyboard.json'), JSON.stringify(s));
+  r = sb(dir, 'apply', 'storyboard.json', 'film.json');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr + r.stdout, /shot 2: "media" "nope\.png" — no such file/);
+});
+
 test('storyboard fill: sets what it set before, keeps what was changed by hand (marked *), --force sets everything again', () => {
   const dir = setup();
   let r = sb(dir, 'fill', 'storyboard.json');

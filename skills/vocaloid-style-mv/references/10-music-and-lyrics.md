@@ -118,6 +118,9 @@ ave lrc clean lyrics/song.lrc -o lyrics/mv.lrc
 本机识别、对齐不是把歌发到外部服务：模型在这台机器上跑。这个 skill 不带这些工具、不带模型；第一次需要时由你在当时的机器上
 装，装之前告诉用户装什么、多大、放在哪。
 
+**先整理文本**（对齐和校对都按它）：一行一句、按唱的顺序；副歌唱几遍就写几遍（文本里只写了一遍的要展开）；`[Chorus]`、
+「作词 / 作曲」、空行这些不是歌词的去掉；和用户确认这份文本，它就是片子里的字。
+
 **装**
 - **放哪**：一个独立的文件夹（例如工程旁的 `tools/asr/`，或用户指定的盘），Python 虚拟环境（`python -m venv`）和模型都放进去；
   模型的下载位置用环境变量指过去（Hugging Face 的 `HF_HOME`、PyTorch 的 `TORCH_HOME`；faster-whisper 也可以给 `download_root`），
@@ -132,8 +135,25 @@ ave lrc clean lyrics/song.lrc -o lyrics/mv.lrc
 **对齐（第 2 档）**
 1. 分出人声（`vocals.wav`），转成 16 kHz 单声道。
 2. 每句先要一个大概的开始时间（±1 秒）：在人声上跑一遍识别、只取它的时间，或按段落手给。
-3. 一次对一段（同一段落的几句，最多约 8 句），窗口从这几句的大概时间裁出来；整首一起对容易整体漂。
+3. WhisperX、stable-ts 的 `align` 可以把整首的文字直接对到整首人声上（它们自己切段），第 2 步可省；纯 CTC 的对齐（`MMS_FA`）
+   要一次对一段（同一段落的几句，最多约 8 句），窗口从这几句的大概时间裁出来，整首一起对容易整体漂。英语按词直接对；韩语
+   先转成拉丁字母。
 4. 写成 LRC（`[mm:ss.xx]文字`），`ave lrc check lyrics/song.lrc --project film.json`。
+
+一个示意（工具的参数以当时装的版本的 `--help` 为准）：
+```sh
+demucs --two-stems=vocals -o tools/asr/sep media/song.mp3          # → tools/asr/sep/htdemucs/song/vocals.wav
+```
+```python
+import stable_whisper                                               # stable-ts
+m = stable_whisper.load_model('large-v3', download_root='tools/asr/models')
+r = m.align('tools/asr/sep/htdemucs/song/vocals.wav', open('lyrics/plain.txt', encoding='utf8').read(), language='ja', original_split=True)
+with open('lyrics/song.lrc', 'w', encoding='utf8') as f:
+    for s in r.segments:
+        f.write(f'[{int(s.start // 60):02d}:{s.start % 60:05.2f}]{s.text.strip()}\n')
+```
+识别（第 3 档）同理换成 faster-whisper：`WhisperModel('large-v3', download_root=…)` 的 `transcribe(…, language='ja', beam_size=8,
+vad_filter=False, condition_on_previous_text=False)`。
 
 **识别（第 3 档）**
 - **在分出的人声上跑**，不要在混音上；**关掉 VAD**（语音活动检测会把拉长的元音当成静音，吞掉一大段）；beam 8 左右；不拿上一段的
