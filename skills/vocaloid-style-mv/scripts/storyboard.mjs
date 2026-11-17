@@ -899,11 +899,22 @@ function picksSummary(film, groups, shots) {
     return `${c.id}${pt ? ` (${pt}, ${mmss(c.start)})` : ''} ${issue.path.replace(/^tracks\[\d+\]\.clips\[\d+\]\.?/, '')}`.trim();
   };
   const bare = (i) => i.message.replace(/^random picks:\s*/, '').replace(/\s*\[in \d+ lyric clips: [^\]]+\]$/, '');
+  // pinned lines the engine does not show as pinned (a transition replaces an exit, …), or a pin that changes another
+  // line: ave validate says it, so does apply (and ave lyric pin)
+  const pinWarns = (j.warnings ?? []).filter((i) => /\.(lines|repeats)(\[|\.|$)/.test(i.path ?? '') && !/^random picks:/.test(i.message));
+  const sayPins = () => {
+    if (!pinWarns.length) return;
+    console.log('');
+    console.log(`pinned lines — not shown as pinned (${pinWarns.length}; ave validate says the same):`);
+    for (const i of pinWarns.slice(0, 20)) console.log(`  ${whose(i)}: ${i.message}`);
+    if (pinWarns.length > 20) console.log(`  … and ${pinWarns.length - 20} more (ave validate ${film})`);
+  };
   const errs = (j.errors ?? []).filter((i) => /^random picks:/.test(i.message));
   const warns = (j.warnings ?? []).filter((i) => /^random picks:/.test(i.message));
   const other = (j.errors ?? []).filter((i) => !/^random picks:/.test(i.message));
   if (!errs.length && !warns.length) {
     console.log('random picks: every part the storyboard names can be drawn');
+    sayPins();
     if (other.length) console.log(`note: ave validate ${film} reports ${other.length} other error${other.length === 1 ? '' : 's'} (not about the lyric engine's picks)`);
     return 0;
   }
@@ -913,6 +924,7 @@ function picksSummary(film, groups, shots) {
     for (const i of errs) console.log(`  ERROR ${whose(i)}: ${bare(i)}`);
     for (const i of warns) console.log(`  ${whose(i)}: ${bare(i)}`);
   }
+  sayPins();
   if (other.length) console.log(`note: ave validate ${film} reports ${other.length} other error${other.length === 1 ? '' : 's'} (not about the lyric engine's picks)`);
   if (errs.length) console.log(`fix the storyboard ("sets", "allow", "deny", "moods") and apply again: ${film} does not render until then`);
   return errs.length;

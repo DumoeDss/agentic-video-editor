@@ -103,6 +103,8 @@ description: >-
     和不像这部片的几镜（突然冒出另一种字体、进度条之类的界面装饰、一闪而过的万花筒效果），
     每句 `ave lyric show film.json --time <t>` 查出片段、行号和部件，`ave lyric try film.json --line <n> --parts <类别> …` 看几个替代，
     `ave lyric pin film.json --clip <片段> --line <行号> <类别>=<id> …` 钉上，`apply` 一次（钉的句子抄进分镜表），确认，再出片。
+    钉一句只改这一句（和它再唱的那几次），别的句子不动；`pin` 和 `apply` 会说钉的部件哪里没显示、为什么。下一句的进场被
+    衔接盖住，要钉的是**上一句**的 `transition=none`（09 第 10 节）。
     分享码率、720p、竖版：`references/07-delivery.md`。
 
 ## 审美门槛（短版；正反例见 references/02-taste.md）

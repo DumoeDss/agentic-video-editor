@@ -316,6 +316,21 @@ storyboard.json` / `… unpinned in film.json … taken out of storyboard.json t
 apply 靠它分清是哪边改的。不需要、也不要写补丁脚本。`decor=`（空）= 不要装饰；写在分镜表 `lyricEngine.lines` 里是
 `"decor": ""` 或 `"decor": []`，两种都行。
 
+**钉一句只改这一句**（开着 `"repeats": "same"` 时连同它再唱的那几次）：别的句子抽到的部件不动——钉部件、给这一句自己的
+`seed`、改它的镜头数（`cuts` / `single` / `starts`）都一样（后面的句子 ave 锁成不钉时的样子）。`ave lyric pin` 写完会打出这次
+钉子带来的警告（`not as pinned (n):`），`apply` 也会（`pinned lines — not shown as pinned`）：钉的部件没显示出来，原因写在那里。
+整片冻结——改一段的 `seed` / `deny` / `moods` / `look`、换引擎版本之前想留住现在每一句的样子：`ave lyric pin film.json --all`
+（不写 `--clip`），再 `apply` 一次（钉子抄进分镜表）。只钉一句时用不着它。
+
+**下一句的进场被衔接盖住**：`ave lyric show` 里一镜末尾的 `→ xqHalftone` 这类是**这一镜交给下一镜的衔接**
+（`transitionOut`），它替换这一镜的退场和下一镜的进场，那 0.12–0.6 秒两镜叠在一起。所以下一句一出来就被盖住、钉它的
+`enter` 也不显示时，要钉的是**上一句**：`ave lyric pin film.json --clip <片段> --line <上一句> transition=none`（`validate` 的
+警告会写是哪一句）。**同一句里两镜之间**的衔接属于前一镜：行级的 `transitionOut`（`--line n transition=none`，不带 `--shot`）
+只管这一句交给下一句的那一下，管不到句内两镜之间——这是写法上的规定，不是 bug（`validate` 会提醒：`between its own shots
+the engine still joins …`）。句内要写 `--shot <前一镜> transition=none`，分镜表里是 `"shots": [{ "transitionOut": "none" }]`。
+`exit=cut` 和 `transition=none` 钉在同一镜上两个都生效（以前 `exit=cut` 会被换回引擎抽的退场，`validate` 说
+`the engine shows … instead of the exit "cut"`，已修）。
+
 `apply --no-import-pins`（从旧工程起步时）不把 film.json 的钉子抄进分镜表——这时你刚用 `ave lyric pin` 钉的句子**也会被丢掉**，
 `apply` 会打出 `WARNING: … dropped now`，后面附上可以直接粘进 `lyricEngine.lines` 的 JSON。先把它们收进分镜表再 apply：
 `node <skill>/scripts/storyboard.mjs pins film.json --merge storyboard.json`（不加 `--merge` 只打印）。
