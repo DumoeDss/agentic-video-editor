@@ -1447,13 +1447,19 @@ function lyricShots(film) {
  * against the families and the colours; they are listed. Null when ave cannot say.
  */
 function oneFilm(film, p, sb) {
-  let j;
+  // no answer is a FAIL with what ave said (never a pass by silence)
+  const cmd = aveCmd();
+  const r = spawnSync(cmd[0], [...cmd.slice(1), 'lyric', 'fonts', film, '--json'], { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true, shell: process.platform === 'win32' && cmd[0] === 'ave' });
+  const tail = (s) => String(s ?? '').trim().split(/\r?\n/).filter(Boolean).slice(-4).join(' | ').slice(0, 600);
+  if (r.error) return { ok: false, detail: `could not be measured: ${cmd.join(' ')} did not start (${r.error.message}) — AVE_CMD="node <ave>/ave.mjs"` };
+  let j = null;
   try {
-    j = JSON.parse(run(aveCmd(), ['lyric', 'fonts', film, '--json'], { allowFail: true }));
+    j = JSON.parse(r.stdout);
   } catch {
-    return null;
+    /* below */
   }
-  if (!j?.ok || !j.shots?.length) return null;
+  if (r.status !== 0 || !j?.ok) return { ok: false, detail: `could not be measured: ave lyric fonts ${film} exited with ${r.status}: ${tail(r.stderr) || tail(r.stdout) || 'no message'} — run it alone to see it` };
+  if (!j.shots?.length) return { ok: false, detail: 'could not be measured: ave lyric fonts found no lyric shot' };
   // a lyric clip's storyboard shot: apply writes it in the clip's label ("shot 12 · chorus")
   const clips = p.tracks.flatMap((t) => t.clips ?? []).filter((c) => c.type === 'lyricMotion');
   const shotIdx = new Map(clips.map((c) => [c.id, Number(/^shot (\d+)/.exec(c.label ?? '')?.[1] ?? 0) - 1]));
@@ -1668,8 +1674,7 @@ function check(o, pos) {
   if (!o['no-fonts'] && p.tracks.some((t) => (t.clips ?? []).some((c) => c.type === 'lyricMotion'))) {
     console.log('drawing every lyric shot twice to see its fonts (ave lyric fonts) …');
     const one = oneFilm(film, p, sbData);
-    if (one) rule(one.ok, 'one film: one type voice, one look, one set of colours', one.detail);
-    else console.log('note  one film: ave lyric fonts gave no answer (set AVE_CMD="node <ave>/ave.mjs")');
+    rule(one.ok, 'one film: one type voice, one look, one set of colours', one.detail);
   }
   const sh = lyricShots(film);
   // the last line stays until it is sung: the storyboard's end of it (end mark of the lyrics, else the music's end),

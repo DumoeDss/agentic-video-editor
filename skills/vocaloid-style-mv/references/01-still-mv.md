@@ -253,6 +253,8 @@ ave lyric pin film.json --clip lyric-19 --line 69 layout=columnsBig background=n
 | `ave lrc check --project` 说 `(the project is 24 s long so far …)` | 还没跑 `ave beats --project`，工程还是模板的长度 | 不是错；跑完第 3 步就没了 |
 | 全片看起来像一堆无关的东西（票据、搜索栏、色块） | 还没选：引擎全量随机 | 第 10 步：每段一个候选池 |
 | 成片像几部片剪在一起：字体变来变去 | 段落换风格，每种风格又有 2–3 个候选字体、每镜随机抽 | 第 9 步：一个 `look`、`fontRoles` 各钉一个、一组 `colors`、`deny` 加 `@own-fonts`；`check` 的 `one film` 列出多出来的字体在哪几镜 |
+| 渲染停在某一帧不动 | 某个渲染页没反应了（崩溃后没回来、内存不够） | 不会再一直挂着：半个停顿时限后那一批在新浏览器里重渲；整片 `--stall` 秒（默认 180）没有新帧就报 `render stopped: no frame reached the encoder … waiting for frame N` 并退出（非零）。再渲一次；同一帧又停，就 `--from` / `--to` 单渲那一段看报错 |
+| `ave lyric fonts` 偶尔报 `(intermediate value).fonts is not a function` | 旧版本的 ave（更新前开着的编辑器 `ave preview`）还在用同一个缓存，改写了歌词引擎的入口 | 已修（入口按内容命名，各版本各用各的）；还见到就关掉旧的 `ave preview` 再跑 |
 | 同一句副歌第二次出来换了个样子 | 引擎每次重新抽 | 分镜默认 `"repeats": "same"`（`11-style.md` 第 7 节）；旧分镜重新 `apply` 就有 |
 | 全片都是一种字幕、主歌副歌分不出 | 选得太窄（一个“安全”白名单给了全片） | 每段一个池；副歌用大字 / 整屏类 |
 | `check` 说某段太久不变 | 镜头太长或取景重复 | 切开那一行、换 `framing` |

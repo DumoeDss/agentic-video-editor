@@ -302,7 +302,10 @@ ave lyric check film.json --sheet out/lines.png
     00:25.620 before it leaves: reads
 75 lines (77 shots) checked in 20 lyric clips: 71 shots read at both moments, 6 do not (above); 44 draw faint copies of their words around them (a note: the words themselves read)
 ```
-在同一句周围画了几行更淡的副本（`@faint-copies` 那类）只记一笔 note，不算读不出。`--sheet` 每镜取中点一帧拼成联系表
+在同一句周围画了几行更淡的副本（`@faint-copies` 那类）、或一份很小的说明小字（`1 smaller (captions)`）只记一笔 note，不算读不出。
+它还量两种“字在但读不出”：**压扁**（字被压到不到自己宽度的一半高，或拉到 3.5 倍以上：`squashed`；分栏压窄的 `condensed` 只有
+2–3 倍，不算）和**重影**（同样大、同样实的一份叠在字上、错开 12–60 % 个字：`doubled`）。它**看不见**的：入场 / 效果在像素上
+把字切成条、撕开、模糊（字形记录里字是完整的）——这种只能看 `lines.png`（08 第 2 节 8b）。`--sheet` 每镜取中点一帧拼成联系表
 （标着 `#行号 歌词`），比每 5 秒一帧的联系表更适合逐句看。读不出的那一句：钉别的部件，或把那个部件从那一段拿掉。
 
 `*` = 钉住的；`validate` 会说钉的部件为什么没显示（例：`the layout "columnsBig" is not meant for 12 characters` = 那一句太长，
@@ -310,7 +313,8 @@ ave lyric check film.json --sheet out/lines.png
 钉的、改钉的、`ave lyric unpin` 撤掉的都同步进分镜表的 `lyricEngine.lines`（输出 `… found in film.json kept in
 storyboard.json` / `… unpinned in film.json … taken out of storyboard.json too`），再写回对应的片段（同一句唱几遍时 `"nth"`
 指第几遍）。也可以直接在分镜表里加、改、删。分镜表里的 `lyricEngine.applied` 记着上一次 apply 写进去的样子（不要改），
-apply 靠它分清是哪边改的。不需要、也不要写补丁脚本。`decor=`（空）= 不要装饰。
+apply 靠它分清是哪边改的。不需要、也不要写补丁脚本。`decor=`（空）= 不要装饰；写在分镜表 `lyricEngine.lines` 里是
+`"decor": ""` 或 `"decor": []`，两种都行。
 
 `apply --no-import-pins`（从旧工程起步时）不把 film.json 的钉子抄进分镜表——这时你刚用 `ave lyric pin` 钉的句子**也会被丢掉**，
 `apply` 会打出 `WARNING: … dropped now`，后面附上可以直接粘进 `lyricEngine.lines` 的 JSON。先把它们收进分镜表再 apply：

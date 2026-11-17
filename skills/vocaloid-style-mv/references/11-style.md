@@ -4,6 +4,9 @@
 写进分镜表的 `lyricEngine`，再 `apply`。它决定这部片**像不像同一部片**。`draft` 先写了模板的一套（`gold`、明朝、琥珀色），
 不改就是它——按这首歌重新定。
 
+**比较风格时一定加 `--font-roles look`**：分镜一钉 `fontRoles`（模板就钉了），`ave lyric try --look <风格>` 默认用的是**钉住的
+字体**，比出来的只是配色和纹理；加 `--font-roles look` 才是每个风格自己的字体（第 5 节；没加时 `try` 会提醒一句）。
+
 **为什么要先定**：歌词引擎的每种风格（`look`）各有 2–3 个候选字体，每个镜头随机抽一个；风格又按段落换（以前的默认是
 主歌 `ocean`、副歌 `sunset`，深色字 `paper` / `sumi`）。实测（`ave lyric fonts`）：上一版整首 80 个镜头画了 **10 个字体家族**、
 3 种风格、没有统一的强调色——看起来是几部片剪在一起。做得好的手书风文字 PV 是反过来的：先写风格规范；一种风格撑起大半
@@ -105,13 +108,15 @@
 
 ## 4. 按歌的气质：起步配置
 
-这是**起点**：用第 5 节的办法在自己的画上看过再调。全量原则不变——工具默认不收窄，这里是教你怎么做风格决定。`moods` 也会
+**这张表只是起点，不是答案**：同一种气质，换一张画、换一种光，合适的可能是另一行，或两行之间。选了哪一行，都**必须**用第 5 节的
+办法在自己的画上比两三种（主歌的画、副歌的画、暗的和亮的）再定。全量原则不变——工具默认不收窄，这里是教你怎么做风格决定。`moods` 也会
 过滤 `allow` 里的部件（09 第 6 节）；`deny` 里的名单见 09 第 7 节（`@own-fonts`：自带字体的部件，钉了 `fontRoles` 就该加）。
 
 | 歌的气质 | `look` | `fontRoles`（display / serif / body） | 家族 | `colors` 的取法 | `moods` | `sets` | `deny`（起步） | 可选的第二风格 |
 |---|---|---|---|---|---|---|---|---|
 | 夜、抒情、失去与回忆（慢到中速） | `gold` | shippori / mincho / mincho_light | 2 | 画里的暖光做 accent（琥珀），叠影青 + 朱 | `emotional` `calm` `editorial` | `horror: false`；不是和风题材 `wa: false` | `@flashes` `@own-fonts` `@ui` `@slates` | 预副歌 `noir`（紧张） |
 | 文学、纸与墨、安静（民谣、原声） | `paper` 或 `specimen` | mincho_black / mincho / mincho_light | 2 | 朱或藏青做 accent | `calm` `editorial` `emotional` | `horror: false` `kinetic: false` | `@flashes` `@own-fonts` `@ui` `@3d` | 无 |
+| 青春、夜到黎明（夜景上的字要一眼读清，到黎明变亮） | `noir`（夜里白字干净；有深色字配色给黎明的亮画） | zenkaku / mincho / gothic_med | 3 | 窗灯或朝阳的暖色做 accent，叠影青 + 粉 | `emotional` `graphic` `editorial` `pop` | `horror: false` `wa: false` | `@flashes` `@own-fonts` `@ui` | 无（亮起来靠色板和取景，不靠换风格） |
 | 都市、电子、冷、快 | `noir` | gothic_black / mincho_light / gothic_med | 2 | 琥珀 accent，叠影青 + 品红 | `glitch` `graphic` `editorial` `emotional` | `horror: false` `wa: false` | `@flashes` `@own-fonts` | 最后的副歌 `mono`（RGB 分色的高潮） |
 | 明亮、夏、青春（白天的画） | `ocean` | zenkaku / mincho / gothic_med | 3 | 天空的蓝或阳光的橙做 accent | `pop` `emotional` `graphic` `calm` | `horror: false` | `@flashes` `@own-fonts`（白天色板自动 `@stars`） | 无 |
 | 可爱、甜、流行 | `candy`（或 `magenta`） | round / kiwi / round | 2 | 粉或紫做 accent | `pop` `graphic` `emotional` | `horror: false` | `@flashes` `@own-fonts` | 无 |

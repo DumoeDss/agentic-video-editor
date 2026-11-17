@@ -32,7 +32,7 @@ ave lyric check film.json --sheet out/lines.png > out/lyric-check.txt
 | 6 | 同一取景不连用 | `storyboard.json` | 相邻两个镜头的 `framing` 不同（间奏、outro 除外） |
 | 7 | 字读得清 | `ave layout` 的 `hard to read` | 没有；有的话，每个时间点 `ave frame film.json --time <t> -o out/t.png` 原尺寸看：字的边缘和背后分得清就记“看过，可读”，分不清就改（见下表）。歌词引擎的层按整层的框量，常常误报，所以必须看图 |
 | 8 | 小字没有淹在亮窗里 | `check` 的 `hint  words over busy or bright parts …`（提示，不判 FAIL）+ `out/shots.png` | 列出的每一帧都看过（`out/words-check/`）：大字、满版、文字卡压在画上是选择，记“看过，设计如此”；过渡帧记“看过，过渡”；小字的笔画被 3 个以上亮窗 / 电线穿过、认不出 → 钉那一句或那个镜头 `"place": "quiet"` |
-| 8b | 没有真正读不出的句子 | `ave lyric check film.json --sheet out/lines.png`；`lines.png` 每一张 | `check` 列出的每一镜都处理了（钉别的部件，或把那个部件从那一段拿掉；有意保留的写明为什么）；`lines.png`（每镜中点一帧）里没有两句叠住、碎得认不出、小到看不见的 |
+| 8b | 没有真正读不出的句子 | `ave lyric check film.json --sheet out/lines.png`；`lines.png` 每一张 | `check` 列出的每一镜都处理了（钉别的部件，或把那个部件从那一段拿掉；有意保留的写明为什么）；`lines.png`（每镜中点一帧）里没有两句叠住、碎得认不出、小到看不见的。**`check` 看不见、只能看图的**：字被入场 / 效果在像素上切成条、撕开、压成一道色带（字形记录里字还是完整的，例：一句 1.6 秒的副歌，入场还没走完就被切成一条橙色）、整句模糊——`lines.png` 里每一张都对着这几种看，短句（2 秒以下）尤其看入场 |
 | 8d | 选过（不是全量随机） | `storyboard.json` 的 `lyricEngine` | 每种段落都有方向（`parts.<段落>` 的候选池 / 情绪），是看过 `ave lyric try` 的联系表后写的；至少一处整屏文字卡（`"mode": "full"`）；没有一个“安全”白名单盖住全片 |
 | 8g | 写的部件都抽得到 | `apply` 最后的 `random picks` 一段；`ave validate` | 没有 `ERROR`（某一类被滤空，引擎每个镜头都退回 `center` 之类）；每条 warning 看过：那个 id 是有意关掉的（`sets` / `deny` / `moods`），不是写错了地方（`09-lyric-motion.md` 第 6 节） |
 | 8c | 没有句子被截断 | `check` 的 `no lyric line is cut where a lyric clip ends` | PASS；`note  pickup:` 是弱起，看一眼字是不是跟声音一起出来（`03-storyboard.md` 第 2 节） |
