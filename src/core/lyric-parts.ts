@@ -341,7 +341,8 @@ export function shownValue(s: ShotParts, k: CatKey): string {
 /** A pin value of a category as written in an entry (decor: a list). */
 export type PinValue = string | string[];
 
-const asList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? [v] : []);
+/** a decoration pin as a list: one id, a list, or "" / [] (no decoration) */
+const asList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === 'string' && v !== '' ? [v] : []);
 const clean = (o: Record<string, unknown>) => {
   for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
   return o;

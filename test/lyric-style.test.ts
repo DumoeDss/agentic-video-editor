@@ -111,3 +111,49 @@ test('"repeats": "same": a line sung again shows its first time — in a later c
   s = shown(mk('engine'));
   assert.notEqual(s[5], s[1]);
 });
+
+test('the lyric engine entry is named by its content and written once: another version\'s entry (an older ave on the same cache) never replaces it', { skip }, async () => {
+  const { engineEntry, isLyricEntry } = await import('../src/server/lyric-engine.ts');
+  const e = locateEngine().engine!;
+  const a = engineEntry(e);
+  assert.match(path.basename(a), /^entry-[0-9a-f]{12}\.js$/);
+  assert.ok(isLyricEntry(a));
+  const t = fs.statSync(a).mtimeMs;
+  // an older ave writes its own entry (the shared name of before, without the newer exports) in the same folder
+  const old = path.join(path.dirname(a), 'entry.js');
+  const keep = fs.existsSync(old) ? fs.readFileSync(old) : null;
+  fs.writeFileSync(old, fs.readFileSync(a, 'utf8').split('\n').filter((l) => !l.startsWith('export const fonts')).join('\n'));
+  try {
+    assert.equal(engineEntry(e), a, 'the same entry again');
+    assert.equal(fs.statSync(a).mtimeMs, t, 'not rewritten');
+    assert.match(fs.readFileSync(a, 'utf8'), /export const fonts = /);
+  } finally {
+    if (keep) fs.writeFileSync(old, keep);
+    else fs.rmSync(old, { force: true });
+  }
+});
+
+test('lines: "decor": "" means no decoration, like [] (as ave lyric pin … decor= writes it)', { skip, timeout: 120000 }, () => {
+  const d = dir();
+  const lrc = ['[00:01.00]夜の街を歩いてゆく', '[00:05.00]光の先へ行こう', '[00:09.00]'].join('\n');
+  const mk = (decor: unknown) => project(d, lrc, [{ id: 'a', type: 'lyricMotion', start: 0, end: 9, offset: 0, lyricsFile: 'l.lrc', look: 'gold', seed: 3, split: 'line', lines: [{ text: '夜の街を歩いてゆく', decor }] }], 9);
+  for (const decor of ['', []]) {
+    const r = ave('lyric', 'show', mk(decor), '--json');
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    const l = JSON.parse(r.stdout).clips[0].lines.find((x: any) => x.n === 1);
+    assert.deepEqual(l.shots[0].decor, [], `decor ${JSON.stringify(decor)}`);
+    assert.ok(l.shots[0].pinned.includes('decor'));
+  }
+});
+
+test('ave lyric try: comparing another look while the clip pins its fonts says that --font-roles look shows the look\'s own', { skip, timeout: 180000 }, () => {
+  const d = dir();
+  const lrc = ['[00:01.00]夜の街を歩いてゆく', '[00:05.00]'].join('\n');
+  const file = project(d, lrc, [{ id: 'a', type: 'lyricMotion', start: 0, end: 5, offset: 0, lyricsFile: 'l.lrc', look: 'gold', seed: 3, split: 'line', fontRoles: { display: 'shippori', serif: 'mincho', body: 'mincho_light' } }], 5);
+  const r = ave('lyric', 'try', file, '--line', '1', '--parts', 'layout:center', '--look', 'noir', '-o', path.join(d, 't.png'));
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stderr, /the clip pins its fonts \("fontRoles"\): --look noir is drawn with those, in its colours — --font-roles look shows noir's own fonts/);
+  const r2 = ave('lyric', 'try', file, '--line', '1', '--parts', 'layout:center', '--look', 'noir', '--font-roles', 'look', '-o', path.join(d, 't2.png'));
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.doesNotMatch(r2.stderr, /pins its fonts/);
+});

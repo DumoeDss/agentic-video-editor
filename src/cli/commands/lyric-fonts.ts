@@ -10,7 +10,7 @@ import type { RClip } from '../../core/types.ts';
 import { formatTime } from '../../core/time.ts';
 import { probeSize } from '../../server/lyric-readability.ts';
 import { familiesOf, type FamilyUse, type FontFrame } from '../../server/lyric-fonts.ts';
-import { shotMoments } from './lyric-check.ts';
+import { lyricProbe, shotMoments } from './lyric-check.ts';
 import { EXIT, UsageError, err, out, parse, printIssues, printJson, splitIssues } from '../util.ts';
 
 export const usage =
@@ -69,7 +69,7 @@ export async function measureFonts(l: Awaited<ReturnType<typeof loadProject>>, c
       const off = Number(c.props.offset ?? 0);
       const times = lines.flatMap((y) => [y.mid + off, y.end + off]);
       const url = p.assets[c.asset!].url;
-      const frames: FontFrame[] = await page.evaluate(async (o: any) => (await import(o.url)).fonts({ params: o.params, times: o.times, width: o.w, height: o.h }), { url, params, times, w, h });
+      const frames = await lyricProbe<FontFrame[]>(page, url, 'fonts', { params, times, width: w, height: h });
       if (frames[0]?.roles) clipRoles.set(c.id, frames[0].roles);
       lines.forEach((y, i) => {
         const both = [frames[2 * i], frames[2 * i + 1]];

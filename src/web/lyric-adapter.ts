@@ -656,22 +656,27 @@ export function lyricModule(createEngine: (...a: any[]) => any, info: { version:
         const B = g.getImageData(0, 0, o.width, o.height).data;
         const cut = (s.plan.cuts as any[]).find((x) => x.utext != null && t >= x.start - 1e-6 && t < x.end - 1e-6) ?? null;
         const glyphs = log.slice(0, 400).map((e) => {
-          const [a, b, , , ex, ey] = e.m;
-          const k = Math.hypot(a, b);
-          const size = (e.px || 0) * k;
-          // the glyph box (its em square around the drawing origin, the glyph's centre), sampled on a grid
-          const r = Math.max(1, size * 0.42);
+          const [a, b, c, d, ex, ey] = e.m;
+          const px = e.px || 0;
+          const size = px * Math.hypot(a, b);
+          // the glyph box — its em square around the drawing origin (the glyph's centre), through the glyph's whole
+          // transform: a condensed or stretched glyph (another scale across than down), a rotated or slanted one —
+          // sampled on a grid. (A square box of its width missed the strokes of a glyph stretched tall: the two bars
+          // of a condensed こ lie above and below it.)
           let n = 0;
           let changed = 0;
-          const st = Math.max(1, Math.floor((2 * r) / 14));
-          for (let y = Math.floor(ey - r); y <= ey + r; y += st)
-            for (let x = Math.floor(ex - r); x <= ex + r; x += st) {
+          for (let j = 0; j <= 14; j++)
+            for (let i0 = 0; i0 <= 14; i0++) {
+              const u = (i0 / 14 - 0.5) * 0.84 * px;
+              const v = (j / 14 - 0.5) * 0.84 * px;
+              const x = Math.round(ex + a * u + c * v);
+              const y = Math.round(ey + b * u + d * v);
               if (x < 0 || y < 0 || x >= o.width || y >= o.height) continue;
               const i = (y * o.width + x) * 4;
               n++;
               if (Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]) + Math.abs(A[i + 3] - B[i + 3]) > 90) changed++;
             }
-          return { ch: String(e.ch), x: +ex.toFixed(1), y: +ey.toFixed(1), size: +size.toFixed(1), angle: +((Math.atan2(b, a) * 180) / Math.PI).toFixed(1), a: +(+e.a).toFixed(3), vis: n ? +(changed / n).toFixed(3) : 0 };
+          return { ch: String(e.ch), x: +ex.toFixed(1), y: +ey.toFixed(1), size: +size.toFixed(1), sy: +(px * Math.hypot(c, d)).toFixed(1), angle: +((Math.atan2(b, a) * 180) / Math.PI).toFixed(1), a: +(+e.a).toFixed(3), vis: n ? +(changed / n).toFixed(3) : 0 };
         });
         out.push({
           t,

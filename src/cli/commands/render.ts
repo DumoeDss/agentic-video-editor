@@ -13,7 +13,8 @@ import { defaultRenderWorkers, needsGpu } from '../../server/browser.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseBoundary, printIssues, printJson, splitIssues } from '../util.ts';
 
 export const usage =
-  'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json]';
+  'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--stall s] [--json]\n' +
+  '  --stall s: stop with an error when no frame reaches the encoder for s seconds (default 180; 300 before the first frame)';
 
 export async function renderCmd(argv: string[]): Promise<number> {
   // a command that draws fetches the open fonts a project asks for and this machine lacks (docs/fonts.md)
@@ -31,6 +32,7 @@ export async function renderCmd(argv: string[]): Promise<number> {
       'no-audio': { type: 'boolean' },
       parallel: { type: 'string' },
       'no-daemon': { type: 'boolean' },
+      stall: { type: 'string' },
       json: { type: 'boolean' },
       quiet: { type: 'boolean', short: 'q' },
     },
@@ -67,6 +69,9 @@ export async function renderCmd(argv: string[]): Promise<number> {
   const { width, height } = outputSizeFor(p, scale);
   const frameBytes = (width * height * 3) / 2; // I420
   const total = to - from;
+  // the watchdog (below): seconds without a frame reaching the encoder before the render stops with an error
+  const stall = values.stall ? parseFloat(values.stall) : process.env.AVE_RENDER_STALL ? parseFloat(process.env.AVE_RENDER_STALL) : 180;
+  if (!(stall >= 5)) throw new UsageError('--stall is seconds, at least 5');
   const quiet = values.quiet || values.json;
   // progress goes to stderr: rewritten in place on a terminal, otherwise one line every ~5 s
   let lastProgress = 0;
@@ -187,21 +192,27 @@ export async function renderCmd(argv: string[]): Promise<number> {
       }));
     const retried = retriedLog;
     let fatal = null as Error | null;
-    // one worker failed for good: stop the others (their uploads may be waiting for its frames)
+    // the render's end when it fails: the wait for the workers below races it (a worker whose page stopped
+    // responding never returns by itself)
+    let stalled: (e: Error) => void = () => {};
+    const failed = new Promise<never>((_, reject) => (stalled = reject));
+    failed.catch(() => {});
+    // one worker failed for good: stop the others (their uploads may be waiting for its frames), and stop waiting
     const abort = (e: Error) => {
       fatal ??= e;
       const w = waiters;
       waiters = [];
       w.forEach((f) => f());
+      stalled(fatal);
     };
     session.server.addSink('video', async (key, body) => {
       const f = parseInt(key, 10);
       if (body.length !== frameBytes) throw new Error(`frame ${f}: got ${body.length} bytes, expected ${frameBytes}`);
       // a batch rendered again after a failure re-sends frames that already arrived: ignore those
       if (f < next || pending.has(f)) return;
+      // past the encoder's window: wait for the frames before it (a frame that never arrives does not hang the render:
+      // the watchdog below ends it, and its abort wakes this up)
       while (f >= next + WINDOW && !fatal) {
-        // a frame that never arrives must not hang the render: give up after 5 minutes without progress
-        if (Date.now() - lastAdvance > 300_000) throw new Error(`frame ${f} waited 5 minutes for frame ${next}, which never arrived from its worker`);
         await new Promise<void>((r) => {
           waiters.push(r);
           setTimeout(r, 10_000);
@@ -213,13 +224,62 @@ export async function renderCmd(argv: string[]): Promise<number> {
       await flush();
     });
     mark('render start');
+    // ---- the watchdog: when no frame reaches the encoder for `stall` seconds (a render page that stopped responding,
+    // one that did not come back after a crash, a frame that never arrives), the render stops with an error that says
+    // which frame it waits for and what each worker is doing — never waiting for ever. A page.evaluate() of a page
+    // whose main thread does not run any more never settles, and the workers were awaited without a bound.
+    const doing = session.pages.map(() => 'starting');
+    const since = session.pages.map(() => Date.now());
+    const setDoing = (w: number, what: string) => {
+      doing[w] = what;
+      since[w] = Date.now();
+    };
+    // a page being opened again (after a crash, or for a page that stopped) is activity: while one is being opened the
+    // watchdog waits (that is bounded on its own: 120 s, once more in a new browser), and the stall is counted from the
+    // last frame or the end of the last recovery, whichever is later
+    let lastRecovery = 0;
+    let reopening = 0;
+    const dog = setInterval(() => {
+      if (reopening) return;
+      const idle = Date.now() - Math.max(lastAdvance, lastRecovery);
+      // before the first frame the browsers start, and fonts, modules and media load: longer
+      const limit = (next === from ? Math.max(stall, 300) : stall) * 1000;
+      if (idle < limit) return;
+      const ws = doing.map((d, w) => `worker ${w + 1}: ${d} (${((Date.now() - since[w]) / 1000).toFixed(0)} s)`).join('; ');
+      const e = new Error(
+        `render stopped: no frame reached the encoder for ${((Date.now() - lastAdvance) / 1000).toFixed(0)} s — waiting for frame ${next} (${formatTime(next / p.fps)}) at ${next - from}/${total}; ${ws}. ` +
+          'A render page stopped responding, or did not come back after it crashed (memory?). Run the render again; if it stops at the same frame, render that part alone (--from / --to) to see its error. --stall sets the limit',
+      );
+      abort(e);
+    }, 1000);
+    const fault = testFault();
     const runWorker = async (w: number) => {
       const q = seq ? queues[w] : queue;
       while (!fatal) {
         const job = q.shift();
-        if (!job) return;
+        if (!job) {
+          setDoing(w, 'done');
+          return;
+        }
+        if (fault && job.frames.includes(fault.frame) && (fault.kind === 'stuck' || (!fault.done && job.attempts === 0))) {
+          fault.done = true;
+          void injectFault(session, fault.kind === 'stuck' ? 'hang' : fault.kind, w);
+        }
+        setDoing(w, `rendering frames ${job.frames[0]}–${job.frames[job.frames.length - 1]}${job.attempts ? ` (attempt ${job.attempts + 1})` : ''}`);
         try {
-          await session.pages[w].evaluate((o) => (window as any).__ave.renderFrames(o), { frames: job.frames, scale, sink: '/api/sink/video', format: 'yuv420' });
+          const ev = session.pages[w].evaluate((o) => (window as any).__ave.renderFrames(o), { frames: job.frames, scale, sink: '/api/sink/video', format: 'yuv420' });
+          ev.catch(() => {});
+          // a batch not finished after half the stall limit, with a frame the encoder can take now still missing: its
+          // page (or its browser) stopped responding. (Frames past the encoder's window wait for the other workers.)
+          const late = Math.max(10, stall / 2) * 1000;
+          for (;;) {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const done = await Promise.race([ev.then(() => true), new Promise<false>((r) => (timer = setTimeout(() => r(false), late)))]).finally(() => clearTimeout(timer));
+            if (done) break;
+            const missing = job.frames.filter((f) => f >= next && f < next + WINDOW && !pending.has(f));
+            if (missing.length)
+              throw new Error(`${HANG}the render page did not deliver frame ${missing[0]} of frames ${job.frames[0]}–${job.frames[job.frames.length - 1]} in ${late / 1000} s: it stopped responding`);
+          }
         } catch (e) {
           if (fatal) return;
           const why = classifyPageError(e, session.server.sinkEvents);
@@ -237,7 +297,23 @@ export async function renderCmd(argv: string[]): Promise<number> {
           retried.push(`${where}: ${short}`);
           err(`warning: ${where}: ${short} — rendering the batch again (attempt ${job.attempts + 1} of 3)`);
           try {
-            if (why.kind === 'crash' || session.pages[w].isClosed()) session.pages[w] = await session.reopenPage(w);
+            if (why.kind === 'crash' || why.kind === 'hang' || session.pages[w].isClosed()) {
+              setDoing(w, `opening a new render page after "${why.message.slice(0, 60)}"`);
+              reopening++;
+              try {
+                try {
+                  session.pages[w] = await withTimeout(session.reopenPage(w, { newBrowser: why.kind === 'hang' }), 120_000, 'opening a new render page did not finish in 120 s');
+                } catch (first) {
+                  // once more in a new browser (a loaded machine: the page did not load in time)
+                  if (fatal) return;
+                  err(`warning: ${where}: opening a new render page failed (${(first as Error).message.split(/\r?\n/)[0]}) — trying a new browser`);
+                  session.pages[w] = await withTimeout(session.reopenPage(w, { newBrowser: true }), 120_000, 'opening a new render page did not finish in 120 s');
+                }
+              } finally {
+                reopening--;
+                lastRecovery = Date.now();
+              }
+            }
           } catch (re) {
             abort(new Error(`render failed in ${where}: ${why.message}; reopening the page failed: ${(re as Error).message}`));
             return;
@@ -247,19 +323,23 @@ export async function renderCmd(argv: string[]): Promise<number> {
       }
     };
     // every page said its frames were delivered; check that the encoder really got all of them
-    for (let round = 0; ; round++) {
-      await Promise.all(session.pages.map((_, w) => runWorker(w)));
-      if (fatal) throw fatal;
-      await chain;
-      if (next >= to) break;
-      const missing: number[] = [];
-      for (let f = next; f < to; f++) if (!pending.has(f)) missing.push(f);
-      const desc = frameRanges(missing);
-      const seen = session.server.sinkEvents.filter((s) => missing.includes(parseInt(s.key, 10))).map((s) => `frame ${s.key}: ${s.message}`);
-      if (round >= 2) throw new Error(`render failed: ${missing.length} frame(s) never reached the encoder (${desc}) although the render pages reported them as sent${seen.length ? `; server side: ${seen.slice(-3).join('; ')}` : ''}`);
-      err(`warning: ${missing.length} frame(s) never reached the encoder (${desc}) — rendering them again`);
-      retried.push(`frames ${desc}: never reached the encoder`);
-      for (let i = 0; i < missing.length; i += BATCH) (seq ? queues[0] : queue).push({ id: -1, frames: missing.slice(i, i + BATCH), attempts: 1 });
+    try {
+      for (let round = 0; ; round++) {
+        await Promise.race([Promise.all(session.pages.map((_, w) => runWorker(w))), failed]);
+        if (fatal) throw fatal;
+        await Promise.race([chain, failed]);
+        if (next >= to) break;
+        const missing: number[] = [];
+        for (let f = next; f < to; f++) if (!pending.has(f)) missing.push(f);
+        const desc = frameRanges(missing);
+        const seen = session.server.sinkEvents.filter((s) => missing.includes(parseInt(s.key, 10))).map((s) => `frame ${s.key}: ${s.message}`);
+        if (round >= 2) throw new Error(`render failed: ${missing.length} frame(s) never reached the encoder (${desc}) although the render pages reported them as sent${seen.length ? `; server side: ${seen.slice(-3).join('; ')}` : ''}`);
+        err(`warning: ${missing.length} frame(s) never reached the encoder (${desc}) — rendering them again`);
+        retried.push(`frames ${desc}: never reached the encoder`);
+        for (let i = 0; i < missing.length; i += BATCH) (seq ? queues[0] : queue).push({ id: -1, frames: missing.slice(i, i + BATCH), attempts: 1 });
+      }
+    } finally {
+      clearInterval(dog);
     }
     mark('all frames written');
     if (process.env.AVE_PROFILE) {
@@ -291,7 +371,8 @@ export async function renderCmd(argv: string[]): Promise<number> {
     throw e;
   } finally {
     const tc = Date.now();
-    await session.closeFast();
+    // bounded: closing a browser whose page stopped responding must not keep the command from ending
+    await withTimeout(session.closeFast(), 20_000, 'closing the render browsers took over 20 s').catch((e) => err(`warning: ${(e as Error).message}`));
     mark(`closed (${Date.now() - tc}ms)`);
   }
   for (const e of session.pageErrors) err(`warning: ${e}`);
@@ -339,6 +420,46 @@ interface Job {
   attempts: number;
 }
 
+/** The start of the message of a batch the render page did not finish in time (see classifyPageError). */
+const HANG = '[ave:hang] ';
+
+/** `p`, or a rejection with `message` after `ms` (the promise itself is left to settle on its own). */
+function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<never>((_, reject) => (t = setTimeout(() => reject(new Error(message)), ms)))]).finally(() => clearTimeout(t));
+}
+
+/**
+ * Test hook (test/render-faults.test.ts): AVE_TEST_RENDER_FAULT="<kind>@<frame>" makes a render page fail while the
+ * batch with that frame renders, the way a real one can — "crash": its renderer crashes (Chrome's "Target crashed");
+ * "crash-all": every page's renderer at once; "hang": its main thread never returns; "stuck": "hang" at every attempt
+ * of that batch (it never renders); "browser": its whole browser process crashes. Not for use outside the tests.
+ */
+function testFault(): { kind: string; frame: number; done: boolean } | null {
+  const m = /^(crash|crash-all|hang|stuck|browser)@(\d+)$/.exec(process.env.AVE_TEST_RENDER_FAULT ?? '');
+  return m ? { kind: m[1], frame: parseInt(m[2], 10), done: false } : null;
+}
+
+async function injectFault(session: Awaited<ReturnType<typeof openSession>>, kind: string, w: number): Promise<void> {
+  const targets = kind === 'crash-all' ? session.pages.map((_, i) => i) : [w];
+  err(`test: ${kind} in worker ${targets.map((i) => i + 1).join(', ')}`);
+  for (const i of targets) {
+    const page = session.pages[i];
+    try {
+      if (kind === 'browser') {
+        const cdp = await page.context().browser()!.newBrowserCDPSession();
+        void cdp.send('Browser.crash' as any).catch(() => {});
+        continue;
+      }
+      const cdp = await page.context().newCDPSession(page);
+      if (kind === 'hang') void cdp.send('Runtime.evaluate', { expression: 'setTimeout(() => { for (;;) {} }, 0)' }).catch(() => {});
+      else void cdp.send('Page.crash').catch(() => {});
+    } catch {
+      /* the page went already */
+    }
+  }
+}
+
 /** "400–434, 440" for a sorted list of frame numbers. */
 export function frameRanges(frames: number[]): string {
   const out: string[] = [];
@@ -362,6 +483,8 @@ export function classifyPageError(
   sinkEvents: ReadonlyArray<{ key: string; message: string }> = [],
 ): { kind: string; retriable: boolean; frame?: number; message: string } {
   const raw = String((e as Error)?.message ?? e).replace(/^(?:page|frame)\.evaluate: (?:Error: )?/, '');
+  // a batch the page did not finish in time (the CLI's own timeout): rendered again in a new browser
+  if (raw.startsWith(HANG)) return { kind: 'hang', retriable: true, message: raw.slice(HANG.length) };
   const m = /\[ave:(\w+):(retry|fatal):([^\]]*)\] ?/.exec(raw);
   if (m) {
     const frame = /^\d+$/.test(m[3]) ? parseInt(m[3], 10) : undefined;

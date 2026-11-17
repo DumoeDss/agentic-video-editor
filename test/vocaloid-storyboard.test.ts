@@ -358,3 +358,32 @@ test('storyboard apply: a daylight palette has no stars — its own particles (a
   assert.equal(parts.length, sbf.shots.filter((x: any) => x.particles === 'open').length, `none in the calm parts (${calm})`);
   for (const c of lyr(f)) assert.ok(c.deny?.includes('@stars'), 'the engine\'s stars off');
 });
+
+test('storyboard check: "one film" is a FAIL with what ave said when ave lyric fonts gives no answer (never a pass by silence, never a hint to set AVE_CMD)', { skip: !fs.existsSync(path.resolve('ave.mjs')) && 'no ave', timeout: 600000 }, () => {
+  const dir = setup({ lines: [] });
+  // a picture and a song for the film
+  fs.writeFileSync(path.join(dir, 'sky.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1350"><rect width="2400" height="1350" fill="#203050"/><rect x="0" y="900" width="2400" height="450" fill="#101820"/></svg>');
+  fs.mkdirSync(path.join(dir, 'media'));
+  const ff = spawnSync(process.env.AVE_FFMPEG || 'ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '34', path.join(dir, 'media', 'song.mp3')], { windowsHide: true });
+  assert.equal(ff.status, 0, String(ff.stderr));
+  // a beat grid (the choruses pulse on the downbeats)
+  const fj = path.join(dir, 'film.json');
+  fs.writeFileSync(fj, JSON.stringify({ ...readJ(fj), bpm: 120 }));
+  assert.equal(sb(dir, 'fill', 'storyboard.json').status, 0);
+  const a = sb(dir, 'apply', 'storyboard.json', 'film.json');
+  assert.equal(a.status, 0, a.stderr + a.stdout);
+  // ave, except "lyric fonts", which fails the way it did when another ave version rewrote the engine's entry
+  const wrapper = path.join(dir, 'ave-wrapper.mjs');
+  fs.writeFileSync(
+    wrapper,
+    `import { spawnSync } from 'node:child_process';\n` +
+      `const a = process.argv.slice(2);\n` +
+      `if (a[0] === 'lyric' && a[1] === 'fonts') { process.stderr.write('error: TypeError: (intermediate value).fonts is not a function' + String.fromCharCode(10)); process.exit(3); }\n` +
+      `const r = spawnSync(process.execPath, [${JSON.stringify(path.resolve('ave.mjs'))}, ...a], { stdio: 'inherit' });\n` +
+      `process.exit(r.status ?? 1);\n`,
+  );
+  const r = spawnSync(process.execPath, [SCRIPT, 'check', 'film.json', '--storyboard', 'storyboard.json', '--no-words'], { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...process.env, AVE_CMD: `${process.execPath} ${wrapper}` } });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /FAIL {2}one film: one type voice, one look, one set of colours: could not be measured: ave lyric fonts film\.json exited with 3: error: TypeError: \(intermediate value\)\.fonts is not a function/, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /gave no answer|set AVE_CMD/);
+});

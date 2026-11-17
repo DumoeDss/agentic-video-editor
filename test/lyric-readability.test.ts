@@ -51,6 +51,25 @@ test('the judge: characters not drawn, faint, covered, outside the frame, other 
   assert.match(r[0].message, /drawn 2 times, 1 copy of about their size fainter \(rows that do not read\)/);
 });
 
+test('the judge: a caption is a note; a condensed glyph (tall, narrow) reads; squashed characters and a double image do not', () => {
+  const text = 'あいうえおか';
+  const ok = [...text].map((c, i) => g(c, 100 + i * 45, 100));
+  const kinds = (gs: ProbeGlyph[]) => judgeFrame(frame(text, gs), 640, 360).map((p) => p.kind);
+  // a small caption of the line in a corner (v6 #58: a legend under a card): a note, not a problem
+  const caption = [...text].map((c, i) => g(c, 590 + (i % 2) * 6, 300 + Math.floor(i / 2) * 9, { size: 5.4, a: 0.9, vis: 0.3 }));
+  assert.deepEqual(kinds([...ok, ...caption]), ['repeat']);
+  // condensed: drawn 2.3 times as tall as wide — reads
+  assert.deepEqual(kinds(ok.map((x) => ({ ...x, sy: x.size * 2.3 }))), []);
+  // pressed to under half their height (an entrance flattening them): 2 of 6 squashed
+  const flat = kinds(ok.map((x, i) => (i < 2 ? { ...x, sy: x.size * 0.4 } : { ...x, sy: x.size })));
+  assert.deepEqual(flat, ['squashed']);
+  // as big and as opaque, 14 % of a character off, over half the line (v6 #50): a double image
+  const twice = [...ok, ...ok.slice(3).map((x) => ({ ...x, x: x.x + 0.14 * x.size }))];
+  assert.deepEqual(kinds(twice).filter((k) => k !== 'repeat'), ['doubled']);
+  // 9 % off (a layout drawing the halves of each glyph apart): reads
+  assert.deepEqual(kinds([...ok, ...ok.map((x) => ({ ...x, x: x.x + 0.09 * x.size }))]).filter((k) => k !== 'repeat'), []);
+});
+
 test('"allow" entries scoped to a category: "enter:@readable" keeps the readable entrances only, other categories as they are', { skip }, async () => {
   const f = path.join(dir(), 'film.json');
   const lyrics = ['[00:00.40]夜の街に灯りがともる', '[00:04.40]風が少しだけ冷たい夜に', '[00:08.40]明日の色を'].join('\n');

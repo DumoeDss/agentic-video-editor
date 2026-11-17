@@ -20,6 +20,7 @@ import { openSession } from '../src/cli/session.ts';
 import { allClips } from '../src/core/resolve.ts';
 import { fieldOf, type CatKey } from '../src/core/lyric-parts.ts';
 import { judgeFrame, probeSize, type ProbeFrame, type Problem } from '../src/server/lyric-readability.ts';
+import { lyricProbe } from '../src/cli/commands/lyric-check.ts';
 
 const { values } = parseArgs({ options: { cats: { type: 'string' }, look: { type: 'string' }, limit: { type: 'string' }, o: { type: 'string' } } });
 const CATS = (values.cats ?? 'enter,exit,hold,decor,effect,transition,layout').split(',') as CatKey[];
@@ -82,7 +83,7 @@ for (const k of CATS) {
       session.pages.map(async (page) => {
         while (next < chunks.length) {
           const ch = chunks[next++];
-          const r: ProbeFrame[] = await page.evaluate(async (o: any) => (await import(o.url)).readability({ params: o.params, times: o.times, width: o.w, height: o.h }), { url, params: c.props.params, times: ch.map((i) => want[i].t), w, h });
+          const r = await lyricProbe<ProbeFrame[]>(page, url, 'readability', { params: c.props.params, times: ch.map((i) => want[i].t), width: w, height: h });
           ch.forEach((i, j) => (frames[i] = r[j]));
           process.stderr.write(`\r${k}: ${frames.filter(Boolean).length}/${want.length}`);
         }

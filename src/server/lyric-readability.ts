@@ -9,7 +9,9 @@ export interface ProbeGlyph {
   ch: string;
   x: number;
   y: number;
+  /** its size across (the em along its baseline) and down (sy: another when the glyph is condensed or stretched) */
   size: number;
+  sy?: number;
   angle: number;
   a: number;
   vis: number;
@@ -24,7 +26,7 @@ export interface ProbeFrame {
   logged: number;
 }
 
-export type ProblemKind = 'gone' | 'missing' | 'outside' | 'covered' | 'faint' | 'order' | 'repeat' | 'other' | 'small';
+export type ProblemKind = 'gone' | 'missing' | 'outside' | 'covered' | 'faint' | 'order' | 'repeat' | 'other' | 'small' | 'doubled' | 'squashed';
 
 export interface Problem {
   kind: ProblemKind;
@@ -182,6 +184,13 @@ export function judgeFrame(f: ProbeFrame, width: number, height: number): Proble
   if (outside) out.push({ kind: 'outside', message: `${outside} of ${n} characters outside the frame` });
   if (covered) out.push({ kind: 'covered', message: `${covered} of ${n} characters covered, or broken into pieces elsewhere (their boxes do not change without the words)` });
   const vis = main.filter((g): g is ProbeGlyph => shown(g));
+  // squashed: a character pressed to under half its width in height, or pulled to over 3.5 times (a condensed layout
+  // draws them about 2–3 times taller than wide: that reads)
+  const flat = vis.filter((g) => g.sy !== undefined && g.size > 0 && (g.sy / g.size < 0.5 || g.sy / g.size > 3.5));
+  if (flat.length && flat.length >= n / 3) {
+    const r = flat.map((g) => (g.sy as number) / g.size);
+    out.push({ kind: 'squashed', message: `${flat.length} of ${n} characters squashed (height ${Math.round(Math.min(...r) * 100)}${r.length > 1 ? `–${Math.round(Math.max(...r) * 100)}` : ''} % of their width)` });
+  }
   if (vis.length >= 3) {
     const o = orderFit(vis);
     if (o.fit < 0.75) out.push({ kind: 'order', message: `characters out of reading order (${o.steps - Math.round(o.fit * o.steps)} of ${o.steps} steps from one character to the next go back or land on the same spot)` });
@@ -191,6 +200,23 @@ export function judgeFrame(f: ProbeFrame, width: number, height: number): Proble
   // the line drawn again: copies besides the one a viewer reads — of about its size and fainter, they are rows that do
   // not read (a layout that repeats the line, a hold that trails it); smaller ones are captions of it
   const copies = copiesOf(want, gs).slice(1);
+  // a copy as opaque and as big, laid over the words a little shifted (by 12–60 % of a character): the characters
+  // print over themselves — a double image that does not read (an entrance or a hold that doubles the line). Exactly on
+  // top of them a copy changes nothing; farther away it is another row (a note above). Under 12 % it is a layout that draws
+  // the halves of each glyph apart (splitHalves, a torn entrance): that reads
+  let doubled = 0;
+  let shift = 0;
+  for (const c of copies)
+    main.forEach((g, k) => {
+      const h = c[k];
+      if (!g || !h || !shown(g) || !shown(h) || Math.abs(h.size / g.size - 1) > 0.15) return;
+      const dist = Math.hypot(h.x - g.x, h.y - g.y) / g.size;
+      if (dist >= 0.12 && dist <= 0.6) {
+        doubled++;
+        shift = Math.max(shift, dist);
+      }
+    });
+  if (doubled >= Math.max(2, n / 3)) out.push({ kind: 'doubled', message: `${doubled} characters drawn twice over themselves, shifted by up to ${Math.round(shift * 100)} % of a character (a double image)` });
   if (copies.length) {
     const sum = (c: Array<ProbeGlyph | null>) => c.reduce((s2, g) => s2 + strength(g), 0);
     const sizeOf = (c: Array<ProbeGlyph | null>) => median(c.filter((g): g is ProbeGlyph => !!g).map((g) => g.size));

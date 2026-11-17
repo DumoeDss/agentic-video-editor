@@ -170,6 +170,11 @@ export async function daemonBrowsers(need: BrowserNeed, n: number): Promise<Brow
   }
 }
 
+/** A leased browser that stopped responding: the daemon ends its process and drops it from its pool. */
+export async function discardBrowser(l: BrowserLease, endpoint: string): Promise<void> {
+  await post(l.port, '/discard', { endpoint }, 5000).catch(() => {});
+}
+
 export async function releaseBrowsers(l: BrowserLease): Promise<void> {
   await post(l.port, '/release', { lease: l.lease }, 3000).catch(() => {});
 }

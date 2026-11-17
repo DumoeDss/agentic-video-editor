@@ -18,6 +18,7 @@ import { openSession } from '../src/cli/session.ts';
 import { allClips } from '../src/core/resolve.ts';
 import { fieldOf, type CatKey } from '../src/core/lyric-parts.ts';
 import { probeSize } from '../src/server/lyric-readability.ts';
+import { lyricProbe } from '../src/cli/commands/lyric-check.ts';
 import { countedFamilies, familiesOf, type FontFrame } from '../src/server/lyric-fonts.ts';
 
 const { values } = parseArgs({ options: { roles: { type: 'string' }, cats: { type: 'string' }, look: { type: 'string' }, seed: { type: 'string' }, limit: { type: 'string' }, o: { type: 'string' } } });
@@ -88,7 +89,7 @@ for (const k of CATS) {
       session.pages.map(async (page) => {
         while (next < chunks.length) {
           const ch = chunks[next++];
-          const r: FontFrame[] = await page.evaluate(async (o: any) => (await import(o.url)).fonts({ params: o.params, times: o.times, width: o.w, height: o.h }), { url, params: c.props.params, times: ch.map((i) => want[i].t), w, h });
+          const r = await lyricProbe<FontFrame[]>(page, url, 'fonts', { params: c.props.params, times: ch.map((i) => want[i].t), width: w, height: h });
           ch.forEach((i, j) => (frames[i] = r[j]));
           process.stderr.write(`\r${k}: ${frames.filter(Boolean).length}/${want.length}`);
         }

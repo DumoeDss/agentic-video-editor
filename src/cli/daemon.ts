@@ -235,6 +235,21 @@ export async function daemonMain(): Promise<number> {
         void prewarm(need, Math.max(1, Math.min(POOL_PER_KIND, n))).then(() => log(`prewarmed ${n} render browser(s) [${need.key}]`));
         return;
       }
+      if (req.url === '/discard') {
+        // a render found this warm browser not responding (its page or the whole browser): its process is ended and
+        // it leaves the pool, never handed out again
+        const { endpoint } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const b = pool.find((x) => x.server.wsEndpoint() === endpoint);
+        if (b) {
+          b.gone = true;
+          pool.splice(pool.indexOf(b), 1);
+          void b.server.kill().catch(() => {});
+          log(`discarded a render browser that stopped responding [${b.kind}]`);
+        }
+        lastActivity = Date.now();
+        reply({ ok: true, discarded: !!b });
+        return;
+      }
       if (req.url === '/release') {
         const { lease: id } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         release(id);

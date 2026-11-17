@@ -298,6 +298,9 @@ export async function lyricTryCmd(argv: string[]): Promise<number> {
     Object.assign(tryClip, { id: 'try', type: 'lyricMotion', start: 0, end: total, look, mode, lyrics, lines: entries, unify: false });
     // other fonts to compare: the look's own (--font-roles look), or roles given here
     const fr = values['font-roles'];
+    // comparing looks with the clip's pinned fonts compares only their colours, textures and leanings
+    if (values.look && values.look !== raw.look && raw.fontRoles && !fr && !values.json)
+      err(`note: the clip pins its fonts ("fontRoles"): --look ${values.look} is drawn with those, in its colours — --font-roles look shows ${values.look}'s own fonts (to compare looks)`);
     if (fr === 'look') delete tryClip.fontRoles;
     else if (fr) tryClip.fontRoles = Object.fromEntries(fr.split(',').map((x) => x.split('=').map((y) => y.trim())).filter((x) => x.length === 2 && x[0] && x[1]));
     const tp = {

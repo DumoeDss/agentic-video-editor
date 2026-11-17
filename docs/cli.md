@@ -427,7 +427,7 @@ the frame?), kept pixels that still look like the key. `--preview`: the result o
 
 ```
 ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t]
-                    [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json] [-q]
+                    [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--stall s] [--json] [-q]
 ```
 - H.264 (yuv420p, BT.709, `+faststart`) + AAC 48 kHz stereo. Projects without audio get a silent track (`--no-audio` for none).
 - `--preview`: half resolution, x264 `ultrafast`, CRF 28, AAC 128k — a fast draft.
@@ -459,9 +459,17 @@ ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to 
 after a crashed render page (a new page/Chrome is started). Errors that would repeat — a module that
 throws, a WebGL context that is lost again right after re-initializing, the encoder stopping — end the
 render at once (and no half-written mp4 is left). Frames a page reported as sent but the encoder never
-got are rendered again too. The message says which worker and frame, which side failed and why:
+got are rendered again too. A page that **stops responding** (its main thread frozen, a browser that went
+silent after a crash, out of memory) is not waited for: a batch with a frame the encoder could take now that
+has not arrived after half the stall limit is rendered again in a new browser (a warm one of the daemon is
+dropped from its pool); and when no frame reaches the encoder for `--stall` seconds (default 180, 300
+before the first frame; `AVE_RENDER_STALL`) the render stops with an error naming the frame it waits for
+and what each worker is doing — it never waits for ever. The message says which worker and frame, which
+side failed and why:
 
 ```
+warning: worker 2 of 4, frame 1944 (batch 1944–1951): the render page did not deliver frame 1945 of frames 1944–1951 in 90 s: it stopped responding — rendering the batch again (attempt 2 of 3)
+error: render stopped: no frame reached the encoder for 181 s — waiting for frame 3912 (02:10.400) at 3912/7477; worker 1: rendering frames 3928–3935 (attempt 2) (95 s); …
 warning: worker 2 of 2, frame 400 (batch 398–405): browser side: could not send frame 400 to the local server after 4 attempts:
   the connection to the local server failed or was cut (TypeError: Failed to fetch); server side: the server cut the connection … — rendering the batch again (attempt 2 of 3)
 error: render failed in worker 1 of 1, frame 20 (batch 16–23): module clip "scene" (E:\…\heavy.mjs): the WebGL context was lost at

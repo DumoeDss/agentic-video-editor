@@ -88,6 +88,32 @@ export async function bundleModule(absPath: string): Promise<ModuleBundle> {
   const dir = path.dirname(key);
   const outfile = path.join(dir, '__ave_module.js');
   const pending = (async () => {
+    for (let attempt = 0; ; attempt++) {
+      const started = Date.now();
+      const b = await buildOnce(key, dir, outfile);
+      // a file written while esbuild read it: the bundle may hold its older or half-written content under the
+      // signature of the new one, and the caches (memory, disk) would keep it until the file changes again — build again
+      const written = b.inputs.some(([f]) => {
+        try {
+          return fs.statSync(f).mtimeMs >= started - 2;
+        } catch {
+          return true;
+        }
+      });
+      if (written && attempt < 3) continue;
+      memo.set(key, { bundle: b, inputs: b.inputs });
+      storeBundle(b);
+      return b;
+    }
+  })();
+  // while building, concurrent callers share the build (the entry is replaced when it settles)
+  memo.set(key, { inputs: [], pending });
+  return pending;
+}
+
+/** One esbuild run of a module (a failure is remembered in the memo until one of the files involved changes). */
+async function buildOnce(key: string, dir: string, outfile: string): Promise<ModuleBundle> {
+  {
     let r: esbuild.BuildResult & { metafile: esbuild.Metafile; outputFiles: esbuild.OutputFile[] };
     try {
       r = (await esbuild.build({
@@ -135,13 +161,8 @@ export async function bundleModule(absPath: string): Promise<ModuleBundle> {
       deps: inputs.filter((f) => !/[\\/]node_modules[\\/]/.test(f)),
       inputs: inputSigs,
     };
-    memo.set(key, { bundle, inputs: inputSigs });
-    storeBundle(bundle);
     return bundle;
-  })();
-  // while building, concurrent callers share the build (the entry is replaced when it settles)
-  memo.set(key, { inputs: [], pending });
-  return pending;
+  }
 }
 
 // ------------------------------------------------------------------ source maps

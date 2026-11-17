@@ -220,7 +220,7 @@ export function resolvePins(
         const f = fieldOf(k);
         const v = src?.[f];
         if (v === undefined) continue;
-        const ids = k === 'decor' ? (Array.isArray(v) ? v : [v]) : [v];
+        const ids = k === 'decor' ? (Array.isArray(v) ? v : v === '' ? [] : [v]) : [v];
         ids.forEach((id: string, j: number) => {
           const p = [...where, f, ...(k === 'decor' && Array.isArray(v) ? [j] : [])];
           const bad = idProblem(J, k, String(id));

@@ -2,7 +2,7 @@
 import type { Browser, Page } from 'playwright-core';
 import { startServer, type AveServer } from '../server/server.ts';
 import { browserNeeds, connectBrowser, killBrowsers, launchBrowser, openRenderPage } from '../server/browser.ts';
-import { daemonBrowsers, prewarmBrowsers, releaseBrowsers } from './daemon-client.ts';
+import { daemonBrowsers, discardBrowser, prewarmBrowsers, releaseBrowsers } from './daemon-client.ts';
 import { ensureFrames, getPtsIndex } from '../server/vframes.ts';
 import { frameIndexAt, frameNeeds } from '../core/timeline.ts';
 import type { LoadResult } from '../server/project-loader.ts';
@@ -13,8 +13,11 @@ export interface Session {
   browsers: Browser[];
   pages: Page[];
   pageErrors: string[];
-  /** Replace worker `i`'s page (after a crash): a new page in its browser, or a new browser if that one is gone. */
-  reopenPage(i: number): Promise<Page>;
+  /**
+   * Replace worker `i`'s page (after a crash): a new page in its browser, or a new browser if that one is gone —
+   * or `newBrowser`: always a new browser, the old one's process ended (a page or browser that stopped responding).
+   */
+  reopenPage(i: number, opts?: { newBrowser?: boolean }): Promise<Page>;
   /** graceful shutdown (Chrome can take ~2 s to exit on Windows) */
   close(): Promise<void>;
   /**
@@ -73,11 +76,24 @@ export async function openSession(load: LoadResult, pageCount = 1, opts: { pool?
     await closeAll();
     throw e;
   }
-  const reopenPage = async (i: number): Promise<Page> => {
-    await pages[i]?.context().close().catch(() => {});
-    if (!browsers[i]?.isConnected()) {
-      await browsers[i]?.close().catch(() => {});
+  const bounded = (p: Promise<unknown> | undefined, ms: number) => Promise.race([p?.catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
+  const reopenPage = async (i: number, o: { newBrowser?: boolean } = {}): Promise<Page> => {
+    if (o.newBrowser || !browsers[i]?.isConnected()) {
+      const old = browsers[i];
+      if (old) {
+        // a browser that stopped answering is never used again: a warm one of the daemon is dropped from its pool
+        // (the daemon ends its process), our own is ended here
+        if (remote.has(old)) {
+          const k = browsers.indexOf(old);
+          if (lease && lease.endpoints[k]) await discardBrowser(lease, lease.endpoints[k]);
+          remote.delete(old);
+        } else if (old.isConnected()) await killBrowsers([old]).catch(() => {});
+        await bounded(old.close(), 5_000);
+      }
       browsers[i] = await launch();
+    } else {
+      // a context of a page that stopped responding may never finish closing: bounded
+      await bounded(pages[i]?.context().close(), 10_000);
     }
     pages[i] = await openRenderPage(browsers[i], server.url, (m) => pageErrors.push(m));
     return pages[i];

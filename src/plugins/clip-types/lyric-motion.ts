@@ -19,8 +19,8 @@ const pinFields = () => ({
   enter: partId.optional(),
   hold: partId.optional(),
   exit: partId.optional(),
-  /** 0–3 decorations ([] = none) */
-  decor: z.union([partId, z.array(partId).max(3)]).optional(),
+  /** 0–3 decorations ([] or "" = none, as \`ave lyric pin … decor=\` writes it) */
+  decor: z.union([z.literal(''), partId, z.array(partId).max(3)]).optional(),
   treatment: partId.optional(),
   background: partId.optional(),
   camera: partId.optional(),

@@ -35,6 +35,28 @@ interface Check {
   notes: string[];
 }
 
+/**
+ * Call a probe of the lyric engine module in a page (readability, fonts): the module the page imports, the method,
+ * its answer. A module without that method is named with what it has — it was built from another version's entry
+ * (src/server/lyric-engine.ts names entries by their content since, so that two versions never share one).
+ */
+export async function lyricProbe<T>(page: import('playwright-core').Page, url: string, method: 'readability' | 'fonts', opts: Record<string, unknown>): Promise<T> {
+  const r = (await page.evaluate(
+    async (o: any) => {
+      const m = await import(o.url);
+      if (typeof m[o.method] !== 'function') return { missing: Object.keys(m) };
+      return { value: await m[o.method](o.opts) };
+    },
+    { url, method, opts },
+  )) as { missing?: string[]; value?: T };
+  if (r.missing)
+    throw new Error(
+      `the lyric engine module the page loaded (${url}) has no "${method}" — it has ${r.missing.join(', ')}: it was built from the entry of another ave version. ` +
+        'Is an older ave still running on the same cache (an editor, ave preview, left open from before an update)? Close it and run this again',
+    );
+  return r.value as T;
+}
+
 export interface ShotMoment {
   x: LineParts;
   k: number;
@@ -94,7 +116,7 @@ export async function lyricCheckCmd(argv: string[]): Promise<number> {
       const off = Number(c.props.offset ?? 0);
       const times = lines.flatMap((y) => [y.mid + off, y.end + off]);
       const url = p.assets[c.asset!].url;
-      const frames: ProbeFrame[] = await page.evaluate(async (o: any) => (await import(o.url)).readability({ params: o.params, times: o.times, width: o.w, height: o.h }), { url, params, times, w, h });
+      const frames = await lyricProbe<ProbeFrame[]>(page, url, 'readability', { params, times, width: w, height: h });
       lines.forEach((y, i) => {
         const fm = frames[2 * i];
         const fe = frames[2 * i + 1];

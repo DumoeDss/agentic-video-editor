@@ -174,7 +174,6 @@ export const ADAPTER = path.join(TOOL_ROOT, 'src', 'web', 'lyric-adapter.ts');
  */
 export function engineEntry(e: Engine): string {
   const dir = path.join(cacheSubdir('lyric-engine'), e.sig);
-  const entry = path.join(dir, 'entry.js');
   const engineFile = path.join(dir, 'engine.js');
   if (!fs.existsSync(engineFile)) {
     fs.mkdirSync(dir, { recursive: true });
@@ -211,14 +210,30 @@ export function engineEntry(e: Engine): string {
     `export const partPreview = (opts) => m.partPreview(opts);\n` +
     `export const readability = (opts) => m.readability(opts);\n` +
     `export const fonts = (opts) => m.fonts(opts);\n`;
-  if (!fs.existsSync(entry) || fs.readFileSync(entry, 'utf8') !== want) fs.writeFileSync(entry, want);
-  return entry;
+  // The entry is named by its content and written once (a temporary file renamed into place), never rewritten: every
+  // ave process running at the same time — another version too (an editor left open from before an update, a daemon,
+  // a second checkout sharing the cache) — bundles exactly the entry it generated. One shared "entry.js" rewritten by
+  // whichever process loaded a project last let a page import a bundle made from another version's entry (without
+  // the export the command calls: "(intermediate value).fonts is not a function"), or from a half-written file.
+  const named = path.join(dir, `entry-${crypto.createHash('sha1').update(want).digest('hex').slice(0, 12)}.js`);
+  if (!fs.existsSync(named)) {
+    const tmp = `${named}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, want);
+    try {
+      fs.renameSync(tmp, named);
+    } catch (e) {
+      // another process renamed the same content into place first
+      fs.rmSync(tmp, { force: true });
+      if (!fs.existsSync(named)) throw e;
+    }
+  }
+  return named;
 }
 
 /** Is this the entry of a lyric engine module (served through lyricBundle)? */
 export function isLyricEntry(p: string): boolean {
   const root = path.join(CACHE_DIR, 'lyric-engine').toLowerCase();
-  return path.basename(p) === 'entry.js' && path.resolve(p).toLowerCase().startsWith(root);
+  return /^entry(-[0-9a-f]+)?\.js$/.test(path.basename(p)) && path.resolve(p).toLowerCase().startsWith(root);
 }
 
 /**

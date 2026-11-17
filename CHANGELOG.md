@@ -43,6 +43,18 @@ without installing).
 
 ### New for agents and scripts
 
+- **A render never waits for ever.** A render page that stops responding (a frozen main thread, a browser silent
+  after a crash) is replaced by a new browser and its batch rendered again; when no frame reaches the encoder for
+  `--stall` seconds (default 180) the render stops with an error naming the frame it waits for and what each worker
+  does. Before, a page that crashed and did not come back left the render waiting with ffmpeg open (seen: 20 minutes
+  at 3890/7477). `ave render --stall s`.
+- **Lyric engine module: one entry per version.** The generated entry of the lyric clips' module is named by its
+  content and written once; it was one shared file that every ave process rewrote — an older ave still running on the
+  same cache (an editor left open from before an update) made pages import a module without the newer exports
+  (`ave lyric fonts`: "(intermediate value).fonts is not a function", now and then). A bundle built while one of
+  its files was being written is built again.
+- `ave lyric check`: a glyph is sampled through its whole transform (a condensed character, drawn twice as tall as
+  wide, was judged covered); squashed characters and a double image (the words over themselves, shifted) are named.
 - **`ave lyric fonts`**: the font families a film's lyric clips really draw — every shot drawn by the engine at its
   middle and before it leaves (its glyph log, and text a part writes on a canvas itself): per family the shots, for the
   lyric or for other text, the HUD's mono face apart; the looks and colours of the clips. `ave fonts --project` lists
@@ -84,6 +96,7 @@ without installing).
 
 ### New in projects
 
+- Lyric motion `"lines"`: `"decor": ""` means no decoration, like `[]` (what `ave lyric pin … decor=` writes).
 - **Lyric motion `"repeats": "same"`**: a line sung again shows exactly what it showed the first time — its shots,
   parts, their parameters, colour scheme and accents — also when the first time is in an earlier clip; a pin on the
   first time holds for the later ones. Without `unify` (which binds this to section palettes, キメ and morphs): the

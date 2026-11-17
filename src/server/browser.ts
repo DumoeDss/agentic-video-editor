@@ -244,7 +244,8 @@ export async function openRenderPage(browser: Browser, baseUrl: string, onError:
     const u = r.url();
     if (!isLocalUrl(u)) onError(`network: blocked/failed: ${u.length > 120 ? u.slice(0, 117) + '…' : u} (${r.failure()?.errorText ?? 'failed'})`);
   });
-  await page.goto(`${baseUrl}/render.html`);
+  // a loaded machine (several renders, other work) can take more than Playwright's default 30 s
+  await page.goto(`${baseUrl}/render.html`, { timeout: 90_000 });
   await page.waitForFunction(() => (window as any).__aveReady === true, null, { timeout: 30000 });
   const init = await page.evaluate(() => (window as any).__ave.init());
   for (const e of init.fontErrors ?? []) onError(e);

@@ -354,10 +354,15 @@ change is covered by something opaque, or its glyph was broken into pieces flown
 characters not drawn (yet / any more), faint (opacity under 0.5), covered, outside the frame, out of reading order
 (each step from one character to the next must go forward — right, down, both, or to the next row / column — after
 turning by the character's own angle), other characters instead (a count-in), too small (under 16 px at 1080 lines).
-Copies of the line around the one that reads (a layout repeating it in faint rows, a trailing hold) are a note. Exit 1
+A character squashed to under half its width in height, or pulled to over 3.5 times (a condensed layout draws them
+2–3 times taller than wide: that reads), and a copy as big and as opaque laid over the words 12–60 % of a character
+off (a double image) are named too. Copies of the line around the one that reads (a layout repeating it in faint rows,
+a trailing hold, a small caption) are a note. The box a glyph is sampled in follows its whole transform (a condensed
+glyph is sampled as tall as it is drawn). Exit 1
 when a shot does not read. `--sheet`: one frame per shot (its middle), labelled with the line; `--all`: every shot;
 `--json`. What it does not see: a picture behind the words (that is `ave layout` / the storyboard check's words-check),
-a blur that keeps the glyph in its box.
+a blur that keeps the glyph in its box, glyphs cut into strips or torn by an effect on the pixels (the glyph log still
+has them whole) — look at the sheet.
 
 ### Trying parts on a line: `ave lyric try`
 
