@@ -1,6 +1,6 @@
 # 分镜表：一首歌的段落 → 取景、光、字
 
-静止系的成败在这一步。一张画要撑四分钟，靠的是**每一段换一个看法**：换取景（同一张大图里的全景 / 中景 / 特写 /
+一张画撑全曲的成败在这一步。一张画要撑四分钟，靠的是**每一段换一个看法**：换取景（同一张大图里的全景 / 中景 / 特写 /
 天空 / 细节）、换光（色板随时间走）、换字的分量（主歌克制、副歌放开：版式、字号、动作——字体和颜色全片一套，
 `11-style.md`）。分镜表把这些写成一张小表，脚本把表变成工程。
 
@@ -19,7 +19,7 @@ node <skill>/scripts/storyboard.mjs draft film.json --analysis analysis/song.jso
 ```
 每行是一个镜头（约 8 小节，在段落线上切）。`draft` 按响度和亮度**猜** `part`：前半首通常对，后半首常常错（桥段和
 最后的副歌一样响）。**你必须对照歌词改**。`look` 一列是那个镜头的歌词风格：全片一个（`lyricEngine.look`），`draft` 先写
-模板的 `gold`、明朝三件套、琥珀色（`lyricEngine` 里的 `look` / `fontRoles` / `colors`），第 9 步按歌定（`11-style.md`）。
+模板的 `gold`、明朝三件套、琥珀色（`lyricEngine` 里的 `look` / `fontRoles` / `colors`），`01-still-mv.md` 第 9 步按歌定（`11-style.md`）。
 
 ## 2. 对照歌词改段落（决策点：按下面的规则，不要凭感觉）
 
@@ -147,7 +147,7 @@ ave lyric unpin film.json --all                                                 
 `validate` 的 warning：`look "…" uses fonts that are not available here` 是正常的（引擎的字体本机没装，用 Noto 代替；
 有字体文件可以按提示写 `fontMap`）。其他 warning 要处理。
 
-## 5. 合格标准（第 11 步审片时逐条确认）
+## 5. 合格标准（01 第 11 步审片时逐条确认）
 
 `node <skill>/scripts/storyboard.mjs check film.json --storyboard storyboard.json`：
 ```

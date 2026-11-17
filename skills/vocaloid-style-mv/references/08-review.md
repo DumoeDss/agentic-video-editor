@@ -17,7 +17,7 @@ ave lyric check film.json --sheet out/lines.png > out/lyric-check.txt
 ```
 每个镜头的中点：`node -e "const s=require('./storyboard.json').shots;console.log(s.map(x=>((x.from+x.to)/2).toFixed(1)).join(','))"`
 （`storyboard.json` 是普通 JSON，可以 `require`；film.json 不行，见 SKILL.md 的工具须知）。
-成片之后（必做，第 13 步）：`ave frame out/film.mp4 --every 5 --width 320 --cols 6 -o out/review.png` **打开看**、
+成片之后（必做，`01-still-mv.md` 第 13 步）：`ave frame out/film.mp4 --every 5 --width 320 --cols 6 -o out/review.png` **打开看**、
 `ave check out/film.mp4`（全片闪烁）、`ave audio out/film.mp4`。
 
 ## 2. 清单（可判定的条目；命令给出的数字就是判据）
