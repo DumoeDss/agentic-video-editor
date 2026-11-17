@@ -1991,13 +1991,19 @@ await step('round 8A HTML clips: examples deterministic (ave check), warm == fre
   const hicClip = { id: 'g', type: 'html', src: 'guards.html', start: 0, duration: 2, raster: 'htmlInCanvas' };
   fs.writeFileSync(path.join(dir, 'hic.json'), r8Project([hicClip], { fonts: [font], browser: { features: ['html-in-canvas'] } }));
   fs.writeFileSync(path.join(dir, 'hic-off.json'), r8Project([hicClip], { fonts: [font] }));
+  // with the project's switch: drawn by Chrome's drawElementImage (no fallback warning of either kind)
   const h1 = aveMayFail('frame', path.join(dir, 'hic.json'), '--time', '0.5', '-o', path.join(dir, 'hic.png'), '--no-daemon');
-  assert(h1.code === 0 && !/HTML-in-Canvas is not available/.test(h1.stdout + h1.stderr) && red(pixel(path.join(dir, 'hic.png'), 450, 50)), h1.stdout + h1.stderr);
+  assert(h1.code === 0 && !/drawing with foreignObject instead/.test(h1.stdout + h1.stderr) && red(pixel(path.join(dir, 'hic.png'), 450, 50)), h1.stdout + h1.stderr);
+  // without it: foreignObject and a warning that names the switch — also in a Chrome that has HTML-in-Canvas without
+  // the flag (157 does): the project's switch decides, so the same project draws the same way in every Chrome
   const h2 = aveMayFail('frame', path.join(dir, 'hic-off.json'), '--time', '0.5', '-o', path.join(dir, 'hic-off.png'), '--no-daemon');
-  assert(h2.code === 0 && /HTML-in-Canvas is not available in this browser .* drawing with foreignObject instead/.test(h2.stdout + h2.stderr), h2.stdout + h2.stderr);
+  assert(h2.code === 0 && /HTML-in-Canvas is not enabled for this project \(add "browser": \{"features": \["html-in-canvas"\]\}\); drawing with foreignObject instead/.test(h2.stdout + h2.stderr) && red(pixel(path.join(dir, 'hic-off.png'), 450, 50)), h2.stdout + h2.stderr);
+  // with the switch, in a browser without HTML-in-Canvas (the API switched off): the fallback still draws
+  const h3 = runEnv({ AVE_CHROME_ARGS: '--disable-blink-features=CanvasDrawElement' }, 'frame', path.join(dir, 'hic.json'), '--time', '0.5', '-o', path.join(dir, 'hic-none.png'), '--no-daemon');
+  assert(h3.code === 0 && /HTML-in-Canvas is not available in this browser .* drawing with foreignObject instead/.test(h3.out) && red(pixel(path.join(dir, 'hic-none.png'), 450, 50)), h3.out);
   const hc = aveMayFail('check', path.join(dir, 'hic.json'), '--frames', '12');
   assert(hc.code === 0, hc.stdout + hc.stderr);
-  lines.push('HTML-in-Canvas: with "browser": {"features": ["html-in-canvas"]} drawn by Chrome (drawElementImage, CPU canvas), ave check ok; without the feature: foreignObject + warning');
+  lines.push('HTML-in-Canvas: with "browser": {"features": ["html-in-canvas"]} drawn by Chrome (drawElementImage, CPU canvas; the markup picked by what the browser has), ave check ok; without the feature: foreignObject + warning (also where Chrome has it without the flag); a browser without it (CanvasDrawElement off): foreignObject + warning');
 
   // GSAP switched off: clear error for clips that need it, everything else works; GSAP never bundled
   const off = runEnv({ AVE_GSAP: 'off' }, 'validate', path.join(dir, 'guards.json'));
@@ -2044,13 +2050,17 @@ await step('round 8B module infrastructure: MIME types, AVE_CHROME_ARGS / browse
   proj('plain.json', 'plain.mjs');
   const c1 = aveMayFail('frame', path.join(dir, 'cpu.json'), '--time', '0.5', '-o', path.join(dir, 'cpu.png'), '--no-daemon');
   const o1 = c1.stdout + c1.stderr;
-  assert(/wrf=true/.test(o1) && /fonts=Poppins/.test(o1) && /drawElement=false/.test(o1), o1);
+  assert(/wrf=true/.test(o1) && /fonts=Poppins/.test(o1) && /drawElement=(true|false)/.test(o1), o1);
+  // HTML-in-Canvas in this Chrome without any flag: absent before Chrome 157, present in 157 — read, not assumed
+  const hicDefault = /drawElement=true/.test(o1);
   const c2 = aveMayFail('frame', path.join(dir, 'plain.json'), '--time', '0.5', '-o', path.join(dir, 'plain.png'), '--no-daemon');
   assert(/wrf=false/.test(c2.stdout + c2.stderr), c2.stdout + c2.stderr);
   lines.push('canvas2d = "cpu": new 2D canvases get willReadFrequently (without it: not); ctx.fonts lists the fontMap family "Poppins"; ctx.warn messages printed as warnings');
-  const c3 = runEnv({ AVE_CHROME_ARGS: '--enable-blink-features=CanvasDrawElement' }, 'frame', path.join(dir, 'plain.json'), '--time', '0.5', '-o', path.join(dir, 'args.png'), '--no-daemon');
-  assert(/drawElement=true/.test(c3.out), c3.out);
-  lines.push('AVE_CHROME_ARGS=--enable-blink-features=CanvasDrawElement reaches the headless Chrome (drawElementImage present; absent by default)');
+  // AVE_CHROME_ARGS reaches the headless Chrome: a flag that turns the default around shows in the page
+  const flip = hicDefault ? '--disable-blink-features=CanvasDrawElement' : '--enable-blink-features=CanvasDrawElement';
+  const c3 = runEnv({ AVE_CHROME_ARGS: flip }, 'frame', path.join(dir, 'plain.json'), '--time', '0.5', '-o', path.join(dir, 'args.png'), '--no-daemon');
+  assert(new RegExp(`drawElement=${!hicDefault}`).test(c3.out), c3.out);
+  lines.push(`AVE_CHROME_ARGS=${flip} reaches the headless Chrome (drawElementImage ${hicDefault ? 'present by default, absent with it' : 'absent by default, present with it'})`);
   // requires
   mod('req.mjs', `export const requires = ['html-in-canvas'];\n${probe}`);
   proj('req.json', 'req.mjs');

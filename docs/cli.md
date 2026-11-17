@@ -25,6 +25,8 @@ ave doctor [--json] [--no-browser]
 ```
 Checks Node (≥ 22.18), the npm packages, ffmpeg and ffprobe (and the H.264 / AAC encoders `render` needs),
 starts a headless Chrome/Edge (version, start time) and reads its WebGL renderer (hardware or software),
+whether HTML-in-Canvas works for projects that enable it (a red element drawn with `drawElementImage` and read
+back; which markup this Chrome takes, and whether it has the API without the flag),
 the free space where the cache and the temp files go and on the system drive (`FAIL` below 0.5 GB, `WARN`
 below 5 GB for the cache / 2 GB for temp / 3 GB on the system drive — with what to do: free space,
 `AVE_CACHE_DIR`, `AVE_TMP_DIR`, `ave cache limit`), the optional parts (GSAP driver on/off, the lyric
@@ -34,7 +36,7 @@ image-generator CLI on PATH — reported as `optional:`, never a failure; ave ne
 whether the example media are generated, the
 preview port 4870 and the render daemon. Then **works here**: which commands and features this machine
 can run (`validate…`, `probe/audio/beats`, `frame/layout/preview`, `render`, fast GPU effects, HTML clips
-with GSAP, lyric motion clips). Exit 1 when something required is missing. `--no-browser` skips starting
+with GSAP, HTML clips with HTML-in-Canvas, lyric motion clips). Exit 1 when something required is missing. `--no-browser` skips starting
 Chrome (faster; the picture features are then `?`). `--json`: `{ ok, version, commit, …, checks: [{ id,
 status: ok|warn|fail|info, detail, fix }], features }`.
 

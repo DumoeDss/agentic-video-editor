@@ -193,6 +193,25 @@ test('Chrome flags: features, offline, AVE_CHROME_ARGS — one merged flag per C
   assert.ok(!browserArgs(false).some((a) => /blink-features|host-resolver/.test(a)));
 });
 
+test('HTML-in-Canvas markup by what the browser has: <canvas content="drawable"> + a "drawable" child where the canvas has a "content" property (Chrome 157), else <canvas layoutsubtree>', async () => {
+  const { markForHtmlInCanvas, markupLabel } = await import('../src/web/html-in-canvas.ts');
+  const el = (win: any) => {
+    const attrs: Record<string, string> = {};
+    return { attrs, ownerDocument: { defaultView: win }, setAttribute: (k: string, v: string) => (attrs[k] = v) };
+  };
+  const newer = { HTMLCanvasElement: { prototype: { content: '' } } };
+  let c = el(newer);
+  let child = el(newer);
+  assert.equal(markForHtmlInCanvas(c as any, child as any), 'content');
+  assert.deepEqual([c.attrs, child.attrs], [{ content: 'drawable' }, { drawable: '' }]);
+  const older = { HTMLCanvasElement: { prototype: {} } };
+  c = el(older);
+  child = el(older);
+  assert.equal(markForHtmlInCanvas(c as any, child as any), 'layoutsubtree');
+  assert.deepEqual([c.attrs, child.attrs], [{ layoutsubtree: '' }, {}]);
+  assert.equal(markupLabel('content'), '<canvas content="drawable">');
+});
+
 test('GSAP can be switched off or be missing: clear status, nothing served', () => {
   assert.equal(vendorStatus('gsap'), undefined);
   assert.match(vendorVersion('gsap') ?? '', /^3\./);

@@ -138,6 +138,7 @@ export async function doctorCmd(argv: string[]): Promise<number> {
   // ---- the browser: start it, read its version and WebGL renderer
   let browserOk: boolean | null = null;
   let gpuHardware: boolean | null = null;
+  let hicOk: boolean | null = null;
   if (!values['no-browser']) {
     try {
       const { launchBrowser, webglRenderer, gpuMode } = await import('../../server/browser.ts');
@@ -146,6 +147,8 @@ export async function doctorCmd(argv: string[]): Promise<number> {
       try {
         const page = await (await b.newContext()).newPage();
         const ua: string = await page.evaluate(() => navigator.userAgent);
+        // HTML-in-Canvas without the flag (Chrome 157 has it; earlier ones do not): ave uses it only when a project asks
+        const hicDefault: boolean = await page.evaluate(() => 'drawElementImage' in CanvasRenderingContext2D.prototype);
         const renderer = await webglRenderer(page);
         const name = /Edg\//.test(ua) ? 'Microsoft Edge' : 'Chrome';
         gpuHardware = !/swiftshader|llvmpipe|software|unavailable/i.test(renderer);
@@ -157,6 +160,54 @@ export async function doctorCmd(argv: string[]): Promise<number> {
           detail: `WebGL for GPU effects, transitions and module clips: ${gpuHardware ? 'HARDWARE' : 'software'} — ${renderer} (AVE_GPU=${gpuMode()})`,
           fix: gpuHardware ? undefined : 'GPU effects and module clips work, but slowly (~0.5–1 s per 1080p frame with heavy shaders); a GPU driver or AVE_GPU=hardware makes them fast',
         });
+        // HTML-in-Canvas as a project with "browser": {"features": ["html-in-canvas"]} gets it: the browser started
+        // with that feature, the markup ave's HTML clips use (src/web/html-in-canvas.ts, picked by what the browser
+        // has), a red element drawn with drawElementImage and read back
+        const hb = await launchBrowser({ gpu: false, features: ['html-in-canvas'] });
+        try {
+          const hp = await (await hb.newContext()).newPage();
+          await hp.setContent('<!doctype html><html><body style="margin:0"></body></html>');
+          const { markForHtmlInCanvas, markupLabel } = await import('../../web/html-in-canvas.ts');
+          const r: { ok: boolean; markup: string; detail: string } = await hp.evaluate(async (src: string) => {
+            if (!('drawElementImage' in CanvasRenderingContext2D.prototype) || !('requestPaint' in HTMLCanvasElement.prototype)) return { ok: false, markup: '', detail: 'no drawElementImage / requestPaint' };
+            const mark = (0, eval)(`(${src})`);
+            const c = document.createElement('canvas');
+            c.width = 40;
+            c.height = 20;
+            const child = document.createElement('div');
+            child.style.cssText = 'width:40px;height:20px;background:rgb(255,0,0)';
+            const markup = mark(c, child);
+            c.appendChild(child);
+            document.body.appendChild(c);
+            return await new Promise((resolve) => {
+              const timer = setTimeout(() => resolve({ ok: false, markup, detail: 'no "paint" event in 5 s' }), 5000);
+              (c as any).onpaint = () => {
+                clearTimeout(timer);
+                try {
+                  const g = c.getContext('2d', { willReadFrequently: true }) as any;
+                  g.drawElementImage(child, 0, 0, 40, 20);
+                  const px = g.getImageData(20, 10, 1, 1).data;
+                  resolve({ ok: px[0] > 200 && px[1] < 60 && px[2] < 60, markup, detail: `pixel ${px[0]},${px[1]},${px[2]}` });
+                } catch (e) {
+                  resolve({ ok: false, markup, detail: String((e as Error).message) });
+                }
+              };
+              (c as any).requestPaint();
+            });
+          }, markForHtmlInCanvas.toString());
+          hicOk = r.ok;
+          const how = r.markup ? markupLabel(r.markup as 'content' | 'layoutsubtree') : '';
+          add({
+            id: 'html-in-canvas',
+            status: r.ok ? 'ok' : 'info',
+            detail: r.ok
+              ? `HTML-in-Canvas for HTML clips of projects that enable it: works (${how}; this Chrome has it ${hicDefault ? 'without the flag too' : 'only with the CanvasDrawElement flag, which ave sets for such projects'})`
+              : `HTML-in-Canvas: not available — ${r.detail}${how ? ` (${how})` : ''}`,
+            fix: r.ok ? undefined : 'HTML clips with "raster": "htmlInCanvas" draw with foreignObject instead (a warning says so); everything else works',
+          });
+        } finally {
+          await hb.close();
+        }
       } finally {
         await b.close();
       }
@@ -258,6 +309,7 @@ export async function doctorCmd(argv: string[]): Promise<number> {
     'render to mp4 (+ H.264/AAC encoders)': browserOk === null ? null : pictures && encoders.x264 && encoders.aac,
     'GPU effects, transitions, module clips (fast)': gpuHardware,
     'HTML clips with GSAP': base && !gsapWhy,
+    'HTML clips with HTML-in-Canvas ("browser": {"features": ["html-in-canvas"]})': hicOk,
     'lyric motion clips': !!le.engine,
     'optional: Python + faster-whisper (speech-to-text for scripts of your own; no ave command uses it)': !!py?.modules.faster_whisper,
     'optional: 3D image sequences (Blender)': !!blender,

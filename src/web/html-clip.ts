@@ -9,10 +9,13 @@
 //                  of running CSS/Web Animations written into the clone), serialized into an SVG
 //                  <foreignObject> together with the document's CSS (url()s and the fonts in use
 //                  inlined) and drawn as an image. Works in any Chrome.
-//   htmlInCanvas   Chrome's HTML-in-Canvas: the document is laid out inside <canvas layoutsubtree>
-//                  and painted with drawElementImage() into a CPU (willReadFrequently) canvas. Needs
-//                  Chrome started with the CanvasDrawElement feature ("browser": {"features":
-//                  ["html-in-canvas"]}); falls back to foreignObject (with a warning) without it.
+//   htmlInCanvas   Chrome's HTML-in-Canvas: the document is laid out inside the canvas (<canvas
+//                  content="drawable">, or <canvas layoutsubtree> in earlier Chrome: ./html-in-canvas.ts
+//                  picks by what the browser has) and painted with drawElementImage() into a CPU
+//                  (willReadFrequently) canvas. Only for a project that asks for it ("browser": {"features":
+//                  ["html-in-canvas"]}: Chrome is started with CanvasDrawElement); otherwise, or when the
+//                  browser has no HTML-in-Canvas, foreignObject with a warning — whether Chrome happens to
+//                  have it without the flag (157 does) never changes how a project is drawn.
 import { reg } from '../core/hub.ts';
 import { clamp01, getEasing, isEasingName } from '../core/anim.ts';
 import { hash32 } from '../core/random.ts';
@@ -21,6 +24,7 @@ import { runSeekHooks } from '../plugins/html-drivers/custom.ts';
 import type { HtmlDriverInstance } from '../core/plugin-types.ts';
 import type { HtmlDocInfo, HtmlVarDecl } from '../core/html-doc.ts';
 import type { AssetInfo, RClip, RProject } from '../core/types.ts';
+import { markForHtmlInCanvas, markupLabel, type HtmlInCanvasMarkup } from './html-in-canvas.ts';
 
 /** render() result: the picture did not change since the clip's previous frame (no new raster). */
 export const UNCHANGED = Symbol('ave.html.unchanged');
@@ -129,7 +133,7 @@ export class HtmlClipInstance {
   private css: { key: string; text: string } | null = null;
   private dataUris = new Map<string, Promise<string>>();
   private warned = new Set<string>();
-  private hic: { canvas: HTMLCanvasElement; root: HTMLElement } | null = null;
+  private hic: { canvas: HTMLCanvasElement; root: HTMLElement; markup: HtmlInCanvasMarkup } | null = null;
   readonly info: HtmlDocInfo;
   stats = { initMs: 0, loadMs: 0, fontsMs: 0, scriptsMs: 0, frames: 0, rasters: 0, unchanged: 0, seekMs: 0, cloneMs: 0, cssMs: 0, decodeMs: 0, drawMs: 0 };
 
@@ -209,10 +213,18 @@ export class HtmlClipInstance {
     const W = Math.max(1, Math.round(ctx.boxWidth));
     const H = Math.max(1, Math.round(ctx.boxHeight));
     const driver = String(p.driver ?? 'css');
-    const wantHic = p.raster === 'htmlInCanvas' || (p.raster !== 'foreignObject' && !!this.project.browserFeatures?.includes('html-in-canvas'));
-    const canHic = wantHic && hasDrawElement();
+    const enabled = !!this.project.browserFeatures?.includes('html-in-canvas');
+    const wantHic = p.raster === 'htmlInCanvas' || (p.raster !== 'foreignObject' && enabled);
+    // the project's own switch decides, not the browser: Chrome 157 has HTML-in-Canvas without the flag, earlier ones
+    // do not — a project without the switch is drawn the same way in both
+    const canHic = wantHic && enabled && hasDrawElement();
     if (wantHic && !canHic)
-      this.warn(ctx, `HTML-in-Canvas is not available in this browser (Chrome needs the CanvasDrawElement feature: "browser": {"features": ["html-in-canvas"]}); drawing with foreignObject instead`);
+      this.warn(
+        ctx,
+        enabled
+          ? `HTML-in-Canvas is not available in this browser (Chrome's CanvasDrawElement: drawElementImage); drawing with foreignObject instead`
+          : `HTML-in-Canvas is not enabled for this project (add "browser": {"features": ["html-in-canvas"]}); drawing with foreignObject instead`,
+      );
     this.iframe = document.createElement('iframe');
     this.iframe.tabIndex = -1;
     this.iframe.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;border:0;margin:0;padding:0;background:transparent;${canHic ? '' : 'visibility:hidden;'}`;
@@ -440,19 +452,19 @@ export class HtmlClipInstance {
     }
   }
 
-  /** htmlInCanvas: the body's content goes into <canvas layoutsubtree> (drawElementImage draws a child of the canvas). */
+  /** htmlInCanvas: the body's content goes into the canvas (drawElementImage draws a child of the canvas). */
   private wrapForHtmlInCanvas(W: number, H: number): void {
     const canvas = this.doc.createElement('canvas');
-    canvas.setAttribute('layoutsubtree', '');
     canvas.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;display:block;`;
     const root = this.doc.createElement('div');
     root.id = 'ave-hic-root';
     root.style.cssText = `position:relative;width:${W}px;height:${H}px;overflow:hidden;`;
+    const markup = markForHtmlInCanvas(canvas, root);
     const body = this.doc.body;
     while (body.firstChild) root.appendChild(body.firstChild);
     canvas.appendChild(root);
     body.appendChild(canvas);
-    this.hic = { canvas, root };
+    this.hic = { canvas, root, markup };
   }
 
   async render(ctx: HtmlRenderCtx): Promise<typeof UNCHANGED | undefined> {
@@ -575,7 +587,7 @@ export class HtmlClipInstance {
           g.drawElementImage(root, 0, 0, cw, ch);
           resolve();
         } catch (e) {
-          reject(e);
+          reject(new Error(`HTML-in-Canvas (${markupLabel(this.hic!.markup)}): ${(e as Error).message}`));
         }
       };
       (canvas as any).requestPaint();

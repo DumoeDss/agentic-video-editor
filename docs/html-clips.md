@@ -196,9 +196,13 @@ reading layout in a callback and writing it back.
 | needs | any Chrome | `"browser": {"features": ["html-in-canvas"]}` (Chrome's CanvasDrawElement; started with it by the tool) |
 | how | the body is cloned (images and `<canvas>` contents inlined as data: URIs, values of running CSS/Web Animations written into the clone) and drawn as an SVG `<foreignObject>` image with the document's CSS (url()s and the fonts **in use** inlined) | Chrome paints the document itself (`drawElementImage`) into a CPU canvas |
 | shows | HTML, CSS, SVG, images, 2D/WebGL canvases (as pictures) | everything Chrome paints (incl. animated pseudo-elements) |
-| limits | animations of `::before` / `::after` are not shown (warning); web fonts are embedded in every frame (large CJK fonts make it slow — prefer installed fonts or subsetted files) | experimental Chrome API (may change); the document's body content is placed inside a `<canvas layoutsubtree>` (selectors like `body > .x` do not match) |
+| limits | animations of `::before` / `::after` are not shown (warning); web fonts are embedded in every frame (large CJK fonts make it slow — prefer installed fonts or subsetted files) | experimental Chrome API (may change); the document's body content is placed inside the canvas — `<canvas content="drawable">` with a `drawable` child, or `<canvas layoutsubtree>` in a Chrome from before that rename, picked by what the browser has (selectors like `body > .x` do not match) |
 
-Without the capability a `htmlInCanvas` clip falls back to `foreignObject` with a warning. **The
+A `htmlInCanvas` clip falls back to `foreignObject` with a warning when the project does not enable the feature
+(`HTML-in-Canvas is not enabled for this project …`) or the browser has no HTML-in-Canvas (`… is not available in this
+browser …`). Chrome 157 has HTML-in-Canvas even without the flag; ave still uses it only for projects that enable it,
+so a project is drawn the same way in every Chrome. `ave doctor` says whether it works here and which markup this
+Chrome takes. **The
 preview** runs in your own Chrome, which normally lacks HTML-in-Canvas: for such projects paused
 frames are rendered by the headless renderer (the warm daemon) and shown in the preview — exactly
 the exported frame, ~0.2–0.5 s per new frame — while playback shows the `foreignObject` version.

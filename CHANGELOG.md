@@ -8,6 +8,13 @@ without installing).
 
 ### ⚠ Behaves differently
 
+- **HTML clips: HTML-in-Canvas works in Chrome 157.** Chrome renamed the markup during the API's trial
+  (`<canvas layoutsubtree>` → `<canvas content="drawable">` with a `drawable` child) and refuses the old one; ave
+  picks the markup by what the browser has. Chrome 157 also has the API without the CanvasDrawElement flag: a
+  `"raster": "htmlInCanvas"` clip of a project that does not enable `"browser": {"features": ["html-in-canvas"]}` is
+  still drawn with `foreignObject` (warning: `… is not enabled for this project …`), so a project draws the same in
+  every Chrome. `ave doctor` reports whether HTML-in-Canvas works and with which markup.
+
 - **Lyric motion: a pin changes its line, nothing else.** A pin of a line's parts (`ave lyric pin`) could change
   other lines in later clips with `"repeats": "same"` (the lock of a line sung again held what the pin showed, and a
   lock steers what the engine draws after it): measured on a film of 21 clips, two pins changed 7 other lines. The
