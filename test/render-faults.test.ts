@@ -39,8 +39,9 @@ function render(file: string, out: string, fault: string, extra: string[] = []):
     let text = '';
     p.stdout.on('data', (d) => (text += d));
     p.stderr.on('data', (d) => (text += d));
-    // a render that hangs is the failure this test is about: never wait for it longer than this
-    const kill = setTimeout(() => p.kill(), 240_000);
+    // a render that hangs is the failure this test is about: never wait for it longer than this (a crash test renders
+    // its 120 frames at 1–4 fps when the machine is busy with other renders: 240 s was not enough there)
+    const kill = setTimeout(() => p.kill(), 420_000);
     p.on('close', (code) => {
       clearTimeout(kill);
       resolve({ code, text, secs: (Date.now() - t0) / 1000 });
@@ -53,7 +54,7 @@ test('the CLI\'s own batch timeout is a retriable "hang"; a crashed page a retri
   assert.equal(classifyPageError(new Error('page.evaluate: Target crashed')).kind, 'crash');
 });
 
-test('render: a render page that crashes is opened again and its frames rendered again', { timeout: 300_000 }, async () => {
+test('render: a render page that crashes is opened again and its frames rendered again', { timeout: 480_000 }, async () => {
   const d = dir();
   const r = await render(project(d), path.join(d, 'crash.mp4'), 'crash@40');
   assert.equal(r.code, 0, r.text);
@@ -62,7 +63,7 @@ test('render: a render page that crashes is opened again and its frames rendered
   assert.ok(fs.statSync(path.join(d, 'crash.mp4')).size > 1000);
 });
 
-test('render: a render page that stops responding is replaced (a new browser) and its frames rendered again', { timeout: 300_000 }, async () => {
+test('render: a render page that stops responding is replaced (a new browser) and its frames rendered again', { timeout: 480_000 }, async () => {
   const d = dir();
   const r = await render(project(d), path.join(d, 'hang.mp4'), 'hang@40', ['--stall', '30']);
   assert.equal(r.code, 0, r.text);
@@ -70,7 +71,7 @@ test('render: a render page that stops responding is replaced (a new browser) an
   assert.ok(fs.statSync(path.join(d, 'hang.mp4')).size > 1000);
 });
 
-test('render: a batch that never renders ends the render with an error naming the frame — no hang, no half-written file', { timeout: 300_000 }, async () => {
+test('render: a batch that never renders ends the render with an error naming the frame — no hang, no half-written file', { timeout: 480_000 }, async () => {
   const d = dir();
   const out = path.join(d, 'stuck.mp4');
   const r = await render(project(d), out, 'stuck@40', ['--stall', '20']);
@@ -80,6 +81,6 @@ test('render: a batch that never renders ends the render with an error naming th
   // limit), or a frame of the other worker waited 20 s for it
   assert.match(r.text, /error: render (failed in worker \d of 2, frame \d+ \(batch 40–47\), after 2 retries: the render page did not deliver frame 4\d|stopped: no frame reached the encoder for \d+ s — waiting for frame 4\d|failed in worker \d of 2, .*waited 20 s for frame 4\d, which never arrived)/);
   // (the time it takes is three attempts, each with a new browser: 60–160 s, the longer when the whole test suite runs
-  // beside it; that it ended by itself, before the 240 s kill above, is the point)
+  // beside it; that it ended by itself, before the 420 s kill above, is the point)
   assert.equal(fs.existsSync(out), false, 'no half-written mp4');
 });
