@@ -2,16 +2,36 @@
 // again and its batch rendered again; a page whose batch does not come back in time is replaced by a new browser; a
 // batch that never renders ends the render with an error that names the frame, within the stall limit. The faults are
 // made in the real pages (src/cli/commands/render.ts, AVE_TEST_RENDER_FAULT: Chrome's own Page.crash, a main thread
-// that never returns).
+// that never returns). A page whose script never returns leaves no renderer process behind (on Windows such a renderer
+// outlived its browser and kept a CPU core busy for hours: src/server/browser.ts, killBrowsers).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { TMP_DIR } from '../src/server/paths.ts';
 import { classifyPageError } from '../src/cli/commands/render.ts';
 
 const dir = () => (fs.mkdirSync(TMP_DIR, { recursive: true }), fs.mkdtempSync(path.join(TMP_DIR, 'faults-')));
+
+/**
+ * Windows: the headless Chrome processes of this tool (a throw-away profile in its temp folder) whose browser is gone —
+ * a renderer left running. Other tests' browsers are alive (their processes have a parent), so they do not count.
+ */
+function orphanRenderers(): string[] {
+  if (process.platform !== 'win32') return [];
+  const ps =
+    "$all = @{}; Get-CimInstance Win32_Process | ForEach-Object { $all[[int]$_.ProcessId] = $_ }; " +
+    "$all.Values | Where-Object { $_.Name -eq 'chrome.exe' -and $_.CommandLine -match 'playwright_chromiumdev_profile' -and $_.CommandLine -match '--type=renderer' -and -not $all.ContainsKey([int]$_.ParentProcessId) } | " +
+    "ForEach-Object { '' + $_.ProcessId + ' ' + $_.CreationDate }";
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', windowsHide: true });
+  return (r.stdout ?? '').split(/\r?\n/).filter(Boolean);
+}
+/** the orphaned renderers that were not there before (after a moment for processes to go) */
+async function newOrphans(before: string[]): Promise<string[]> {
+  await new Promise((r) => setTimeout(r, 3000));
+  return orphanRenderers().filter((x) => !before.includes(x));
+}
 
 /** a small animated project: 4 s, 320×180 */
 function project(d: string): string {
@@ -65,15 +85,18 @@ test('render: a render page that crashes is opened again and its frames rendered
 
 test('render: a render page that stops responding is replaced (a new browser) and its frames rendered again', { timeout: 480_000 }, async () => {
   const d = dir();
+  const before = orphanRenderers();
   const r = await render(project(d), path.join(d, 'hang.mp4'), 'hang@40', ['--stall', '30']);
   assert.equal(r.code, 0, r.text);
   assert.match(r.text, /did not deliver frame \d+ of frames \d+–\d+ in 15 s: it stopped responding — rendering the batch again/);
   assert.ok(fs.statSync(path.join(d, 'hang.mp4')).size > 1000);
+  assert.deepEqual(await newOrphans(before), [], 'the frozen page\'s renderer is ended with its browser');
 });
 
 test('render: a batch that never renders ends the render with an error naming the frame — no hang, no half-written file', { timeout: 480_000 }, async () => {
   const d = dir();
   const out = path.join(d, 'stuck.mp4');
+  const before = orphanRenderers();
   const r = await render(project(d), out, 'stuck@40', ['--stall', '20']);
   assert.notEqual(r.code, 0, r.text);
   assert.ok(r.code !== null, `the render had to be killed after ${r.secs} s:\n${r.text}`);
@@ -83,4 +106,5 @@ test('render: a batch that never renders ends the render with an error naming th
   // (the time it takes is three attempts, each with a new browser: 60–160 s, the longer when the whole test suite runs
   // beside it; that it ended by itself, before the 420 s kill above, is the point)
   assert.equal(fs.existsSync(out), false, 'no half-written mp4');
+  assert.deepEqual(await newOrphans(before), [], 'no renderer of the frozen pages is left running');
 });

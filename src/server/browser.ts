@@ -168,12 +168,15 @@ export function defaultRenderWorkers(p: AssetKinds): number {
 }
 
 /**
- * End headless browsers right away, all at the same time: for commands that EXIT afterwards. On
- * Windows Playwright's exit handler kills them one after another with `taskkill /T` (~2.4 s each:
- * 4 workers = ~10 s after the last frame). Here every browser process is terminated at once; when all
- * of them are confirmed gone, Playwright's exit handler is not needed any more and is removed
- * (the browsers' throw-away profiles are left in the tool's temp folder, which the next command
- * cleans up: see redirectTempDir). Other platforms: Playwright's own handler is fast.
+ * End headless browsers right away, all at the same time: for commands that EXIT afterwards, and for a
+ * browser whose page stopped responding. On Windows Playwright's exit handler kills them one after another
+ * with `taskkill /T` (~2.4 s each: 4 workers = ~10 s after the last frame). Here every process of every
+ * browser (the browser, its renderers, GPU and utility processes, as Chrome lists them) is terminated at
+ * once — the browser process alone is not enough: a renderer whose page runs a script that never returns
+ * does not notice its browser is gone and keeps a CPU core busy for ever (measured: 7 such renderers left by
+ * the render-fault tests, hours later). When all browsers are confirmed gone, Playwright's exit handler is not
+ * needed any more and is removed (the browsers' throw-away profiles are left in the tool's temp folder, which
+ * the next command cleans up: see redirectTempDir). Other platforms: Playwright's own handler is fast.
  */
 export async function killBrowsers(browsers: Browser[]): Promise<void> {
   if (process.platform !== 'win32') return;
@@ -187,8 +190,15 @@ export async function killBrowsers(browsers: Browser[]): Promise<void> {
           const info = (await s.send('SystemInfo.getProcessInfo')) as { processInfo: Array<{ type: string; id: number }> };
           const pid = info.processInfo.find((p) => p.type === 'browser')?.id;
           if (!pid) return false;
-          // the browser process only (instant): its GPU / renderer / utility processes notice and exit
-          // by themselves within ~1-2 s (a tree kill with taskkill /T takes seconds per browser)
+          // every process at once (instant; a tree kill with taskkill /T takes seconds per browser): the others
+          // first, so none outlives the browser that would have told it to exit
+          for (const p of info.processInfo)
+            if (p.id !== pid)
+              try {
+                process.kill(p.id);
+              } catch {
+                /* already gone */
+              }
           process.kill(pid);
           await gone;
           return true;

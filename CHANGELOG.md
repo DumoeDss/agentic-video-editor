@@ -66,7 +66,9 @@ without installing).
   after a crash) is replaced by a new browser and its batch rendered again; when no frame reaches the encoder for
   `--stall` seconds (default 180) the render stops with an error naming the frame it waits for and what each worker
   does. Before, a page that crashed and did not come back left the render waiting with ffmpeg open (seen: 20 minutes
-  at 3890/7477). `ave render --stall s`.
+  at 3890/7477). `ave render --stall s`. A browser that is ended (its page stopped responding, or at the end of a
+  command) is ended with all its processes: on Windows a renderer whose script never returned outlived its browser
+  and kept a CPU core busy until it was killed by hand.
 - **Lyric engine module: one entry per version.** The generated entry of the lyric clips' module is named by its
   content and written once; it was one shared file that every ave process rewrote — an older ave still running on the
   same cache (an editor left open from before an update) made pages import a module without the newer exports
