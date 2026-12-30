@@ -592,8 +592,75 @@ export function createEditorUI(host: EditorHost) {
   function redrawAll() {
     if (!p) return;
     drawRuler();
+    drawSections();
     for (const r of rows) drawLane(r);
     updatePlayhead();
+  }
+
+  const sectionDialog = $<HTMLDialogElement>('sectiondialog');
+  const sectionForm = sectionDialog.querySelector('form')!;
+  const sectionInput = (name: string) => sectionForm.elements.namedItem(name) as HTMLInputElement;
+  let editedSection: NonNullable<RProject['sections']>[number] | undefined;
+  function editSection(section?: typeof editedSection) {
+    if (!p) return;
+    editedSection = section;
+    const start = section?.startFrame ?? host.frame();
+    const next = p.sections?.filter(s => s.startFrame > start).sort((a, b) => a.startFrame - b.startFrame)[0];
+    sectionInput('label').value = section?.label ?? '';
+    sectionInput('start').value = String(start);
+    sectionInput('start').max = String(p.frameCount - 1);
+    sectionInput('end').value = String(section?.endFrame ?? next?.startFrame ?? p.frameCount);
+    sectionInput('end').max = String(p.frameCount);
+    sectionInput('end').min = String(start + 1);
+    sectionInput('end').setCustomValidity('');
+    sectionInput('remove').hidden = !section;
+    sectionDialog.showModal();
+    sectionInput('label').focus();
+  }
+  $('sectionadd').onclick = () => editSection();
+  sectionDialog.onkeydown = e => e.stopPropagation();
+  sectionForm.oninput = () => sectionInput('end').setCustomValidity('');
+  sectionInput('start').oninput = () => { sectionInput('end').min = String(sectionInput('start').valueAsNumber + 1); };
+  sectionInput('cancel').onclick = () => sectionDialog.close();
+  sectionInput('remove').onclick = () => saveSection(true);
+  sectionForm.onsubmit = e => { e.preventDefault(); saveSection(false); };
+  function saveSection(remove: boolean) {
+    if (!p) return;
+    const sections = p.sections ?? [];
+    const index = editedSection ? sections.findIndex(s => s.id === editedSection!.id) : sections.length;
+    if (index < 0) { sectionDialog.close(); return; }
+    const value = { id: editedSection?.id ?? crypto.randomUUID(), label: sectionInput('label').value.trim(),
+      startFrame: sectionInput('start').valueAsNumber, endFrame: sectionInput('end').valueAsNumber };
+    if (!remove && !value.label) { sectionInput('label').focus(); return; }
+    if (!remove && sections.some(s => s.id !== value.id && value.startFrame < s.endFrame && s.startFrame < value.endFrame)) {
+      sectionInput('end').setCustomValidity(tx('section.overlap'));
+      sectionInput('end').reportValidity();
+      return;
+    }
+    const path = ['sections'];
+    const op: Op = remove ? { op: 'remove', path, index, expect: editedSection } :
+      editedSection ? { op: 'set', path: [...path, index], value, expect: editedSection } :
+      p.sections ? { op: 'insert', path, index, value } : { op: 'set', path, value: [value] };
+    sectionDialog.close();
+    void commit([op], tx(remove ? 'section.remove' : 'section.save'));
+  }
+  function drawSections() {
+    if (!p) return;
+    const lane = $('sectionlane');
+    const fragment = document.createDocumentFragment();
+    for (const section of p.sections ?? []) {
+      const start = Math.max(0, xOf(section.startFrame / p.fps));
+      const end = Math.min(lane.clientWidth, xOf(section.endFrame / p.fps));
+      if (end <= start) continue;
+      const button = document.createElement('button');
+      button.textContent = section.label;
+      button.title = section.label + ' [' + section.startFrame + ', ' + section.endFrame + ')';
+      button.style.left = start + 'px';
+      button.style.width = (end - start) + 'px';
+      button.onclick = () => { host.seek(section.startFrame); editSection(section); };
+      fragment.append(button);
+    }
+    lane.replaceChildren(fragment);
   }
 
   function drawRuler() {
@@ -1801,6 +1868,16 @@ export function createEditorUI(host: EditorHost) {
     const id = uniqueId(type === 'visual' ? 'picture' : 'audio');
     await commit([{ op: 'insert', path: ['tracks'], index: p.tracks.length, value: { id, type, clips: [] } }], tx('h.addTrack', { id }));
   }
+  async function addLyricTrack() {
+    if (!p) return;
+    const id = uniqueId('lyric');
+    const startFrame = host.frame();
+    const clip = { id, type: 'lyricMotion', mode: 'layer', lyrics: '[00:00.00]' + tx('ed.lyricText'),
+      start: startFrame / p.fps, duration: (p.frameCount - startFrame) / p.fps };
+    await commit([{ op: 'insert', path: ['tracks'], index: p.tracks.length,
+      value: { id: uniqueId('lyrics'), type: 'visual', label: tx('ed.lyricTrack'), clips: [clip] } }], tx('ed.lyricTrack'));
+    selectClips([id]);
+  }
   async function addMedia(file: File) {
     if (!p) return;
     try {
@@ -1837,6 +1914,7 @@ export function createEditorUI(host: EditorHost) {
     const b = (e.target as HTMLElement).getBoundingClientRect();
     showMenu(b.left, b.bottom + 4, [
       [tx('ed.pictureTrack'), () => void addTrack('visual'), false, 'add-visual-track'],
+      [tx('ed.lyricTrack'), () => void addLyricTrack(), false, 'add-lyric-track'],
       [tx('ed.audioTrack'), () => void addTrack('audio'), false, 'add-audio-track'],
     ]);
   };

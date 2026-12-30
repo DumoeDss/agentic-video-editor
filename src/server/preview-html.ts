@@ -91,6 +91,13 @@ export const PREVIEW_HTML = `<!doctype html>
   #ruler { flex: none; height: 22px; display: flex; border-bottom: 1px solid var(--line); }
   #ruler .corner { width: var(--head); flex: none; border-right: 1px solid var(--line); padding: 4px 12px; }
   #rulercv { flex: 1; min-width: 0; height: 22px; display: block; cursor: pointer; }
+  #sectionrow { display:flex; align-items:stretch; flex:none; height:26px; border-bottom:1px solid var(--line); }
+  #sectionadd { width:var(--head); flex:none; text-align:left; padding-inline:12px; }
+  #sectionlane { position:relative; flex:1; min-width:0; overflow:hidden; }
+  #sectionlane button { position:absolute; top:2px; bottom:2px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:left; background:#34545b; }
+  #sectiondialog { background:var(--s2); color:inherit; border:1px solid var(--line); }
+  #sectiondialog form,#sectiondialog label { display:grid; gap:5px; }
+  #sectiondialog form { gap:10px; }
   #rows { flex: 1; overflow-y: auto; overflow-x: hidden; position: relative; }
   .row { display: flex; border-bottom: 1px solid var(--line); position: relative; }
   .rowgrip { position: absolute; left: 0; right: 0; bottom: -3px; height: 6px; cursor: ns-resize; z-index: 2; }
@@ -268,6 +275,13 @@ export const PREVIEW_HTML = `<!doctype html>
     <div id="edmain">
       <div id="tl" tabindex="0">
         <div id="ruler"><div class="corner label" data-i18n="tl.tracks"></div><canvas id="rulercv"></canvas></div>
+        <div id="sectionrow"><button id="sectionadd" data-i18n="tl.sections" data-i18n-title="section.add"></button><div id="sectionlane"></div></div>
+        <dialog id="sectiondialog"><form>
+          <label><span data-i18n="section.label"></span><input name="label" required></label>
+          <label><span data-i18n="section.start"></span><input name="start" type="number" min="0" step="1" required></label>
+          <label><span data-i18n="section.end"></span><input name="end" type="number" min="1" step="1" required></label>
+          <div><button type="submit" data-i18n="section.save"></button> <button type="button" name="remove" data-i18n="section.remove"></button> <button type="button" name="cancel" data-i18n="new.cancel"></button></div>
+        </form></dialog>
         <div id="rows"></div>
         <div id="hscroll"><div></div></div>
         <div id="playhead"></div>

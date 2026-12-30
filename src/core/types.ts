@@ -156,7 +156,15 @@ export interface RAudioTrack {
 
 export type RTrack = RVisualTrack | RAudioTrack;
 
+export interface TimelineSection {
+  id: string;
+  label: string;
+  startFrame: number;
+  endFrame: number;
+}
+
 export interface RProject {
+  sections?: TimelineSection[];
   schemaVersion: 1;
   name?: string;
   /** absolute path of the project file */

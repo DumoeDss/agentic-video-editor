@@ -102,6 +102,10 @@ export function schemas() {
       background: colorSchema.optional(),
     }),
     duration: z.number().positive().optional(),
+    sections: z.array(obj({
+      id: z.string().regex(/\S/), label: z.string().regex(/\S/),
+      startFrame: z.number().int().nonnegative(), endFrame: z.number().int().positive(),
+    })).optional(),
     constants: z.unknown().optional(),
     styles: z.unknown().optional(),
     audio: master.optional(),

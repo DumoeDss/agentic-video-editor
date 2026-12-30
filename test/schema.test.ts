@@ -4,6 +4,18 @@ import { base, check } from './helpers.ts';
 
 const color = (extra: object = {}) => ({ type: 'color', color: '#123456', start: 0, duration: 2, ...extra });
 
+test('sections preserve source order and use distinct, nonoverlapping half-open frame ranges', () => {
+  const raw = base([color()]);
+  const range = (id: string, startFrame: number, endFrame: number) => ({ id, label: id, startFrame, endFrame });
+  const sections = [range('chorus', 30, 60), range('verse', 0, 30)];
+  assert.equal(check(raw).project!.sections, undefined);
+  assert.deepEqual(check({ ...raw, sections }).project!.sections, sections);
+  for (const invalid of [
+    [range('a', 1, 1)], [range('a', 0, 61)], [range('a', 0, 30), range('a', 30, 60)],
+    [range('a', 30, 60), range('b', 0, 31)],
+  ]) assert.ok(check({ ...raw, sections: invalid }).errors.some(issue => issue.path.startsWith('sections')));
+});
+
 test('a minimal valid project resolves', () => {
   const r = check(base([color({ id: 'bg' })]));
   assert.deepEqual(r.errors, []);

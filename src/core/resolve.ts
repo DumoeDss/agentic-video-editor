@@ -819,6 +819,18 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     frameCount = 1;
   }
   const duration = frameCount / fps;
+  const sectionIds = new Set<string>();
+  const ranges = (input.sections ?? []) as NonNullable<RProject['sections']>;
+  const ordered = [...ranges.entries()].sort(([, a], [, b]) => a.startFrame - b.startFrame);
+  let previousEnd = 0;
+  for (const [i, section] of ordered) {
+    if (sectionIds.has(section.id)) err(['sections', i, 'id'], 'section id must be unique');
+    sectionIds.add(section.id);
+    if (section.endFrame <= section.startFrame || (!somethingMissing && section.endFrame > frameCount))
+      err(['sections', i, 'endFrame'], 'section must have a positive duration and fit within the project');
+    if (section.startFrame < previousEnd) err(['sections', i, 'startFrame'], 'sections on the same track must not overlap');
+    previousEnd = Math.max(previousEnd, section.endFrame);
+  }
   if (input.duration !== undefined || !somethingMissing) {
     for (const t of tracks)
       for (const c of t.clips) {
@@ -880,6 +892,7 @@ export function resolveProject(input: any, rep: Reporter, file: string, media: M
     assets,
     tracks,
     master,
+    ...(input.sections ? { sections: input.sections } : {}),
   };
   if (input.bpm !== undefined || grid.map || refs.markers.size)
     project.timing = { bpm: input.bpm, beatOffset: grid.offset, beatsPerBar: grid.beatsPerBar, markers: Object.fromEntries(refs.markers), ...(grid.map ? { beats: grid.map } : {}) };
