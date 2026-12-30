@@ -37,7 +37,7 @@ browser is downloaded). Developed and verified on Windows 11.
 
 ```
 cd agent-video-editor
-npm install          # zod, playwright-core, esbuild (gsap is optional, see the license note below)
+npm install          # zod, playwright-core, esbuild (100% open-source MIT/Apache-2.0 dependencies)
 npm link             # puts `ave` on the PATH (once); without it: `node ave.mjs …` in this folder
 ave doctor           # Node, ffmpeg, Chrome/Edge and its GPU, free disk space, optional parts — and what works here
 npm run assets       # the example media (generated with ffmpeg, ~30 s), for examples/ and the tests
@@ -59,9 +59,9 @@ full system drive point it elsewhere first (`npm config set cache <folder>`, or 
 | sound | volume envelopes, fades, crossfades, pan, EQ, compressor, ducking, loudness normalization (−14 LUFS) with a true-peak limiter; `ave audio` (LUFS, LRA, true peak, each effect against the music), `ave beats` (tempo, downbeat, sections, hits, the ending) | [schema.md](docs/schema.md), [cli.md](docs/cli.md) |
 | transitions & effects | 47 transitions and 49 effects (72 of them WebGL shaders), adjustment layers, motion blur, motion trail, your own `.glsl` | [shaders.md](docs/shaders.md), [fx-library.md](docs/fx-library.md) |
 | color | grade layers on clips, groups and adjustment layers: primary wheels, curves and hue curves, `.cube` LUTs, looks; qualifiers and windows (keys); camera log input spaces into ACEScct; scopes and color traces as numbers; the editor's color page | [color.md](docs/color.md) |
-| HTML clips | HTML/CSS/SVG as a layer, seeked frame by frame (CSS animations, Web Animations, GSAP, your own seek); 20 built-in title components; components imported from the hyperframes registry | [html-clips.md](docs/html-clips.md), [titles.md](docs/titles.md), [hyperframes.md](docs/hyperframes.md) |
+| HTML clips | HTML/CSS/SVG as a layer, seeked frame by frame (CSS animations, Web Animations, `ave.onSeek()`, HyperFrames); 20 built-in title components | [html-clips.md](docs/html-clips.md), [titles.md](docs/titles.md), [hyperframes.md](docs/hyperframes.md) |
 | module clips | your own ES module (2D canvas or WebGL, e.g. three.js) drawn every frame | [modules.md](docs/modules.md) |
-| lyric motion | timed lyric lines animated as a layer or a full picture, drawn by your local copy of the JIZURA engine (see below) | [lyric-motion.md](docs/lyric-motion.md) |
+| lyric motion | timed lyric lines animated as a layer or a full picture, powered by the bundled JIZURA engine (`vendor/jizura/`) and exported as a browser ESM (`dist/lyric-engine.browser.mjs`) | [lyric-motion.md](docs/lyric-motion.md) |
 | templates | `promo`, `interview`, `vertical`, `data`, `lyric-mv`: complete commented projects with placeholder media; the editor's *New…* | [templates.md](docs/templates.md) |
 | checking | `ave layout` (boxes, collisions, off-canvas, text hard to read — text clips, HTML clips, lyric layers), `ave scope`, `ave check` (same frames in two browsers), `ave fonts`, `ave doctor` | [cli.md](docs/cli.md) |
 | editor | `ave preview`: timeline, mixer, on-canvas editing, inspector, effects / titles / components library with drag and drop, color page, undo; 简体中文 / English | [cli.md](docs/cli.md#preview--the-editor-in-the-browser), [zh/editor.md](docs/zh/editor.md) |
@@ -97,19 +97,14 @@ Extending (a transition, an effect, a clip type in one file): [docs/extending.md
 
 ave is MIT licensed. Details for every item: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-- **GSAP** (`gsap`, optional dependency) is the default animation driver of HTML clips, served unmodified
-  into the documents that use it. Its license is GSAP's Standard "no charge" license — proprietary, **not
-  open source**. Making videos with it in-house is fine; the license restricts products that are visual
-  animation tools: **before ave is distributed to others or offered as a service, review the GSAP license
-  again or remove the driver** (`npm install --omit=optional`, or `AVE_GSAP=off`; HTML clips that use GSAP
-  then fail validation, everything else works).
-- **JIZURA** (lyric motion clips) is a lyric-motion engine by its own author under the MIT License. **None of
-  its code is in this repository and none is installed with ave**: ave loads the user's local copy
-  (`AVE_LYRIC_ENGINE` or `"lyricEngine"` in `ave.config.json`). The integration is ave's, not a feature of
-  JIZURA; its author has not endorsed it and takes no part in it. JIZURA's own policy is that JIZURA itself
-  does not talk to outside services or add AI integration — ave keeps to that for it: nothing is sent to the
-  JIZURA project and nothing is loaded from the network for it. Where it comes from and its license text:
-  THIRD_PARTY_NOTICES.md.
+- **GSAP**: Proprietary GSAP has been **removed** for clean MIT open-source distribution. HTML clips
+  use CSS animations, Web Animations, `ave.onSeek()` custom hooks, or HyperFrames compositions.
+- **JIZURA** (lyric motion clips & `./lyric-engine` browser ESM): `Copyright (c) 2026 hakoniwa`,
+  MIT License (<https://github.com/852wa/JIZURA>). The pure engine files (`vendor/jizura/src/*.js`,
+  excluding its editor UI) are bundled unmodified in `vendor/jizura/` as the built-in default
+  (overridable via `AVE_LYRIC_ENGINE` or `ave.config.json`). This integration is maintained by AVE,
+  not endorsed by JIZURA's author; nothing is sent to the JIZURA project and nothing is loaded from
+  the network for it. Full license text: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **hyperframes components**: nothing from the registry is in this repository; `ave import hyperframes`
   downloads an item from the public registry only, on the user's machine, and keeps its license.
 - **Fonts** of the lyric engine's styles and of imported components are not included (SIL OFL fonts from

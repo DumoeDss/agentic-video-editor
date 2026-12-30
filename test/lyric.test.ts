@@ -173,7 +173,7 @@ test('loader: engine missing → an error that says how to point to it', async (
     assert.equal(r.ok, false);
     const e = r.issues.find((i) => i.severity === 'error')!;
     assert.equal(e.path, 'tracks[0].clips[0].type');
-    assert.match(e.message, /need a local copy of the JIZURA text-motion engine, which is not part of this tool/);
+    assert.match(e.message, /need the JIZURA text-motion engine/);
     assert.match(e.message, /AVE_LYRIC_ENGINE=<folder>/);
     assert.match(e.message, /ave\.config\.json/);
   } finally {

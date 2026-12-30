@@ -62,25 +62,24 @@ compares the two.
 | `playwright-core` 1.x | driving the installed Chrome/Edge (render, frame, acceptance) | Apache-2.0 |
 | `esbuild` | bundling the page code and module clips | MIT |
 | `typescript`, `@types/node` (dev) | type checking | Apache-2.0, MIT |
-| `gsap` 3.15.0 (optional dependency) | the default animation driver of HTML clips — see the GSAP section below | GSAP Standard "no charge" license (proprietary, **not open source**) |
 
-## 文字动效引擎：JIZURA（MIT License） — text-motion engine (not included)
+## 文字动效引擎：JIZURA（MIT License） — bundled in `vendor/jizura/`
 
-Lyric motion clips (`"type": "lyricMotion"`, [docs/lyric-motion.md](docs/lyric-motion.md)) are drawn by
-**JIZURA**, a lyric-motion engine by its own author, published at <https://github.com/852wa/JIZURA>
-under the MIT License. **None of its code is in this repository and none is installed with ave**: this
-tool can load the user's own local copy of the JIZURA engine as a text-motion layer (the folder named by
-`AVE_LYRIC_ENGINE` or `"lyricEngine"` in `ave.config.json`). At run time ave reads the engine's
-`src/*.js` files (without its editor UI), unmodified, wraps them in a factory function and bundles them
-with ave's adapter into a module in `.cache/lyric-engine/` on the user's machine; that generated file
-starts with the engine's LICENSE text below.
+Lyric motion clips (`"type": "lyricMotion"`, [docs/lyric-motion.md](docs/lyric-motion.md)) and the
+standalone browser ESM export (`dist/lyric-engine.browser.mjs`) are powered by **JIZURA**, a
+lyric-motion engine by **hakoniwa**, published at <https://github.com/852wa/JIZURA> under the MIT
+License.
 
-This integration is ave's, not a feature of JIZURA; JIZURA's author has not endorsed it and has no part in
-it. (JIZURA's own project policy, in its README and CONTRIBUTING.md, is that JIZURA itself does not talk
-to outside services and does not add AI integration; it also says that building such features in one's
-own fork or downstream project is free under the MIT License.) ave sends nothing to the JIZURA project
-and loads nothing from the network for it: the engine's Google Fonts loading is not used — fonts come
-from the user's machine (see below).
+Its pure engine files (`vendor/jizura/LICENSE`, `vendor/jizura/VERSION`,
+`vendor/jizura/THIRD_PARTY_NOTICES.md`, and `vendor/jizura/src/*.js`, excluding its editor UI) are
+bundled unmodified in `vendor/jizura/` as the built-in default (`AVE_LYRIC_ENGINE` or `ave.config.json`
+can still override it). At run time (and when building `dist/lyric-engine.browser.mjs`), ave wraps
+`vendor/jizura/src/*.js` in a factory function and bundles them with ave's adapter; the generated
+bundle starts with JIZURA's MIT LICENSE text below.
+
+This integration is maintained by AVE, not a feature of JIZURA; JIZURA's author has not endorsed it and
+has no part in it. ave sends nothing to the JIZURA project and loads nothing from the network for it:
+the engine's Google Fonts loading is not used — fonts come from the user's machine or browser (see below).
 
 The fonts JIZURA's styles name (Noto Sans JP, Noto Serif JP, Dela Gothic One, Zen Kaku Gothic New, Zen
 Old Mincho, Kaisei Tokumin, M PLUS Rounded 1c, Mochiy Pop One, DotGothic16, Yuji Syuku, IBM Plex Mono,
@@ -134,23 +133,12 @@ license and notices. The families the lyric motion engine's looks use (Dela Goth
 Zen Old Mincho, Shippori Mincho B1, Kaisei Tokumin, IBM Plex Sans JP, IBM Plex Mono, DotGothic16, Klee One,
 Yuji Syuku, M PLUS Rounded 1c, the Noto CJK families and others) are all SIL OFL 1.1.
 
-## GSAP (GreenSock Animation Platform)
+## GSAP (GreenSock Animation Platform) — removed
 
-- **What**: the npm package `gsap` 3.15.0, an **optional** dependency (`optionalDependencies` in
-  package.json). Used only as the default animation driver of HTML clips: its distribution files
-  (`node_modules/gsap/dist/*.min.js`) are served **unmodified, with their copyright and license
-  headers**, into the iframe of an HTML clip whose document uses GSAP. GSAP is never bundled into the
-  tool's own pages or scripts, and never modified.
-- **License**: GSAP Standard "no charge" license — <https://gsap.com/standard-license> (GreenSock,
-  owned by Webflow, Inc.; proprietary, **not open source**). Copyright notice in the files:
-  "Copyright 2026, GreenSock. All rights reserved. Subject to the terms at https://gsap.com/standard-license."
-- **Compliance note**: using it inside the company to make videos is fine. The license restricts
-  products that are visual animation tools: **before this tool is distributed to others or offered
-  as a service, the GSAP license must be reviewed again, or the GSAP driver removed.**
-- **Removing it**: `AVE_GSAP=off` (GSAP is then never served or loaded; clips that use GSAP fail
-  validation with a message that says so; everything else works), or install without it
-  (`npm install --omit=optional`), or delete the driver line in `src/plugins/html-drivers/index.ts`.
-  No other code depends on GSAP (docs/html-clips.md, "Drivers").
+Proprietary GSAP (`gsap`, GSAP Standard "no charge" license — not open source) has been **removed**
+from this MIT open-source distribution: it is not in `package.json`, no GSAP driver is registered in
+`src/plugins/html-drivers/index.ts`, and `src/server/vendor.ts` serves no GSAP files. HTML clips use
+CSS animations, Web Animations, `ave.onSeek()` custom hooks, or HyperFrames compositions.
 
 ## hyperframes (components imported by `ave import hyperframes`)
 

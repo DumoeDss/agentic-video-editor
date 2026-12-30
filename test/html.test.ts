@@ -6,7 +6,6 @@ import { clipDocument, gsapCdnScript, scanHtmlDoc } from '../src/core/html-doc.t
 import { reg } from '../src/core/hub.ts';
 import { browserArgs, mergeFeatureFlags } from '../src/server/browser.ts';
 import { vendorFile, vendorStatus, vendorVersion } from '../src/server/vendor.ts';
-import { seekGsap } from '../src/plugins/html-drivers/gsap.ts';
 import { sampleFrames } from '../src/cli/commands/check.ts';
 import { hasSequentialClips } from '../src/cli/commands/render.ts';
 
@@ -120,22 +119,27 @@ test('clipDocument: injection first in <head>, scripts inert and numbered, provi
   assert.ok(kept.includes('fonts.googleapis.com'));
 });
 
-test('HTML clip validation: driver, vars, remote resources, font links, GSAP availability', () => {
+test('HTML clip validation: driver, vars, remote resources, font links, GSAP removed in MIT build', () => {
   fakeHtml.set('t.html', GSAP_DOC);
-  const ok = check(
+  // auto driver rejects GSAP documents cleanly because GSAP is removed from this MIT distribution
+  const noGsap = check(
     { ...base([{ id: 'h', type: 'html', src: 't.html', start: 0, duration: 2, allowRemote: true, vars: { title: 'Hi', value: [{ t: 0, v: 1 }, { t: 1, v: 9 }] } }]), fontMap: { Poppins: 'fonts/p.ttf', 'Noto Sans JP': 'fonts/n.ttf' } },
-    { vendorVersion: () => '3.15.0' },
+  );
+  assert.ok(noGsap.errors.some((e) => /uses GSAP, but no GSAP driver is registered in this build/.test(e.message)), noGsap.errors.map((e) => e.message).join('\n'));
+
+  // explicit non-GSAP driver still validates vars, fontMap, remote resources, warnings
+  const ok = check(
+    { ...base([{ id: 'h', type: 'html', src: 't.html', driver: 'css', start: 0, duration: 2, allowRemote: true, vars: { title: 'Hi', value: [{ t: 0, v: 1 }, { t: 1, v: 9 }] } }]), fontMap: { Poppins: 'fonts/p.ttf', 'Noto Sans JP': 'fonts/n.ttf' } },
   );
   assert.deepEqual(ok.errors, []);
   const clip = ok.project!.tracks[0].clips[0];
-  assert.equal(clip.props.driver, 'gsap', 'auto picks GSAP for a document that uses it');
+  assert.equal(clip.props.driver, 'css');
   assert.ok(ok.project!.html);
   assert.ok(ok.project!.fonts.some((f) => f.family === 'Poppins'), 'fontMap entries become project fonts');
-  assert.ok(ok.warnings.some((w) => /asks for gsap 3\.14\.2 from a CDN; the tool's own gsap 3\.15\.0 is used/.test(w.message)));
   assert.ok(ok.warnings.some((w) => /remote resource .* loaded because "allowRemote": true/.test(w.message)));
   assert.ok(ok.warnings.some((w) => /t\.html:21: repeatRefresh/.test(w.message)));
 
-  const bad = check(base([{ id: 'h', type: 'html', src: 't.html', start: 0, duration: 2, vars: { titel: 'x', value: 11, accent: 'blurple', logo: 'missing.png' } }]));
+  const bad = check(base([{ id: 'h', type: 'html', src: 't.html', driver: 'css', start: 0, duration: 2, vars: { titel: 'x', value: 11, accent: 'blurple', logo: 'missing.png' } }]));
   const msgs = bad.errors.map((e) => `${e.path}: ${e.message}`).join('\n');
   assert.match(msgs, /vars\.titel: t\.html declares no var "titel" \(did you mean "title"\?\)/);
   assert.match(msgs, /vars\.value: var "value" \(number, t\.html:\d+\): 11 is above its maximum 10/);
@@ -143,14 +147,11 @@ test('HTML clip validation: driver, vars, remote resources, font links, GSAP ava
   assert.match(msgs, /src: t\.html:\d+: <img src> https:\/\/cdn\.example\.org\/b\.png is a remote resource \(cdn\.example\.org\); HTML clips render offline/);
   assert.match(msgs, /src: t\.html:\d+: loads the font\(s\) "Poppins", "Noto Sans JP" from fonts\.googleapis\.com; clips render offline: .*"fontMap"/);
 
-  const keyedText = check(base([{ id: 'h', type: 'html', src: 't.html', start: 0, duration: 2, allowRemote: true, vars: { accent: [{ t: 0, v: 1 }, { t: 1, v: 2 }] } }]));
+  const keyedText = check(base([{ id: 'h', type: 'html', src: 't.html', driver: 'css', start: 0, duration: 2, allowRemote: true, vars: { accent: [{ t: 0, v: 1 }, { t: 1, v: 2 }] } }]));
   assert.ok(keyedText.errors.some((e) => /var "accent" is a color and cannot be animated/.test(e.message)));
 
-  const off = check(base([{ id: 'h', type: 'html', src: 't.html', start: 0, duration: 2, allowRemote: true }]), { vendorStatus: (l) => (l === 'gsap' ? 'GSAP is turned off (AVE_GSAP=off)' : undefined) });
-  assert.ok(off.errors.some((e) => /t\.html needs the "gsap" driver \(it uses gsap\), but GSAP is turned off \(AVE_GSAP=off\)/.test(e.message)), off.errors.map((e) => e.message).join('\n'));
-
   const unknown = check(base([{ id: 'h', type: 'html', src: 't.html', start: 0, duration: 2, allowRemote: true, driver: 'gasp' }]));
-  assert.ok(unknown.errors.some((e) => /unknown HTML driver "gasp" \(did you mean "gsap"\?\)/.test(e.message)));
+  assert.ok(unknown.errors.some((e) => /unknown HTML driver "gasp"/.test(e.message)));
 
   const both = check(base([{ id: 'h', type: 'html', src: 't.html', html: '<p>x</p>', start: 0, duration: 2 }]));
   assert.ok(both.errors.some((e) => /give either "src" or "html", not both/.test(e.message)));
@@ -212,42 +213,13 @@ test('HTML-in-Canvas markup by what the browser has: <canvas content="drawable">
   assert.equal(markupLabel('content'), '<canvas content="drawable">');
 });
 
-test('GSAP can be switched off or be missing: clear status, nothing served', () => {
-  assert.equal(vendorStatus('gsap'), undefined);
-  assert.match(vendorVersion('gsap') ?? '', /^3\./);
-  assert.ok(vendorFile('gsap', 'gsap.min.js'));
+test('GSAP is removed from the MIT distribution: clear status, nothing served, only MIT drivers registered', () => {
+  assert.match(vendorStatus('gsap') ?? '', /removed from this MIT open-source distribution/);
+  assert.equal(vendorVersion('gsap'), undefined);
+  assert.equal(vendorFile('gsap', 'gsap.min.js'), null);
   assert.equal(vendorFile('gsap', '../package.json'), null);
-  process.env.AVE_GSAP = 'off';
-  try {
-    assert.match(vendorStatus('gsap')!, /turned off \(AVE_GSAP=off\)/);
-    assert.equal(vendorFile('gsap', 'gsap.min.js'), null);
-  } finally {
-    delete process.env.AVE_GSAP;
-  }
-  process.env.AVE_GSAP_DIR = 'E:/nonexistent-gsap-dir';
-  try {
-    assert.match(vendorStatus('gsap')!, /not installed/);
-  } finally {
-    delete process.env.AVE_GSAP_DIR;
-  }
-});
-
-test('GSAP seek protocol: rewind without callbacks, then forward with them (t = 0 -> 1e-6)', () => {
-  const calls: Array<[number, boolean]> = [];
-  const tl = { totalTime: (t: number, suppress = false) => calls.push([t, suppress]) };
-  seekGsap(tl, 1.5);
-  seekGsap(tl, 0);
-  seekGsap(tl, -1);
-  assert.deepEqual(calls, [[0, true], [1.5, false], [0, true], [1e-6, false], [0, true]]);
   const d = reg().htmlDrivers;
-  assert.deepEqual(d.names().sort(), ['css', 'custom', 'gsap', 'hyperframes']);
-  assert.equal(d.get('gsap')!.vendor!.lib, 'gsap');
-  // GSAP and the plugins the document uses — by class name or by property (drawSVG, morphSVG …)
-  const files = d.get('gsap')!.vendor!.files(scanHtmlDoc('<script>gsap.to(".a", { drawSVG: "0%" }); SplitText.create(".t"); gsap.to(".b", { y: 9, ease: "bounce({strength: 0.6})" })</script>'));
-  assert.equal(files[0], 'gsap.min.js');
-  for (const f of ['DrawSVGPlugin.min.js', 'SplitText.min.js', 'CustomEase.min.js', 'CustomBounce.min.js']) assert.ok(files.includes(f), f);
-  assert.ok(files.indexOf('CustomEase.min.js') < files.indexOf('CustomBounce.min.js'), 'CustomEase loads before the eases that need it');
-  assert.ok(!files.some((f) => /ScrollTrigger|Draggable|MorphSVG|Physics/.test(f)), files.join(' '));
+  assert.deepEqual(d.names().sort(), ['css', 'custom', 'hyperframes']);
 });
 
 test('legacy library items name a non-legacy replacement', () => {

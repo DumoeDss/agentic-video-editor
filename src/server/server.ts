@@ -28,6 +28,10 @@ export interface ServerOptions {
   watch?: boolean;
   /** already-loaded project (skips the first load) */
   initial?: LoadResult;
+  /** optional bearer/path token for --tool-host embedded mode */
+  token?: string;
+  /** embedded tool-host mode (loopback iframe embedding + /health + token routing) */
+  toolHost?: boolean;
   log?: (msg: string) => void;
 }
 
@@ -338,15 +342,68 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
   });
 
   // ---------------------------------------------------------------- routes
+  const authToken = opts.token ? String(opts.token) : '';
+  const parseCookieToken = (cookieHeader: string | undefined): string => {
+    if (!cookieHeader) return '';
+    for (const part of cookieHeader.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx < 0) continue;
+      if (part.slice(0, idx).trim() === 'ave_token') return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+    return '';
+  };
+
+  let boundPort = opts.port ?? 0;
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://x');
-      const p = url.pathname;
+      let p = url.pathname;
+      let prefixTokenUsed = false;
+
+      if (opts.toolHost && req.method === 'OPTIONS') {
+        res.writeHead(204, {
+          'access-control-allow-origin': '*',
+          'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+          'access-control-allow-headers': 'Authorization, Content-Type',
+          'cache-control': 'no-store',
+        });
+        res.end();
+        return;
+      }
+
+      if (authToken) {
+        const prefix = `/${authToken}`;
+        if (p === prefix || p.startsWith(`${prefix}/`)) {
+          p = p.slice(prefix.length) || '/';
+          prefixTokenUsed = true;
+        } else {
+          const authHeader = String(req.headers.authorization ?? '');
+          const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+          const queryTok = url.searchParams.get('token') ?? '';
+          const cookieTok = parseCookieToken(req.headers.cookie);
+          if (bearer !== authToken && queryTok !== authToken && cookieTok !== authToken) {
+            return send(res, 401, JSON.stringify({ ok: false, error: 'unauthorized' }), 'application/json');
+          }
+        }
+      }
+
+      if (req.method === 'GET' && p === '/health') {
+        const actualPort = (server.address() as AddressInfo | null)?.port ?? boundPort;
+        return send(res, 200, JSON.stringify({ ok: true, tool: 'ave', port: actualPort }), 'application/json', opts.toolHost ? { 'access-control-allow-origin': '*' } : {});
+      }
+
       // pages are never cached and load their script by content hash: a new build is a new URL, so a
       // browser can never combine a new page with an old script (or keep running an old one: see /api/events)
       if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
         const b = await getBundleInfo('preview');
-        return send(res, 200, PREVIEW_HTML.replace('/bundle/preview.js', `/bundle/preview.${b.hash}.js`), 'text/html; charset=utf-8');
+        const extraHeaders: Record<string, string> = {};
+        let html = PREVIEW_HTML.replace('/bundle/preview.js', `/bundle/preview.${b.hash}.js`);
+        if (authToken && prefixTokenUsed) {
+          extraHeaders['set-cookie'] = `ave_token=${encodeURIComponent(authToken)}; Path=/; SameSite=Lax`;
+          html = html.replace(`/bundle/preview.${b.hash}.js`, `/${encodeURIComponent(authToken)}/bundle/preview.${b.hash}.js`);
+        }
+        return send(res, 200, html, 'text/html; charset=utf-8', extraHeaders);
       }
       if (req.method === 'GET' && p === '/render.html') {
         const b = await getBundleInfo('render');
@@ -542,6 +599,7 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
     server.listen(opts.port ?? 0, opts.host ?? '127.0.0.1', () => resolve());
   });
   const port = (server.address() as AddressInfo).port;
+  boundPort = port;
   const host = opts.host && opts.host !== '0.0.0.0' ? opts.host : '127.0.0.1';
   return {
     url: `http://${host}:${port}`,

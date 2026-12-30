@@ -191,9 +191,9 @@ test('text vars with options: declared, checked in the project, and shown as a c
   assert.equal(ok.project!.tracks[0].clips[0].props.driver, 'hyperframes', 'auto picks the hyperframes driver for a converted document (not gsap)');
   const bad = check(base([{ id: 'h', type: 'html', src: 'hf.html', start: 0, duration: 2, vars: { unit: 'glyph' } }]));
   assert.match(bad.errors.map((e) => e.message).join(' '), /var "unit" \(text, hf\.html:1\): must be one of "letter", "word", got "glyph"/);
-  // other GSAP documents keep the gsap driver
+  // plain GSAP documents (not hyperframes) are rejected since GSAP is removed in MIT build
   fakeHtml.set('g.html', '<div></div><script>gsap.timeline({ paused: true })</script>');
-  assert.equal(check(base([{ id: 'h', type: 'html', src: 'g.html', start: 0, duration: 2 }])).project!.tracks[0].clips[0].props.driver, 'gsap');
+  assert.ok(check(base([{ id: 'h', type: 'html', src: 'g.html', start: 0, duration: 2 }])).errors.some((e) => /no GSAP driver is registered/.test(e.message)));
 });
 
 test('hyperframes driver setup: the runtime eases (hold, spring, wiggle, custom) and the variables API', () => {

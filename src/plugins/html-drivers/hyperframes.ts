@@ -17,7 +17,11 @@
 // Not provided (the importer refuses compositions that need them): Lottie, three.js / WebGL / WebGPU,
 // <video>/<audio>, sub-composition files, the runtime's text layout (pretext) and data bridges.
 import type { HtmlDriverDef } from '../../core/plugin-types.ts';
-import gsapDriver, { GSAP_SETUP, seekGsap } from './gsap.ts';
+
+function seekTimeline(a: any, t: number): void {
+  a.totalTime(0, true);
+  if (t >= 0) a.totalTime(t > 0 ? t : 1e-6, false);
+}
 
 /** Runs in the clip document after GSAP is loaded, before the document's scripts. */
 export const HF_SETUP = String.raw`(function () {
@@ -129,33 +133,40 @@ const num = (e: Element | null | undefined, a: string): number | undefined => {
 const hyperframesDriver: HtmlDriverDef = {
   name: 'hyperframes',
   description:
-    'compositions converted from the hyperframes registry (ave import hyperframes): GSAP with the hyperframes eases, window.__timelines (nested compositions from their data-start), window.__hyperframes (getVariables = the clip vars), data-start/data-duration visibility, the "hf-seek" event',
-  vendor: {
-    lib: 'gsap',
-    files: (info) => gsapDriver.vendor!.files(info),
-    setup: `${GSAP_SETUP}\n${HF_SETUP}`,
-  },
+    'compositions converted from the hyperframes registry (ave import hyperframes): hyperframes eases, window.__timelines (nested compositions from their data-start), window.__hyperframes (getVariables = the clip vars), data-start/data-duration visibility, the "hf-seek" event',
+  setup: HF_SETUP,
   detect: (info) => info.runtime === 'hyperframes',
-  attach(win, env) {
-    // registered / paused timelines, frozen-tween and callback warnings: as the gsap driver
-    const base = gsapDriver.attach(win, env);
+  attach(win, _env) {
     const doc = win.document;
     const hosts = [...doc.querySelectorAll('[data-composition-id]')] as Element[];
     const root = hosts.find((h) => !h.parentElement?.closest('[data-composition-id]')) ?? null;
-    // a nested composition's timeline counts from its host's data-start, for data-duration
+    const rootId = root?.getAttribute('data-composition-id') ?? null;
+    const rootTimelines: any[] = [];
     const nested: Array<{ tl: any; start: number; dur: number }> = [];
     for (const [id, tl] of Object.entries((win.__timelines ?? {}) as Record<string, unknown>)) {
       if (!isAnim(tl)) continue;
+      if (typeof (tl as any).pause === 'function') (tl as any).pause();
       const h = hosts.find((x) => x.getAttribute('data-composition-id') === id);
-      if (!h || h === root) continue;
-      nested.push({ tl, start: num(h, 'data-start') ?? 0, dur: num(h, 'data-duration') ?? Infinity });
+      if (!h || h === root || id === rootId) {
+        rootTimelines.push(tl);
+      } else {
+        nested.push({ tl, start: num(h, 'data-start') ?? 0, dur: num(h, 'data-duration') ?? Infinity });
+      }
+    }
+    if (Array.isArray(win.ave?.__timelines)) {
+      for (const tl of win.ave.__timelines) {
+        if (isAnim(tl) && !rootTimelines.includes(tl)) {
+          if (typeof tl.pause === 'function') tl.pause();
+          rootTimelines.push(tl);
+        }
+      }
     }
     const timed = ([...doc.querySelectorAll('[data-start],[data-duration]')] as HTMLElement[]).filter((e) => e !== root);
     const pending: Array<Promise<unknown>> = (win.__avePending ??= []);
     return {
       seek(t) {
-        base.seek(t);
-        for (const n of nested) seekGsap(n.tl, Math.max(0, Math.min(t, n.start + n.dur) - n.start));
+        for (const tl of rootTimelines) seekTimeline(tl, t);
+        for (const n of nested) seekTimeline(n.tl, Math.max(0, Math.min(t, n.start + n.dur) - n.start));
         for (const e of timed) {
           const s = num(e, 'data-start') ?? 0;
           const d = num(e, 'data-duration') ?? Infinity;
@@ -177,9 +188,8 @@ const hyperframesDriver: HtmlDriverDef = {
         }
       },
       duration() {
-        // the timeline's length (captions follow the clip); the composition's data-duration otherwise
-        const d = base.duration?.();
-        return d !== undefined && d > 0 ? d : num(root, 'data-duration');
+        const d = rootTimelines.length ? Math.max(0, ...rootTimelines.map((tl) => tl.totalDuration())) : 0;
+        return d > 0 && d < 1e6 ? d : num(root, 'data-duration');
       },
     };
   },

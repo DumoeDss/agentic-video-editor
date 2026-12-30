@@ -268,6 +268,8 @@ export interface HtmlDriverDef extends EntryBase {
    * the tool serves (src/server/vendor.ts), and a setup script run right after them.
    */
   vendor?: { lib: string; files(info: import('./html-doc.ts').HtmlDocInfo): string[]; setup?: string };
+  /** optional setup script injected into the clip document before its own scripts (when no vendor library is used) */
+  setup?: string;
   /** "auto" picks the first driver whose detect() says the document needs it */
   detect?(info: import('./html-doc.ts').HtmlDocInfo): boolean;
   attach(win: any, env: HtmlDriverEnv): HtmlDriverInstance;

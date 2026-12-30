@@ -470,6 +470,17 @@ const editor = createEditorUI({
   applyProject,
   reloadProject: () => loadProject(),
   layout: (f) => (project && media ? collectLayout(rendererFor(1), f) : []),
+  async renderExactFrame(f: number): Promise<HTMLCanvasElement> {
+    if (!project || !media) throw new Error('No project loaded');
+    if (playing) pause('export');
+    media.renderScale = 1;
+    media.approximate = false;
+    await media.prepare(f);
+    sizeCanvas(1);
+    renderFrame(rendererFor(1), ctx, f);
+    return canvas;
+  },
+  audioBuffer: () => audioBuf,
   canvas,
 });
 // for tests: the editor (mix info, monitor state, select/commit)

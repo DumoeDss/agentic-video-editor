@@ -64,15 +64,28 @@ export function locateEngine(cfg: ToolConfig = readToolConfig()): { engine?: Eng
   const tries: Array<[string, string]> = [];
   if (process.env[ENGINE_ENV]) tries.push([path.resolve(process.env[ENGINE_ENV]!), ENGINE_ENV]);
   else if (cfg.lyricEngine) tries.push([cfg.lyricEngine, `"lyricEngine" in ${cfg.file}`]);
-  else tries.push([path.resolve(TOOL_ROOT, '..', ENGINE_NAME), `default: a "${ENGINE_NAME}" folder next to the tool`]);
-  const [dir, via] = tries[0];
-  const srcDir = fs.existsSync(dir) ? engineAt(dir) : null;
+  else {
+    tries.push([path.join(TOOL_ROOT, 'vendor', 'jizura'), 'built-in vendor/jizura']);
+    tries.push([path.resolve(TOOL_ROOT, '..', ENGINE_NAME), `legacy sibling "${ENGINE_NAME}" folder`]);
+  }
+  let dir = tries[0][0];
+  let via = tries[0][1];
+  let srcDir: string | null = null;
+  for (const [candDir, candVia] of tries) {
+    const found = fs.existsSync(candDir) ? engineAt(candDir) : null;
+    if (found) {
+      dir = candDir;
+      via = candVia;
+      srcDir = found;
+      break;
+    }
+  }
   if (!srcDir) {
     const why = !fs.existsSync(dir) ? 'does not exist' : `does not have the expected files (src/${REQUIRED.join(', src/')})`;
     return {
       error:
-        `lyric motion clips need a local copy of the ${ENGINE_NAME} text-motion engine, which is not part of this tool; ` +
-        `${dir} (${via}) ${why}. To use one, ${howToPoint()}`,
+        `lyric motion clips need the ${ENGINE_NAME} text-motion engine (bundled in vendor/jizura by default); ` +
+        `${dir} (${via}) ${why}. To point elsewhere, ${howToPoint()}`,
     };
   }
   const names = fs

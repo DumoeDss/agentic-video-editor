@@ -79,14 +79,15 @@ export function checkHtmlClip(clip: RClip, asset: AssetInfo, env: HtmlCheckEnv):
   const asked = typeof p.driver === 'string' ? p.driver : 'auto';
   let driver: string | undefined;
   if (asked === 'auto') {
-    if (info.usesGsap && !drivers.has('gsap')) {
-      env.err([...clip.jsonPath, 'driver'], `${label} uses GSAP, but no GSAP driver is registered in this build (src/plugins/html-drivers/index.ts); remove GSAP from the document or add the driver back`);
+    const matched = drivers.list().find((d) => d.detect?.(info));
+    if (matched) {
+      driver = matched.name;
+    } else if (info.usesGsap && !drivers.has('gsap')) {
+      env.err([...clip.jsonPath, 'driver'], `${label} uses GSAP, but no GSAP driver is registered in this build (src/plugins/html-drivers/index.ts); remove GSAP from the document or use CSS / Web Animations / ave.onSeek()`);
       return;
+    } else {
+      driver = info.hasSeekHook && drivers.has('custom') ? 'custom' : drivers.has('css') ? 'css' : drivers.names()[0];
     }
-    // a driver that brings a library (GSAP …) when the document uses it; CSS pinning and seek hooks run anyway
-    driver =
-      drivers.list().find((d) => d.vendor && d.detect?.(info))?.name ??
-      (info.hasSeekHook && drivers.has('custom') ? 'custom' : drivers.has('css') ? 'css' : drivers.names()[0]);
   } else if (!drivers.has(asked)) {
     env.err([...clip.jsonPath, 'driver'], `unknown HTML driver "${asked}"${didYouMean(asked, drivers.names())}; registered: auto, ${drivers.names().join(', ')}`);
     return;

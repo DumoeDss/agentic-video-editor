@@ -163,6 +163,8 @@ export function buildClipDocument(asset: AssetInfo, project: RProject | undefine
     const v = vendorVersion(driver.vendor.lib) ?? '0';
     for (const file of driver.vendor.files(info)) parts.push(`<script src="/vendor/${esc(driver.vendor.lib)}/${esc(v)}/${esc(file)}"></script>`);
     if (driver.vendor.setup) parts.push(`<script id="ave-driver-setup">${driver.vendor.setup}</script>`);
+  } else if (driver?.setup) {
+    parts.push(`<script id="ave-driver-setup">${driver.setup}</script>`);
   }
   return clipDocument(text, info, parts.join('\n'), {
     // an allowRemote clip keeps the font stylesheets of families the project does not provide

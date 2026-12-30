@@ -224,6 +224,7 @@ export const PREVIEW_HTML = `<!doctype html>
     <span class="file" id="pfile"></span>
     <span class="pill" id="status" data-i18n="status.loading">loading</span>
     <span class="pill" id="health">…</span>
+    <button class="btn primary" id="bexport" title="Export MP4 in browser (WebCodecs)">Export MP4</button>
     <button class="btn newbtn" id="bnew" data-i18n="app.new" data-i18n-title="app.newTip">New…</button>
     <select id="lang" class="langsel" data-i18n-title="app.lang" data-i18n-aria="app.lang"></select>
   </header>

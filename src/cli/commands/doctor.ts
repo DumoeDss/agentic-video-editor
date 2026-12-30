@@ -217,21 +217,13 @@ export async function doctorCmd(argv: string[]): Promise<number> {
     }
   } else add({ id: 'browser', status: 'info', detail: 'not started (--no-browser)' });
 
-  // ---- optional parts
-  const { vendorStatus, vendorVersion } = await import('../../server/vendor.ts');
-  const gsapWhy = vendorStatus('gsap');
-  add({
-    id: 'gsap',
-    status: gsapWhy ? 'info' : 'ok',
-    detail: gsapWhy ? `GSAP driver of HTML clips: off — ${gsapWhy}` : `GSAP driver of HTML clips: on (gsap ${vendorVersion('gsap')}; a proprietary "no charge" license: see THIRD_PARTY_NOTICES.md)`,
-    fix: gsapWhy ? 'HTML clips that use GSAP fail validation; the others work (CSS animations, Web Animations, your own seek)' : undefined,
-  });
+  // ---- optional / bundled parts
   const { locateEngine, engineMeta } = await import('../../server/lyric-engine.ts');
   const le = locateEngine();
   add(
     le.engine
-      ? { id: 'lyric-engine', status: 'ok', detail: `lyric motion engine: JIZURA ${engineMeta(le.engine).version} at ${le.engine.root} (not part of ave)` }
-      : { id: 'lyric-engine', status: 'info', detail: `lyric motion clips: no engine — ${String(le.error ?? '').split('\n')[0]}`, fix: 'lyricMotion clips need your local copy of the JIZURA engine: AVE_LYRIC_ENGINE=<folder> or "lyricEngine" in ave.config.json (docs/lyric-motion.md); everything else works' },
+      ? { id: 'lyric-engine', status: 'ok', detail: `lyric motion engine: JIZURA ${engineMeta(le.engine).version} at ${le.engine.root} (${le.engine.via})` }
+      : { id: 'lyric-engine', status: 'info', detail: `lyric motion clips: no engine — ${String(le.error ?? '').split('\n')[0]}`, fix: 'lyricMotion clips use the bundled vendor/jizura engine by default, or AVE_LYRIC_ENGINE=<folder> / "lyricEngine" in ave.config.json (docs/lyric-motion.md)' },
   );
   const { installedFonts } = await import('../../server/system-fonts.ts');
   const { DEFAULT_FONT_FALLBACK } = await import('../../render/text-layout.ts');
@@ -308,7 +300,7 @@ export async function doctorCmd(argv: string[]): Promise<number> {
     'frame, layout, scope, check, preview (browser + ffmpeg)': browserOk === null ? null : pictures,
     'render to mp4 (+ H.264/AAC encoders)': browserOk === null ? null : pictures && encoders.x264 && encoders.aac,
     'GPU effects, transitions, module clips (fast)': gpuHardware,
-    'HTML clips with GSAP': base && !gsapWhy,
+    'HTML clips (CSS, Web Animations, custom seek, HyperFrames)': base,
     'HTML clips with HTML-in-Canvas ("browser": {"features": ["html-in-canvas"]})': hicOk,
     'lyric motion clips': !!le.engine,
     'optional: Python + faster-whisper (speech-to-text for scripts of your own; no ave command uses it)': !!py?.modules.faster_whisper,

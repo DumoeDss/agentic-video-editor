@@ -13,6 +13,7 @@ import { reg } from '../core/hub.ts';
 import { t as tx, typeText } from '../i18n/index.ts';
 import { addAdjustment, addComponent, applyEffect, applyTextAnim, applyTransition, createLibrary, DRAG_TYPE, effectsSection, htmlVarsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
 import { drawLyricMarks, isLyric, lyricMarkAt, lyricMarkTip, lyricSection, startLyricDrag, type LyricHost } from './lyric-ui.ts';
+import { downloadMp4Blob, exportProjectWebCodecs, HTML_CLIP_EXPORT_NOTICE, projectHasHtmlClips } from './webcodecs-export.ts';
 
 type Path = Array<string | number>;
 type Op = Record<string, unknown> & { op: string; path: Path };
@@ -31,6 +32,10 @@ export interface EditorHost {
   reloadProject(): Promise<void>;
   /** boxes of the visible clips at a frame (for editing on the picture) */
   layout(frame: number): LayoutItem[];
+  /** render an exact full-resolution frame onto the canvas (used by WebCodecs MP4 export) */
+  renderExactFrame?(frameIndex: number): Promise<HTMLCanvasElement>;
+  /** current decoded project audio mix buffer, if available */
+  audioBuffer?(): AudioBuffer | null;
   canvas: HTMLCanvasElement;
 }
 
@@ -2539,6 +2544,60 @@ export function createEditorUI(host: EditorHost) {
     .then((r) => r.json())
     .then(setHistory)
     .catch(() => {});
+
+  // ------------------------------------------------------------------ WebCodecs MP4 export button
+  const exportBtn = document.getElementById('bexport') as HTMLButtonElement | null;
+  let exportAbort: AbortController | null = null;
+  if (exportBtn) {
+    exportBtn.onclick = async () => {
+      if (exportAbort) {
+        exportAbort.abort();
+        return;
+      }
+      const proj = host.project();
+      if (!proj) {
+        host.toast('No valid project loaded', true);
+        return;
+      }
+      if (projectHasHtmlClips(proj)) {
+        host.toast(HTML_CLIP_EXPORT_NOTICE, true);
+        return;
+      }
+      if (!host.renderExactFrame) {
+        host.toast('Frame renderer unavailable', true);
+        return;
+      }
+      const savedFrame = host.frame();
+      exportAbort = new AbortController();
+      const origText = exportBtn.textContent || 'Export MP4';
+      exportBtn.textContent = 'Exporting 0%…';
+      try {
+        const blob = await exportProjectWebCodecs({
+          project: proj,
+          renderFrame: host.renderExactFrame,
+          audioBuffer: host.audioBuffer?.() ?? null,
+          signal: exportAbort.signal,
+          onProgress: (pg) => {
+            const pct = Math.min(99, Math.round(pg.fraction * 100));
+            exportBtn.textContent = `Exporting ${pct}% (Cancel)`;
+          },
+        });
+        const baseName = ($('pfile').textContent || 'export').replace(/^.*[/\\]/, '').replace(/\.json$/i, '') || 'export';
+        downloadMp4Blob(blob, `${baseName}.mp4`);
+        host.toast(`Exported ${baseName}.mp4 (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`);
+      } catch (e: any) {
+        if (e?.name === 'AbortError') {
+          host.toast('Export cancelled');
+        } else {
+          host.toast(String(e?.message ?? e), true);
+        }
+      } finally {
+        exportAbort = null;
+        exportBtn.textContent = origText;
+        host.seek(savedFrame);
+      }
+    };
+  }
 
   return {
     rebuild() {
