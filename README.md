@@ -1,4 +1,4 @@
-# agent-video-editor (`ave`)
+# agentic-video-editor (`ave`)
 
 A video editor whose project is **one JSON file**. An AI agent (or a script) writes the file and checks
 the result through the command line — frames, contact sheets, layout and loudness as numbers, the final
@@ -36,7 +36,7 @@ Needs **Node.js ≥ 22.18** (TypeScript runs natively, no build step), **ffmpeg 
 browser is downloaded). Developed and verified on Windows 11.
 
 ```
-cd agent-video-editor
+cd agentic-video-editor
 npm install          # zod, playwright-core, esbuild (100% open-source MIT/Apache-2.0 dependencies)
 npm link             # puts `ave` on the PATH (once); without it: `node ave.mjs …` in this folder
 ave doctor           # Node, ffmpeg, Chrome/Edge and its GPU, free disk space, optional parts — and what works here

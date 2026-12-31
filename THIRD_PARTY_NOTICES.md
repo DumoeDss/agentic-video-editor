@@ -1,6 +1,6 @@
 # Third-party notices
 
-`ave` (agent-video-editor) is MIT licensed. This file lists third-party material that is part of the
+`ave` (agentic-video-editor) is MIT licensed. This file lists third-party material that is part of the
 repository or is installed with it, where it comes from and under which license. Keep it up to date
 whenever code, shaders, fonts or other assets from elsewhere are added (one entry per file or package,
 checked against the source's LICENSE file **and** the file's own header).

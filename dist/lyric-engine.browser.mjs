@@ -1,6 +1,6 @@
 /*!
- * agent-video-editor/lyric-engine (MIT License)
- * Maintained by agent-video-editor (AVE).
+ * agentic-video-editor/lyric-engine (MIT License)
+ * Maintained by agentic-video-editor (AVE).
  *
  * Includes unmodified JIZURA 0.13.0 pure engine (https://github.com/852wa/JIZURA):
  * MIT License

@@ -209,8 +209,8 @@ export function createLyricRenderer(opts = {}) {
 `;
 
 const banner = `/*!
- * agent-video-editor/lyric-engine (MIT License)
- * Maintained by agent-video-editor (AVE).
+ * agentic-video-editor/lyric-engine (MIT License)
+ * Maintained by agentic-video-editor (AVE).
  *
  * Includes unmodified JIZURA ${version} pure engine (https://github.com/852wa/JIZURA):
  * ${jizuraLicense.split('\n').join('\n * ')}
