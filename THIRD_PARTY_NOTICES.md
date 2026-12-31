@@ -44,14 +44,14 @@ using the published conversion matrices of OKLab (Björn Ottosson, "A perceptual
 processing", 2020; the matrices are released into the public domain / under the MIT license by their
 author). The code is written for this project.
 
-## The vocaloid-style MV skill (`skills/vocaloid-style-mv/`) and the capabilities added for it
+## The PV-style lyric MV skill (`skills/pv-style-mv/`) and the capabilities added for it
 
 The workflow was studied from **vocaloid-style-mv-pipeline** (MIT License; by NikusonP), a pipeline
 for lyric music videos built on its own browser engine. ave does not include or adapt its code, scenes,
 tools, palettes, prompts or text: the skill, its scripts (`scenery.mjs` and the themes, `vertical.mjs`,
 `blender/flythrough.py`), the template `templates/still-mv/` and the ave features it uses (beat map, beat
 pulses, `lineBoil`, `gradientMap`, `shatter`, `particles`, `timeRemap` / `drawRate`, `hideTracks`,
-`ave lrc`, `ave matte`, the flash check) are written for this repository. `docs/vocaloid-parity.md`
+`ave lrc`, `ave matte`, the flash check) are written for this repository. `docs/pv-mv-parity.md`
 compares the two.
 
 ## npm packages (installed with `npm install`; not copied into the repository)

@@ -1,6 +1,6 @@
-# 对照表：V 家风格 MV 流水线 → ave
+# 对照表：PV 风格歌词 MV 流水线 → ave
 
-对照对象：本机的 `vocaloid-style-mv-pipeline`（MIT，只读参考）。它是一套「浏览器里的 Canvas2D/WebGL2 引擎 + 24 个场景 +
+对照对象：上游开源项目 `vocaloid-style-mv-pipeline`（MIT，只读参考）。它是一套「浏览器里的 Canvas2D/WebGL2 引擎 + 24 个场景 +
 13 个转场 + 后期管线 + Python 音频/歌词工具 + 生图/抠像工具 + Blender 脚本 + 渲染/审片工具」。
 
 目标不是把它的引擎搬进 ave，而是让 ave 能**表达**它能做的东西：能做成通用机制的做成工程字段 / 注册表里的

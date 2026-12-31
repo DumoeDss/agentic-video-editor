@@ -1,150 +1,257 @@
-# agentic-video-editor (`ave`)
+<p align="center">
+  <img src="docs/images/ave-logo.svg" alt="Agentic Video Editor (ave)" width="136">
+</p>
 
-A video editor whose project is **one JSON file**. An AI agent (or a script) writes the file and checks
-the result through the command line — frames, contact sheets, layout and loudness as numbers, the final
-mp4; a person edits the same file in a browser editor (timeline, mixer, effects library, color page).
-Rendering is a pure function of (project file, frame number): the same file gives the same pixels in the
-editor, in a still frame and in the export.
+<h1 align="center">Agentic Video Editor (ave)</h1>
 
-```
-write project.json ─► ave validate ─► ave frame --sheet auto (look) ─► ave layout / ave audio (measure) ─► ave render (mp4)
-                      every error      the first frame, every cut,     overlaps, text hard to read,         H.264 + AAC,
-                      in one run       every transition, the last      LUFS, true peak, effects vs music    -14 LUFS
-```
+<h3 align="center">One JSON file is the entire timeline — a deterministic video engine built for AI agents and human editors</h3>
 
-**中文手册**：[docs/zh/README.md](docs/zh/README.md)（快速上手、编辑器、常见任务、常见问题）。
+<p align="center">
+  <img src="https://img.shields.io/badge/License-MIT-22A06B?style=flat-square" alt="MIT License">
+  <img src="https://img.shields.io/badge/Node.js-%E2%89%A522.18-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 22.18">
+  <img src="https://img.shields.io/badge/WebGL2-47%20Transitions%20%C2%B7%2049%20FX-6E56CF?style=flat-square" alt="47 Transitions · 49 WebGL2 Effects">
+  <img src="https://img.shields.io/badge/Kinetic%20Lyrics-1%2C715%20Parts%20%C2%B7%2027%20Styles-D97706?style=flat-square" alt="1,715 Kinetic Typography Parts · 27 Styles">
+  <img src="https://img.shields.io/badge/Export-WebCodecs%20MP4%20%2B%20FFmpeg-2D7FF9?style=flat-square" alt="WebCodecs MP4 + FFmpeg">
+  <img src="https://img.shields.io/badge/Agent%20CLI-29%20--json%20Commands-111827?style=flat-square" alt="29 --json CLI Commands">
+</p>
 
-## Two ways in
+<p align="center">
+  <b>English</b> · <a href="docs/i18n/zh/README.md">简体中文</a> · <a href="docs/i18n/ja/README.md">日本語</a> · <a href="docs/i18n/ko/README.md">한국어</a>
+</p>
 
-**For people** — install (below), then:
+**Agentic Video Editor (`ave`)** is an open-source video editing engine where a **single `project.json` file** is the sole source of truth. Rendering is a strict pure function `render(project.json, frame) → pixels`: AI agents write the project file, validate every error in one run, inspect auto-sampled cut/transition sheets, run numeric layout/QC/audio/spectrogram diagnostics, and render — while humans can open the exact same file in the built-in browser NLE (timeline, mixer, effects library, ACEScct color page, ink review overlay) and export **zero-FFmpeg GPU MP4 via WebCodecs** at any time. Pure MIT, 3 core runtime dependencies, local-first.
 
-```
-ave init my/film.json --template promo     # a commented project with placeholder media (also interview, vertical, data, lyric-mv)
-ave preview my/film.json --open            # the editor in the browser: edits are written to the file
-ave render my/film.json -o out/film.mp4
-```
+<p align="center">
+  <a href="#showcase"><b>Showcase</b></a> ·
+  <a href="#features"><b>Features</b></a> ·
+  <a href="#architecture"><b>Architecture</b></a> ·
+  <a href="#quickstart"><b>Quick Start</b></a> ·
+  <a href="#commands"><b>Commands</b></a> ·
+  <a href="#limits"><b>Limits</b></a> ·
+  <a href="#docs"><b>Docs</b></a>
+</p>
 
-**For AI agents** — `ave guide` is the starting point: the work loop with the exact commands, which
-building block to use, 25 recipes to copy (lower third, beat cuts, vertical crops, secondary grading …) and a checklist
-before delivering, one topic at a time ([docs/agent-guide.md](docs/agent-guide.md)). Every command takes
-`--json`; exit codes: `0` ok · `1` invalid project or media · `2` bad command line · `3` runtime failure.
+<a id="showcase"></a>
 
-## Install
+<p align="center">
+  <img src="docs/images/hero-reel.webp" alt="1080p demo reel rendered directly by ave: glowing black-gold 3D timeline, multi-panel review wall, one-line JSON edit live change, and fast MP4 export" width="100%">
+</p>
+<p align="center"><sub>▲ Rendered directly by <b>ave itself from pure JSON + Three.js module shots + original WebGL2 grading and transitions</b>.</sub></p>
 
-Needs **Node.js ≥ 22.18** (TypeScript runs natively, no build step), **ffmpeg + ffprobe** on the PATH
-(with libx264 for `render`), and an installed **Google Chrome or Microsoft Edge** (used headless; no
-browser is downloaded). Developed and verified on Windows 11.
+<p align="center">
+  <a href="docs/lyric-motion.md"><img src="docs/images/demo-lyric.webp" alt="Bundled JIZURA kinetic lyric motion engine: 1,715 typography parts and 27 styles rendered deterministically in an offline sandbox" width="32%"></a>
+  <a href="docs/cli.md#preview--the-editor-in-the-browser"><img src="docs/images/demo-editor.webp" alt="Built-in browser NLE and ACEScct color page: multi-track timeline, before/after grading split, and live video scopes" width="32%"></a>
+  <a href="docs/fx-library.md"><img src="docs/images/demo-fx.webp" alt="47 transitions, 49 original WebGL2 GPU effects, cinematic color grading, and Three.js 3D module shots" width="32%"></a>
+</p>
 
-```
+<p align="center">
+  <sub><b>Left</b>: Kinetic Lyric PV &nbsp;·&nbsp; <b>Center</b>: Browser NLE &amp; ACEScct Grading &nbsp;·&nbsp; <b>Right</b>: WebGL2 FX &amp; 3D</sub>
+</p>
+
+<p align="center">🤖 Agent workflow &amp; 28 copy-paste recipes: <a href="docs/agent-guide.md"><b>Agent Guide</b></a> · 📖 Editor manual (中文): <a href="docs/i18n/zh/manual/README.md"><b>中文使用手册</b></a></p>
+
+---
+
+<a id="features"></a>
+
+### What makes `ave` different
+
+- 📄 **One `project.json` is the entire timeline.** Tracks, nested scene groups (`sequence`), styles and constants, 36-easing keyframes, beat grids & real beat maps (`"8b"`, `"@drop"`, `"~b"`), beat pulses, masks, 3D tilt, nested `comp` projects, `particles`, `timeRemap`, and `drawRate` live as plain git-diffable JSON shared live between AI agents and humans.
+- 👁️ **Visual & numeric QA so AI never edits blind.**
+  - `ave validate --brief` catches every structural, timing, font, and brief-compliance issue in one run with registered reason `code` and provenance `owner` (`direct` / `style` / `constant` / `repeat` / `group`).
+  - `ave frame --sheet auto` packs the cover frame, every cut, every transition midpoint, and the end frame onto one labeled contact sheet.
+  - `ave layout` detects overlaps, off-canvas clips, visual readability contrast against the real rendered background, plus reading-time (`tooBrief`), minimum glyph size (`tooSmall`), and caption wrap consistency (`wrapOutlier`).
+  - `ave qc` runs adaptive per-shot leave-one-out MAD checks for picture defects (`black_frame`, `repeated_frame`, `flash`, `flicker`, `soft_frame`) and audio defects (`sound_gap`, `sound_clipping`, `sound_true_peak`, `sound_jump`), with a zero-dependency 5-panel anomaly contact sheet (`--sheet`).
+  - `ave audio --spectrogram` measures ITU-R BS.1770-4 LUFS / LRA / true peak and renders a 20 Hz–20 kHz STFT spectrogram + stereo pan strip; `ave check` enforces cross-browser determinism & WCAG/BT.1702 flash safety; 5-metric cross-GPU visual diff (`largest_block`, `mean_block`, `mean_pixel`, `far_pixels`, `flicker`) guards shader regressions; `ave licenses` audits fonts, JIZURA, HyperFrames, plugin models, and media into `LICENCES.json` / `LICENCES.md`.
+- ✍️ **Bundled MIT JIZURA kinetic lyric engine (1,715 parts · 27 styles).** Offline-sandboxed for frame-accurate random-access determinism (`ave lyric show / pin / try / check / fonts`), plus a zero-Node standalone browser bundle `dist/lyric-engine.browser.mjs` any web editor can `import` directly.
+- 🎨 **DaVinci-grade ACEScct color grading & scopes.** Clean-room color science with primary wheels, RGB & hue curves, `.cube` LUT import/bake (`ave lut`), qualifiers & windows, camera log input spaces (Sony S-Log3 / ARRI LogC / Apple Log → ACEScct), and live waveform/parade/vectorscope/histogram (`ave scope`, `ave color`).
+- ✨ **47 transitions + 49 WebGL2 GPU effects.** 100% original GLSL shaders (zero third-party shader license risk), adjustment layers, motion blur, motion trail, `lineBoil`, OKLab `gradientMap`, `shatter`, and drop-in custom `.glsl` shaders.
+- 🧩 **HTML / HyperFrames / Three.js 3D modules.** Frame-seeked HTML/CSS/SVG clips (CSS Animations, Web Animations, `ave.onSeek()`, HyperFrames registry via `ave import`), 20 built-in title components, and custom ES Module clips (2D Canvas or Three.js WebGL).
+- 🚀 **Dual export: browser WebCodecs zero-FFmpeg MP4 + chunk-cached `ave render`.** Click export in the browser NLE to encode hardware MP4 via native `VideoEncoder` + `AudioEncoder` (including kinetic lyrics, WebGL FX, grading & mix); run `ave render --chunk-cache` on CLI for H.264 + AAC `-14 LUFS`, warm render daemon browsers, and cut-aligned fMP4 incremental chunk caching.
+- 🎯 **Single-project `variants` matrix & timeline `moments` contracts.** Produce 16:9, 9:16, or localized deliverables from one file (`--variant`, `--all-variants`, `--set k=v`); declare `hard`/`soft` moments, `hold` cut-protection windows, and `notBefore` ordering enforced automatically by `ave validate` and `ave beats --conform`.
+- 🖥️ **Browser NLE, `--tool-host` embedding & `<film>.notes.json` ink review sidecar.** `ave preview` opens a full bilingual (EN / 简体中文) editor with hot reload and `--tool-host` token handshake for desktop workspaces; `ave note` and the editor's Review overlay store timestamped comments, vector ink drawings, and before/after frames in a sibling `<film>.notes.json` without touching `project.json`.
+- 🔌 **Runtime External Plugin System (`ave plugin`) — core stays at 3 deps.** Extend `ave` outside its lean MIT core (`zod`, `playwright-core`, `esbuild`) with manifest-validated plugins and opt-in SHA-256 verified model downloads. Ships with the MIT reference [`plugins/speech-interview/`](plugins/speech-interview/README.md) plugin (SRT/VTT/JSON import, pause/filler/retake analysis, ripple cuts, captions, J/L-cuts).
+- 🎬 **Built-in PV-Style Lyric MV Skill.** Includes [`skills/pv-style-mv/SKILL.md`](skills/pv-style-mv/SKILL.md) covering beat maps, storyboards, procedural/3D visuals, and full kinetic lyric MV production.
+- 🔓 **Pure MIT open source.** Proprietary GSAP has been completely removed; all shaders, color science, and title components are original; third-party notices live in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+---
+
+<a id="architecture"></a>
+
+## Architecture & Agentic Loop
+
+Traditional NLEs trap edit state in binary files and GUI memory, while raw FFmpeg filtergraphs cannot be refined visually. `ave` connects both worlds through a **single JSON truth + deterministic render core + dual entry**:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/pipeline-en-dark.svg">
+  <img src="docs/images/pipeline-en-light.svg" alt="ave architecture: AI Agents CLI and Browser NLE with Ink Review Sidecar read and write project.json (Variants, Hard/Soft Moments, Plugins), driving WebGL2 47+49 & ACEScct, JIZURA 1,715 parts, and Adaptive QC + Spectrogram + Brief into WebCodecs MP4, Chunk-Cached ave render, and Standalone Browser ESM" width="100%">
+</picture>
+
+<p align="center"><sub>AI agents run 29 <code>--json</code> CLI commands to author, validate, inspect, QC, and render; humans open the same <code>project.json</code> in the browser NLE to refine visually, sketch review ink notes, or export directly via WebCodecs.</sub></p>
+
+One command — `ave frame project.json --sheet auto -o sheet.png` — lays out the cover, every cut, every transition midpoint, and the closing frame with frame numbers and labels so multimodal models and humans **see before editing**:
+
+<p align="center">
+  <img src="docs/images/agent-sheet.webp" alt="Cinematic 15-frame contact sheet generated by ave frame --sheet auto showing cover frame, 3D shot starts, caption cuts, and end frame" width="98%">
+</p>
+
+---
+
+<a id="quickstart"></a>
+
+## 30-Second Quick Start
+
+Requires **Node.js ≥ 22.18** (native TypeScript execution, zero build step) and an installed **Chrome or Edge** (used headless for rendering/review). For CLI `ave render` MP4 encoding or media probing, ensure **ffmpeg + ffprobe** are on your `PATH`.
+
+```sh
+git clone https://github.com/DumoeDss/agentic-video-editor.git
 cd agentic-video-editor
-npm install          # zod, playwright-core, esbuild (100% open-source MIT/Apache-2.0 dependencies)
-npm link             # puts `ave` on the PATH (once); without it: `node ave.mjs …` in this folder
-ave doctor           # Node, ffmpeg, Chrome/Edge and its GPU, free disk space, optional parts — and what works here
-npm run assets       # the example media (generated with ffmpeg, ~30 s), for examples/ and the tests
+npm install          # only 3 runtime deps: zod, playwright-core, esbuild
+npm link             # registers `ave` globally (or run `node ave.mjs ...`)
+ave doctor           # checks Node, ffmpeg, Chrome/Edge GPU, disk space & JIZURA engine
 ```
 
-From a clean checkout to the first rendered frame took 74 s here (npm install 27 s, example media 31 s,
-first frame 6 s with the render daemon starting; every frame after that ~1 s). Each step that can fail
-says what to do: an old Node, missing npm packages, missing example media, no ffmpeg, no browser, low
-disk space. `npx ave …` works inside the folder; `npx <git url>` does not (Node does not run TypeScript
-from `node_modules`). ave itself writes nothing to the system drive, but npm keeps its cache there: on a
-full system drive point it elsewhere first (`npm config set cache <folder>`, or `npm_config_cache=<folder>`).
+### 1. Browser NLE (for humans, with zero-FFmpeg WebCodecs MP4 export)
 
-## What it does
+```sh
+# Create a commented starter project (promo | interview | vertical | data | lyric-mv | still-mv)
+ave init my/film.json --template lyric-mv
 
-| area | what | docs |
-|---|---|---|
-| editing | tracks, groups as scenes on a `sequence` track, styles and constants, keyframes with 36 easings, beat grid and markers (`"8b"`, `"@drop"`), `repeat` copies, masks, 3D tilt, nested projects (`comp`), crops by fractions, source pixels or aspect + center | [schema.md](docs/schema.md) |
-| text | measured text with CJK line breaking, rich runs, 11 text animations + 16 presets, counters, highlights | [schema.md](docs/schema.md), [titles.md](docs/titles.md) |
-| sound | volume envelopes, fades, crossfades, pan, EQ, compressor, ducking, loudness normalization (−14 LUFS) with a true-peak limiter; `ave audio` (LUFS, LRA, true peak, each effect against the music), `ave beats` (tempo, downbeat, sections, hits, the ending) | [schema.md](docs/schema.md), [cli.md](docs/cli.md) |
-| transitions & effects | 47 transitions and 49 effects (72 of them WebGL shaders), adjustment layers, motion blur, motion trail, your own `.glsl` | [shaders.md](docs/shaders.md), [fx-library.md](docs/fx-library.md) |
-| color | grade layers on clips, groups and adjustment layers: primary wheels, curves and hue curves, `.cube` LUTs, looks; qualifiers and windows (keys); camera log input spaces into ACEScct; scopes and color traces as numbers; the editor's color page | [color.md](docs/color.md) |
-| HTML clips | HTML/CSS/SVG as a layer, seeked frame by frame (CSS animations, Web Animations, `ave.onSeek()`, HyperFrames); 20 built-in title components | [html-clips.md](docs/html-clips.md), [titles.md](docs/titles.md), [hyperframes.md](docs/hyperframes.md) |
-| module clips | your own ES module (2D canvas or WebGL, e.g. three.js) drawn every frame | [modules.md](docs/modules.md) |
-| lyric motion | timed lyric lines animated as a layer or a full picture, powered by the bundled JIZURA engine (`vendor/jizura/`) and exported as a browser ESM (`dist/lyric-engine.browser.mjs`) | [lyric-motion.md](docs/lyric-motion.md) |
-| templates | `promo`, `interview`, `vertical`, `data`, `lyric-mv`: complete commented projects with placeholder media; the editor's *New…* | [templates.md](docs/templates.md) |
-| checking | `ave layout` (boxes, collisions, off-canvas, text hard to read — text clips, HTML clips, lyric layers), `ave scope`, `ave check` (same frames in two browsers), `ave fonts`, `ave doctor` | [cli.md](docs/cli.md) |
-| editor | `ave preview`: timeline, mixer, on-canvas editing, inspector, effects / titles / components library with drag and drop, color page, undo; 简体中文 / English | [cli.md](docs/cli.md#preview--the-editor-in-the-browser), [zh/editor.md](docs/zh/editor.md) |
-| guide | `ave guide`: the loop, choosing building blocks, recipes, fields, checklist; `ave guide ref <doc>` for the full reference | [agent-guide.md](docs/agent-guide.md) |
+# Launch the browser editor (every edit writes back to film.json; click Export MP4 for WebCodecs)
+ave preview my/film.json --open
 
-All commands: `ave help`, details in [docs/cli.md](docs/cli.md). Changes since 1.0: [CHANGELOG.md](CHANGELOG.md).
-Extending (a transition, an effect, a clip type in one file): [docs/extending.md](docs/extending.md).
-
-## Limits and what it does not do
-
-- **Pixel-identical per machine**: the same fonts and the same Chrome build give the same pixels; another
-  machine gives visually equal, not bit-equal frames. WebGL effects and module clips may differ in the last
-  bits on another GPU (`AVE_GPU=software` for machine-independent output, much slower).
-- **Preview playback is approximate** for video clips (plays `<video>` elements at display size); paused
-  and scrubbed frames are exact. Heavy effects do not play in real time.
-- **Text layout is ave's own**: Latin + CJK, letter spacing, kinsoku. No right-to-left scripts,
-  justification, hyphenation or vertical text.
-- **3D** is a tilt of flat layers; a real 3D scene is a module clip with WebGL.
-- **Audio**: linear fades, single-band limiter, ducking keyed on a track's level; the audio inside a group
-  does not follow the group's opacity. No audio effects beyond EQ / compressor / ducking.
-- **HTML clips**: animations of `::before`/`::after` are not shown; `<video>`/`<audio>` inside a document
-  are not driven; text drawn on a canvas inside a document is not checked by `ave layout`.
-- **Color windows** do not track motion (keyframe them); no tracker.
-- **Editor**: rich text runs, masks, `.glsl` and module code are edited in the file; one copy made by
-  `repeat` cannot be deleted on its own (edit the `repeat`); while dragging on the canvas the picture
-  updates on release.
-- **Media**: verified with ffmpeg-made files in real-world shapes (VFR, rotation, 10-bit, HDR10 tone-mapped
-  to SDR, alpha WebM/ProRes, offset timestamps); GIF and animated WebP are stills; not verified with footage
-  from actual phones and cameras.
-- **Platform**: developed and verified on Windows 11 only.
-
-## Third-party components and licenses
-
-ave is MIT licensed. Details for every item: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-- **GSAP**: Proprietary GSAP has been **removed** for clean MIT open-source distribution. HTML clips
-  use CSS animations, Web Animations, `ave.onSeek()` custom hooks, or HyperFrames compositions.
-- **JIZURA** (lyric motion clips & `./lyric-engine` browser ESM): `Copyright (c) 2026 hakoniwa`,
-  MIT License (<https://github.com/852wa/JIZURA>). The pure engine files (`vendor/jizura/src/*.js`,
-  excluding its editor UI) are bundled unmodified in `vendor/jizura/` as the built-in default
-  (overridable via `AVE_LYRIC_ENGINE` or `ave.config.json`). This integration is maintained by AVE,
-  not endorsed by JIZURA's author; nothing is sent to the JIZURA project and nothing is loaded from
-  the network for it. Full license text: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- **hyperframes components**: nothing from the registry is in this repository; `ave import hyperframes`
-  downloads an item from the public registry only, on the user's machine, and keeps its license.
-- **Fonts** of the lyric engine's styles and of imported components are not included (SIL OFL fonts from
-  their authors); projects bring their own font files (`"fonts"`, `"fontMap"`). System fonts such as
-  Microsoft YaHei are usually not redistributable — `ave validate` notes when a project depends on them.
-- Shaders, color science and title components were written for this project (no third-party code).
-
-## Files the tool writes
-
-Nothing goes to the system temp folder or the user profile: outputs go where `-o` says; probe results,
-frame indexes, extracted video frames, audio mixes, bundles and the render daemon's state go to `.cache/`
-in the ave folder (`AVE_CACHE_DIR` moves it; extracted frames are evicted above 5 GB, `ave cache limit`);
-temp files of the tool, Chrome and ffmpeg to `.cache/tmp/` (`AVE_TMP_DIR`). The **render daemon** — a
-background `ave` process with warm headless browsers that `frame`, `render` and `preview` start — exits after
-10 idle minutes (`ave daemon stop`). Imported components go next to the project or into `library/`.
-
-## Performance (24 threads, RTX 3080, Chrome 156, ffmpeg 8.0)
-
-| task | time |
-|---|---|
-| `validate`, `info` | ~0.5 s |
-| `frame`, a few frames with the warm render daemon | ~0.7–1.2 s per command; first call (starts the daemon) ~3–6 s |
-| `render` 1080p30, `examples/demo.json` (15 s, 7 tracks) | ~16–20 s ≈ 1.1–1.3 s per second of video |
-| `render --preview` (half size, ultrafast) | ≈ 0.5 s per second of video |
-| GPU effects and transitions over a whole film | 1.0–1.25× the time of the same film without them |
-| `ave layout --every 0.25` with readability, 15 s vertical film (60 frames) | ~41 s |
-| full acceptance (`npm run acceptance`, 69 steps) | ~23 min |
-
-More measurements (HTML clips, module clips, color grading, lyric motion) are in the documents of each part.
-
-## Development
-
-```
-npm test                       # unit tests (~200, ~1 min)
-npm run typecheck
-npm run acceptance             # end-to-end acceptance, report in out/acceptance/ (needs npm run assets)
-node scripts/soak.ts           # the editor open for 200 edits and renders: memory of the server, daemon, browsers; the frame cache at its limit
-node scripts/frame-hashes.ts a.json --out h.json   # SHA-256 of every frame (--compare h.json after a change)
+# Or render H.264 + AAC (-14 LUFS) via CLI with cut-aligned incremental chunk caching
+ave render my/film.json -o out/film.mp4 --chunk-cache
 ```
 
-`src/core` (schema, validation, timeline — pure), `src/render` (the canvas renderer used by every page),
-`src/server` (media, audio, browsers, the local server), `src/web` (render and editor pages), `src/cli`,
-`src/plugins` (clip types, transitions, effects, text animations, grade layers — one file each).
+### 2. AI Agent CLI (Claude Code / Codex / Cursor / Elftia)
+
+Every command supports `--json` and stable exit codes (`0` ok · `1` invalid project/media · `2` usage error · `3` runtime failure):
+
+```sh
+ave guide                                                   # agent loop & decision rules
+ave guide --list                                            # topics & 28 copy-paste recipes
+ave validate film.json --brief brief.md --json              # all errors + brief check + provenance owner
+ave frame film.json --sheet auto -o check.png               # cover, cuts, transition midpoints & end frame
+ave layout film.json --every 1 --json                       # overlaps, contrast, reading time & wrap checks
+ave qc film.json --sheet qc.png --json                      # adaptive MAD video/audio defect QC + 5-panel sheet
+ave audio film.json --spectrogram spec.png --json           # LUFS / LRA / true peak + STFT spectrogram
+ave licenses film.json --out LICENCES.json --md LICENCES.md # full font, engine, plugin & media license ledger
+ave render film.json --all-variants --chunk-cache           # render all project variants incrementally
+```
+
+- Embed directly into desktop workspaces via `ave preview film.json --tool-host` (token-authenticated side panel).
+- Use [`skills/pv-style-mv/SKILL.md`](skills/pv-style-mv/SKILL.md) for end-to-end PV-style kinetic lyric music videos.
+
+### 3. External Runtime Plugins (`ave plugin`)
+
+```sh
+ave plugin list
+ave plugin info speech-interview
+ave plugin run speech-interview import-transcript interview.srt --dry-run --json
+ave plugin run speech-interview analyze transcript.json --lang auto --min-gap 0.6 --dry-run --json
+ave plugin run speech-interview cut-pauses transcript.json --project film.json --track main --write
+ave plugin run speech-interview captions transcript.json --project film.json --write
+```
+
+### 4. Standalone Browser JIZURA ESM (zero Node.js dependencies)
+
+Already have a browser or WebCodecs timeline? Build and import the sandboxed kinetic lyric renderer standalone:
+
+```sh
+npm run build:lyric-engine   # outputs dist/lyric-engine.browser.mjs (with MIT license header)
+```
+
+```js
+import { createLyricRenderer, listLyricStyles } from 'agentic-video-editor/lyric-engine';
+
+const renderer = createLyricRenderer({
+  lyrics: '[00:01.00]Write the timeline in JSON\n[00:04.20]See every frame clearly!',
+  project: { style: 'kinetic', seed: 42 },
+  transparent: true,
+  width: 1920,
+  height: 1080,
+});
+
+// Deterministic pixel-accurate rendering across random seeks & WebCodecs export
+renderer.renderFrame(ctx2d, 2.5);
+```
+
+---
+
+<a id="commands"></a>
+
+## Command Reference (All 29 CLI Commands)
+
+| Category | Commands | What they do |
+| --- | --- | --- |
+| **Setup & Guide** | `ave doctor` · `ave guide` | Machine readiness check (Node, ffmpeg, Chrome/Edge GPU, JIZURA, fonts); agent loop & 28 recipes |
+| **Project & Inspect** | `ave init` · `ave validate` · `ave info` · `ave probe` · `ave list` | Scaffold from 6 templates; one-shot schema/brief/variant/moment validation; timeline summary; media probe; list registered FX/parts/templates |
+| **Visual & QC** | `ave frame` · `ave layout` · `ave qc` · `ave scope` · `ave check` | Stills & `--sheet auto`; layout/contrast/reading-time checks; adaptive MAD video & audio defect QC + 5-panel sheet; video scopes; determinism & flash safety |
+| **Audio & Beats** | `ave audio` · `ave beats` | BS.1770 LUFS/LRA/true peak, waveform & `--spectrogram`; BPM/downbeats/sections/stops (`--map`) & contract-safe `--conform` |
+| **Lyrics & Matte** | `ave lrc` · `ave lyric` · `ave matte` | Check/clean LRC & emit markers/clips; inspect/pin/unpin/try/check/fonts for 1,715 JIZURA parts; chroma/flat-bg alpha matte |
+| **Color & Assets** | `ave color` · `ave lut` · `ave import` · `ave fonts` | Sample/copy grades, presets & windows; inspect/bake `.cube` LUTs; import HyperFrames components; audit & install open fonts |
+| **Review & Governance** | `ave note` · `ave licenses` · `ave plugin` | Sibling `<film>.notes.json` ink review sidecar; project attribution ledger (`LICENCES.json`/`md`); external plugins & verified model downloads |
+| **Editor & Export** | `ave preview [--tool-host]` · `ave render` | Browser NLE (WebCodecs zero-FFmpeg MP4 + Review overlay + host embed); CLI H.264/AAC export with `--chunk-cache` & `--all-variants` |
+| **Runtime & Cache** | `ave daemon` · `ave cache` · `ave gpu` | Inspect/stop warm render daemon; manage vframes/chunks/bundle LRU cache; inspect headless WebGL GPU vs SwiftShader |
+
+Full flags, examples, and `--json` schemas: [docs/cli.md](docs/cli.md).
+
+---
+
+<a id="limits"></a>
+
+## Honest Limitations
+
+We put boundaries upfront so you know what to expect:
+
+- **Per-machine bit determinism**: Identical fonts, OS, and Chrome build produce bit-identical pixels. Across different GPUs, WebGL shaders can vary in the lowest bits (use `AVE_GPU=software` for strict cross-machine bit equality, or the built-in 5-metric visual diff tolerance).
+- **WebCodecs export scope**: Browser-side MP4 export supports video, images, text, WebGL2 effects/transitions, ACEScct grading, audio mix, and kinetic `lyricMotion`. Projects using isolated cross-origin `html` iframe clips should render via `ave render`.
+- **3D layers vs. full 3D**: Native timeline 3D is 2.5D layer tilt (`rotateX`/`rotateY`); full 3D scenes use `module` clips (Three.js / WebGL, as in the hero reel).
+- **Typography**: Custom Latin + CJK layout with kinsoku line breaking and rich runs; no RTL scripts or plain vertical text clips (use `lyricMotion` for vertical Japanese kinetic typography).
+- **Audio & tracking**: Built-in audio DSP covers volume envelopes, fades, pan, EQ, compressor, ducking, and BS.1770 mastering/limiting (no VST plugins); color windows are keyframed rather than auto-tracked.
+- **Verified platform**: Primary automated acceptance suite runs on Windows 11 (macOS / Linux community PRs and verification reports welcome).
+
+---
+
+<a id="docs"></a>
+
+## Documentation Index
+
+| Document | Contents |
+| --- | --- |
+| [Agent Guide](docs/agent-guide.md) | Complete AI editing loop, building blocks, 28 recipes, and delivery checklist |
+| [Project Schema](docs/schema.md) | Full `project.json` spec: tracks, groups, variants, moments, beats, pulses, and audio |
+| [CLI Reference](docs/cli.md) | All 29 commands, flags, exit codes, environment variables, and `--json` outputs |
+| [Kinetic Lyric Motion](docs/lyric-motion.md) | `lyricMotion` clips, 1,715 parts, 27 styles, pinning, and `ave lyric try/check` |
+| [FX Library](docs/fx-library.md) · [Shaders](docs/shaders.md) | 47 transitions, 49 effects, and writing custom `.glsl` shaders |
+| [Color Grading](docs/color.md) | ACEScct pipeline, primary wheels, curves, `.cube` LUTs, qualifiers, windows & scopes |
+| [HTML Clips](docs/html-clips.md) · [HyperFrames](docs/hyperframes.md) · [Modules](docs/modules.md) | HTML/CSS/SVG clips, HyperFrames registry imports, and Three.js / Canvas ES modules |
+| [Templates](docs/templates.md) · [Titles](docs/titles.md) · [Fonts](docs/fonts.md) | 6 starter templates, 20 built-in title components, and open font store rules |
+| [Extending & Plugins](docs/extending.md) · [speech-interview](plugins/speech-interview/README.md) | Single-file core registries + external runtime plugins (`ave plugin`) |
+| [PV-Style MV Skill](skills/pv-style-mv/SKILL.md) · [PV MV Parity](docs/pv-mv-parity.md) | End-to-end PV-style kinetic lyric MV workflow and feature parity map |
+| [i18n](docs/i18n.md) · [Changelog](CHANGELOG.md) | Editor localization glossary and release history |
+| **Localized Docs** | [简体中文 README](docs/i18n/zh/README.md) · [中文使用手册](docs/i18n/zh/manual/README.md) · [日本語ドキュメント](docs/i18n/ja/docs/README.md) · [한국어 문서](docs/i18n/ko/docs/README.md) |
+
+---
+
+<a id="license"></a>
+
+## License & Attribution
+
+Released under the [MIT License](LICENSE). Complete third-party notices are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+- **Kinetic Lyric Engine — [JIZURA](https://github.com/852wa/JIZURA)** (MIT License, Copyright © 2026 hakoniwa): Pure rendering engine sources (`v0.13.0`, excluding its editor UI) are bundled unmodified under `vendor/jizura/` with full copyright and license notices preserved. The offline deterministic sandbox, browser ESM wrapper, and agent tooling are maintained independently by `agentic-video-editor` and are not endorsed by JIZURA's author.
+- **All GPU shaders, ACEScct/OKLab color science, and title components** are original to this project; proprietary GSAP has been removed.
+
+---
+
+## Star History
+
+<a href="https://www.star-history.com/#DumoeDss/agentic-video-editor&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=DumoeDss/agentic-video-editor&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=DumoeDss/agentic-video-editor&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=DumoeDss/agentic-video-editor&type=Date" />
+ </picture>
+</a>

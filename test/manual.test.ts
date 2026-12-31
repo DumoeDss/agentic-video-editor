@@ -1,4 +1,4 @@
-// The Chinese manual (docs/zh/) stays true to the tool: links and pictures exist, the UI labels it quotes
+// The Chinese manual (docs/i18n/zh/manual/) stays true to the tool: links and pictures exist, the UI labels it quotes
 // (「…」) are the interface's own words, and its commands parse with the real argument parser.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ import { splitArgs } from '../scripts/guide-blocks.ts';
 import { SHOTS } from '../scripts/manual-shots.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dir = path.join(root, 'docs', 'zh');
+const dir = path.join(root, 'docs', 'i18n', 'zh', 'manual');
 const pages = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
 const read = (f: string) => fs.readFileSync(path.join(dir, f), 'utf8');
 

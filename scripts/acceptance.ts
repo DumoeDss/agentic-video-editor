@@ -2804,7 +2804,7 @@ await step('templates: ave init --template for each (placeholder media made with
   return lines.join('\n');
 });
 
-await step('Chinese manual: its screenshots are taken from the editor in 简体中文 (every one the manual shows); changed ones are named (AVE_UPDATE_MANUAL=1 writes them into docs/zh/img)', async () => {
+await step('Chinese manual: its screenshots are taken from the editor in 简体中文 (every one the manual shows); changed ones are named (AVE_UPDATE_MANUAL=1 writes them into docs/i18n/zh/manual/img)', async () => {
   const { takeManualShots, SHOTS } = await import('./manual-shots.ts');
   const dir = path.join(outDir, 'manual-shots');
   const r = await takeManualShots(dir);
@@ -2816,7 +2816,7 @@ await step('Chinese manual: its screenshots are taken from the editor in 简体�
   const { shotDiff } = await import('./shot-diff.ts');
   const changed: string[] = [];
   for (const n of names) {
-    const old = path.join('docs', 'zh', 'img', `${n}.jpg`);
+    const old = path.join('docs', 'i18n', 'zh', 'manual', 'img', `${n}.jpg`);
     if (!fs.existsSync(old)) {
       changed.push(`${n} (new)`);
       continue;
@@ -2824,11 +2824,11 @@ await step('Chinese manual: its screenshots are taken from the editor in 简体�
     const d = shotDiff(old, path.join(dir, `${n}.jpg`));
     if (d.changed) changed.push(`${n} (${d.resized ? 'another size' : `${d.tiles} area(s) changed, ${d.area} % of it, most at x ${Math.round(d.at[0] * 100)} %, y ${Math.round(d.at[1] * 100)} %`})`);
   }
-  if (process.env.AVE_UPDATE_MANUAL === '1') for (const n of names) fs.copyFileSync(path.join(dir, `${n}.jpg`), path.join('docs', 'zh', 'img', `${n}.jpg`));
+  if (process.env.AVE_UPDATE_MANUAL === '1') for (const n of names) fs.copyFileSync(path.join(dir, `${n}.jpg`), path.join('docs', 'i18n', 'zh', 'manual', 'img', `${n}.jpg`));
   return [
     `${names.length} screenshots from the editor in 简体中文 (out/acceptance/manual-shots)${r.skipped.length ? `; skipped: ${r.skipped.join(', ')}` : ''}`,
     changed.length
-      ? `differ from docs/zh/img: ${changed.join(', ')} — ${process.env.AVE_UPDATE_MANUAL === '1' ? 'updated' : 'update with AVE_UPDATE_MANUAL=1 or node scripts/manual-shots.ts docs/zh/img'}`
+      ? `differ from docs/i18n/zh/manual/img: ${changed.join(', ')} — ${process.env.AVE_UPDATE_MANUAL === '1' ? 'updated' : 'update with AVE_UPDATE_MANUAL=1 or node scripts/manual-shots.ts docs/i18n/zh/manual/img'}`
       : 'the manual\'s screenshots match the interface',
   ].join('\n');
 });

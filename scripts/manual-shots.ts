@@ -1,6 +1,6 @@
-// Screenshots for the Chinese manual (docs/zh/), taken from the running editor in 简体中文, so they follow the
+// Screenshots for the Chinese manual (docs/i18n/zh/manual/), taken from the running editor in 简体中文, so they follow the
 // interface. The acceptance runs it into out/acceptance/manual-shots and says which ones changed;
-// `node scripts/manual-shots.ts docs/zh/img` (or AVE_UPDATE_MANUAL=1 in the acceptance) updates the manual.
+// `node scripts/manual-shots.ts docs/i18n/zh/manual/img` (or AVE_UPDATE_MANUAL=1 in the acceptance) updates the manual.
 //   node scripts/manual-shots.ts [outDir]          (default out/manual-shots)
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';

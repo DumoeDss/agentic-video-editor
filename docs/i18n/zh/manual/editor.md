@@ -110,11 +110,11 @@ ave preview 工程.json [--port 4870] [--open]
 - **对比**：调色后 / 原始 / 分屏（拖动分割线），范围可选「本片段」或「全部调色」；按 `\` 快速切换。
 - 滚轮缩放画面，拖动平移，双击画面恢复适配。
 
-数字化的读法和命令行做法见英文文档 [color.md](../color.md)。
+数字化的读法和命令行做法见英文文档 [color.md](../../../color.md)。
 
 ## 歌词动效
 
-歌词动效片段（`lyricMotion`）用本机的歌词动效引擎把带时间的歌词绘制成动画字幕层。引擎需要先配置（环境变量 `AVE_LYRIC_ENGINE` 或 `ave.config.json` 里的 `"lyricEngine"`，见 [lyric-motion.md](../lyric-motion.md)）。
+歌词动效片段（`lyricMotion`）用本机的歌词动效引擎把带时间的歌词绘制成动画字幕层。引擎需要先配置（环境变量 `AVE_LYRIC_ENGINE` 或 `ave.config.json` 里的 `"lyricEngine"`，见 [lyric-motion.md](../../../lyric-motion.md)）。
 
 ![歌词动效的属性](img/lyric-inspector.jpg)
 
@@ -122,7 +122,7 @@ ave preview 工程.json [--port 4870] [--open]
 - 时间线上歌词片段里的小旗是每一句歌词的开始，拖动即可调整这一句的时间。
 - **逐句部件**：列出每一句（● = 有钉选），选中一句后显示它每个分类当前用的部件（版式、入场、保持、退场、装饰、文字加工、背景、镜头、画面效果、与下一句的衔接；一句有多个镜头且各不相同时逐个列出）。▾ 换成别的部件（可按 id 或名称搜索，选「随机」即取消钉选），✕ 取消这一类的钉选；「按当前结果全部钉住」把这一句现在的样子固定下来，之后改种子或改别的句子它都不变；「取消这一行的钉选」全部交还引擎。
 - **效果库 → 歌词动效部件**：引擎的全部部件（JIZURA 0.13.0 有 1,715 个），可按分类翻、按 id / 名称 / 部件包搜索。悬停时用示例文字 `字面` 播放这个部件的小预览（其他分类取中性选择），点击即钉到检查器里选中的那一句（装饰按住 Shift 是追加）。
-- 这些操作都直接写进工程文件的 `"lines"` 字段（最小改动，可撤销重做）。命令行做法：`ave list lyric-parts`、`ave lyric show / pin / unpin`，见 [lyric-motion.md](../lyric-motion.md#parts-of-a-line)。
+- 这些操作都直接写进工程文件的 `"lines"` 字段（最小改动，可撤销重做）。命令行做法：`ave list lyric-parts`、`ave lyric show / pin / unpin`，见 [lyric-motion.md](../../../lyric-motion.md#parts-of-a-line)。
 
 ## 新建工程
 
@@ -130,4 +130,4 @@ ave preview 工程.json [--port 4870] [--open]
 
 ![新建工程](img/new-project.jpg)
 
-模板说明见 [templates.md](../templates.md)；命令行用 `ave init 文件.json --template promo` 效果相同。
+模板说明见 [templates.md](../../../templates.md)；命令行用 `ave init 文件.json --template promo` 效果相同。

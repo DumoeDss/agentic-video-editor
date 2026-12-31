@@ -61,7 +61,7 @@ HTML 片段要求的字体在本机找不到时，校验会给出警告和要补
 - 整个片段：`"deny": ["@opaque", "@slates", "@3d", "@ui"]` 不让引擎随机抽到会盖住画面的卡片、底板、整屏转场、SCENE/CUT 字牌、3D 盒子和界面元素；`"moods": ["calm", "emotional"]` 只用这些情绪的部件；浅色画面用 `"schemes": "dark-text"`（深色字）。
 - 一首歌分两种风格：两个歌词动效片段首尾相接，各自 `"offset"` 等于自己的开始时间、`"range": "clip"`，每句只出现在它开始时所在的片段里，不会被截断也不会重复。
 - 竖屏：`"centerFree": true` 把歌词放在上下（或左右）两条带里、中间留空；要发到短视频平台时再把片段放进安全区内的 9:16 框（`"size": [714, 1270], "position": [495, 885]`）。
-- 详见 [lyric-motion.md](../lyric-motion.md#parts-of-a-line)。
+- 详见 [lyric-motion.md](../../../lyric-motion.md#parts-of-a-line)。
 
 ## 想让 AI 来剪
 
@@ -72,5 +72,5 @@ HTML 片段要求的字体在本机找不到时，校验会给出警告和要补
 手册的截图由 `scripts/manual-shots.ts` 从中文界面自动截取。验收会重新截一遍并报告哪些和手册里的不同；更新手册：
 
 ```
-node scripts/manual-shots.ts docs/zh/img
+node scripts/manual-shots.ts docs/i18n/zh/manual/img
 ```

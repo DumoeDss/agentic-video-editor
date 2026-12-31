@@ -1,4 +1,4 @@
-// The still MV skill's storyboard script (skills/vocaloid-style-mv/scripts/storyboard.mjs): fill keeps the fields
+// The still MV skill's storyboard script (skills/pv-style-mv/scripts/storyboard.mjs): fill keeps the fields
 // changed by hand; apply gives the lyric engine whole unless the storyboard steers it — for the film, per part,
 // per shot (a full-screen card, words in the quiet area) — keeps pins written into the film since (ave lyric
 // pin), and survives being run again.
@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { TMP_DIR } from '../src/server/paths.ts';
 import { parseJsonc } from '../src/core/jsonc.ts';
 
-const SCRIPT = path.resolve('skills/vocaloid-style-mv/scripts/storyboard.mjs');
+const SCRIPT = path.resolve('skills/pv-style-mv/scripts/storyboard.mjs');
 const sb = (dir: string, ...a: string[]) =>
   spawnSync(process.execPath, [SCRIPT, ...a], { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...process.env, AVE_CMD: `${process.execPath} ${path.resolve('ave.mjs')}` } });
 const readJ = (f: string) => parseJsonc(fs.readFileSync(f, 'utf8')) as any;

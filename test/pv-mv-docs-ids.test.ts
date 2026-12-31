@@ -14,7 +14,7 @@ import { CAT_KEYS, catOf, type CatKey } from '../src/core/lyric-parts.ts';
 
 const { engine } = locateEngine();
 const skip = !engine && 'no local JIZURA engine found';
-const DOCS = [...fs.readdirSync('skills/vocaloid-style-mv/references').map((f) => path.join('skills/vocaloid-style-mv/references', f)), 'skills/vocaloid-style-mv/SKILL.md'];
+const DOCS = [...fs.readdirSync('skills/pv-style-mv/references').map((f) => path.join('skills/pv-style-mv/references', f)), 'skills/pv-style-mv/SKILL.md'];
 
 test('the skill docs: every part id they name exists and can be drawn at random with ave\'s defaults; every "category:pattern" and @list resolves', { skip }, () => {
   const J = engineMeta(engine!).J;
