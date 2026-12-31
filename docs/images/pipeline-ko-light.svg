@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 340" width="1120" height="340" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arrGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="340" rx="16" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- Left: AI Agent & Human Dual Entry -->
+  <rect x="28" y="34" width="236" height="122" rx="12" fill="#FFF7ED" stroke="#F59E0B" stroke-width="1.6"/>
+  <text x="44" y="64" font-size="14" font-weight="700" fill="#9A3412">AI 에이전트 (Agentic CLI)</text>
+  <text x="44" y="88" font-size="12" fill="#7C2D12">Claude Code · Codex · Elftia</text>
+  <text x="44" y="110" font-size="11.5" fill="#B45309">29개 --json CLI 명령어</text>
+  <text x="44" y="132" font-size="11.5" fill="#B45309">validate · frame · qc · plugin</text>
+
+  <rect x="28" y="182" width="236" height="122" rx="12" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.6"/>
+  <text x="44" y="212" font-size="14" font-weight="700" fill="#1E40AF">브라우저 NLE &amp; 잉크 리뷰</text>
+  <text x="44" y="236" font-size="12" fill="#1E3A8A">ave preview / --tool-host</text>
+  <text x="44" y="258" font-size="11.5" fill="#2563EB">타임라인 · 믹서 · ACEScct · 스코프</text>
+  <text x="44" y="280" font-size="11.5" fill="#2563EB">&lt;film&gt;.notes.json 사이드카</text>
+
+  <!-- Center: Single Source of Truth + Pure Deterministic Engine -->
+  <rect x="330" y="34" width="440" height="270" rx="14" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.8"/>
+  <rect x="352" y="54" width="396" height="52" rx="9" fill="#0F172A"/>
+  <text x="550" y="77" text-anchor="middle" font-size="14.5" font-weight="700" fill="#F8FAFC">project.json (단일 진실 공급원)</text>
+  <text x="550" y="96" text-anchor="middle" font-size="11.5" fill="#FCD34D">Variants 멀티 버전 · Hard/Soft Moments · 외부 플러그인</text>
+
+  <text x="550" y="132" text-anchor="middle" font-size="12" font-weight="700" fill="#334155">결정론적 순수 함수: render(project.json, frame) → 동일 픽셀</text>
+
+  <rect x="352" y="144" width="190" height="64" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="364" y="168" font-size="12.5" font-weight="700" fill="#0F172A">WebGL2 이펙트 &amp; 컬러</text>
+  <text x="364" y="190" font-size="11" fill="#475569">47 전환 · 49 이펙트 · ACEScct</text>
+
+  <rect x="558" y="144" width="190" height="64" rx="8" fill="#FEF3C7" stroke="#F59E0B"/>
+  <text x="570" y="168" font-size="12.5" font-weight="700" fill="#92400E">JIZURA 가사 PV 엔진</text>
+  <text x="570" y="190" font-size="10.5" fill="#B45309">1,715 파츠 · 27 스타일 · 샌드박스</text>
+
+  <rect x="352" y="220" width="190" height="64" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="364" y="244" font-size="12.5" font-weight="700" fill="#0F172A">HTML / Three.js / 플러그인</text>
+  <text x="364" y="266" font-size="10.8" fill="#475569">HyperFrames · GLSL · ave plugin</text>
+
+  <rect x="558" y="220" width="190" height="64" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="570" y="244" font-size="12.5" font-weight="700" fill="#0F172A">적응형 QC &amp; 오디오 분석</text>
+  <text x="570" y="266" font-size="10.5" fill="#475569">MAD QC · 스펙트로그램 · Brief</text>
+
+  <!-- Right: 3 Output Targets -->
+  <rect x="836" y="34" width="256" height="76" rx="11" fill="#ECFDF5" stroke="#10B981" stroke-width="1.6"/>
+  <text x="852" y="62" font-size="13.5" font-weight="700" fill="#065F46">WebCodecs 무-FFmpeg MP4</text>
+  <text x="852" y="86" font-size="11.5" fill="#047857">브라우저 GPU · 가사 PV · FX · 믹싱</text>
+
+  <rect x="836" y="131" width="256" height="76" rx="11" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.6"/>
+  <text x="852" y="159" font-size="13.5" font-weight="700" fill="#5B21B6">청크 캐시 ave render</text>
+  <text x="852" y="183" font-size="11" fill="#6D28D9">컷 정렬 fMP4 · -14 LUFS · Variants</text>
+
+  <rect x="836" y="228" width="256" height="76" rx="11" fill="#FDF2F8" stroke="#EC4899" stroke-width="1.6"/>
+  <text x="852" y="256" font-size="13.5" font-weight="700" fill="#9D174D">단독 브라우저 ESM 패키지</text>
+  <text x="852" y="280" font-size="11.5" fill="#BE185D">dist/lyric-engine.browser.mjs</text>
+
+  <!-- Connecting Arrows -->
+  <line x1="264" y1="95" x2="326" y2="95" stroke="#D97706" stroke-width="2" marker-end="url(#arrGold)" marker-start="url(#arrGold)"/>
+  <line x1="264" y1="242" x2="326" y2="242" stroke="#475569" stroke-width="2" marker-end="url(#arr)" marker-start="url(#arr)"/>
+  <line x1="770" y1="72" x2="832" y2="72" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="770" y1="169" x2="832" y2="169" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="770" y1="266" x2="832" y2="266" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+</svg>

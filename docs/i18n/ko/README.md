@@ -34,13 +34,13 @@
 <a id="showcase"></a>
 
 <p align="center">
-  <img src="../../images/hero-reel.webp" alt="ave 자체로 렌더링한 1080p 데모 영상: 3D 타임라인, 멀티뷰 검수 시트, JSON 한 줄 수정 즉시 반영 및 고속 렌더" width="100%">
+  <img src="../../images/hero-reel-ko.webp" alt="ave 자체로 렌더링한 1080p 데모 영상: 3D 타임라인, 멀티뷰 검수 시트, JSON 한 줄 수정 즉시 반영 및 고속 렌더" width="100%">
 </p>
 <p align="center"><sub>▲ 위 데모 릴은 <b>ave의 순수 JSON 프로젝트 + Three.js 모듈 클립 + 자체 제작 WebGL2 컬러 그레이딩·전환</b>으로 직접 렌더링한 결과물입니다.</sub></p>
 
 <p align="center">
-  <a href="../../lyric-motion.md"><img src="../../images/demo-lyric.webp" alt="내장 가사 PV 모션 엔진: 1,715개 키네틱 타이포그래피 파츠와 27개 스타일을 오프라인 샌드박스에서 결정론적으로 렌더링" width="32%"></a>
-  <a href="docs/editor.md"><img src="../../images/demo-editor.webp" alt="브라우저 비주얼 NLE와 ACEScct 컬러 페이지: 멀티트랙 타임라인, 컬러 휠 전후 분할 비교, 실시간 스코프" width="32%"></a>
+  <a href="../../lyric-motion.md"><img src="../../images/demo-lyric-ko.webp" alt="내장 가사 PV 모션 엔진: 1,715개 키네틱 타이포그래피 파츠와 27개 스타일을 오프라인 샌드박스에서 결정론적으로 렌더링" width="32%"></a>
+  <a href="docs/editor.md"><img src="../../images/demo-editor-en.webp" alt="브라우저 비주얼 NLE와 ACEScct 컬러 페이지: 멀티트랙 타임라인, 컬러 휠 전후 분할 비교, 실시간 스코프" width="32%"></a>
   <a href="../../fx-library.md"><img src="../../images/demo-fx.webp" alt="47종 전환, 49종 자체 WebGL2 GPU 이펙트, 시네마틱 그레이딩 및 Three.js 3D 씬" width="32%"></a>
 </p>
 
@@ -78,8 +78,8 @@
 기존 영상 편집기는 상태가 바이너리 파일과 GUI 메모리에 갇혀 AI가 다룰 수 없고, FFmpeg 필터 스크립트만으로는 사람이 정밀하게 수정하기 어렵습니다. `ave`는 **단일 JSON 진실 + 결정론적 렌더 코어 + 사람/에이전트 이중 진입점**으로 이 간극을 해소합니다.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../../images/pipeline-en-dark.svg">
-  <img src="../../images/pipeline-en-light.svg" alt="ave 아키텍처: AI 에이전트와 브라우저 NLE가 project.json을 공유하며 WebGL2, 내장 JIZURA 가사 PV 엔진, 정량 QC를 거쳐 WebCodecs MP4, ave render, 독립 브라우저 ESM으로 출력" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/pipeline-ko-dark.svg">
+  <img src="../../images/pipeline-ko-light.svg" alt="ave 아키텍처: AI 에이전트와 브라우저 NLE가 project.json을 공유하며 WebGL2, 내장 JIZURA 가사 PV 엔진, 정량 QC를 거쳐 WebCodecs MP4, ave render, 독립 브라우저 ESM으로 출력" width="100%">
 </picture>
 
 <p align="center"><sub>AI 에이전트는 29개 <code>--json</code> CLI 명령으로 「작성 → 검증 → 시트 확인 → 정량 QC → 렌더」 루프를 돌리고, 사람은 언제든 같은 <code>project.json</code>을 브라우저 편집기에서 다듬어 WebCodecs로 즉시 내보낼 수 있습니다.</sub></p>
@@ -87,7 +87,7 @@
 `ave frame project.json --sheet auto -o sheet.png` 한 줄이면 첫 프레임(커버), 모든 클립 시작점, 전환 중점, 마지막 프레임이 프레임 번호·라벨과 함께 한 장의 고해상도 컨택트 시트로 정리되어 멀티모달 모델과 사람 모두 **"보고 고치는"** 워크플로를 밟을 수 있습니다.
 
 <p align="center">
-  <img src="../../images/agent-sheet.webp" alt="ave frame --sheet auto가 생성한 15프레임 자동 검수 컨택트 시트" width="98%">
+  <img src="../../images/agent-sheet-ko.webp" alt="ave frame --sheet auto가 생성한 15프레임 자동 검수 컨택트 시트" width="98%">
 </p>
 
 ---

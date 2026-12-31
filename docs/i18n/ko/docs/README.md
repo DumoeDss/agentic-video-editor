@@ -11,7 +11,7 @@
 | [핵심 워크플로](workflows.md) | AI 에이전트 폐루프(`ave guide`, `--brief`, `ave qc --sheet`, `ave audio --spectrogram`), `variants`, `moments` + `ave beats --conform`, `ave licenses`, `speech-interview` 플러그인, `PV 스타일 MV` 제작 |
 | [자주 묻는 질문 (FAQ)](faq.md) | 폰트 관리, GPU vs 소프트웨어 결정론, WebCodecs vs `ave render` 경계, 내장 JIZURA 엔진과 브라우저 ESM, 청크 캐시·데몬 관리, OS별 참고 사항 |
 
-![ave 브라우저 편집기 전체 화면](../../zh/manual/img/editor-overview.jpg)
+![ave 브라우저 편집기 전체 화면](../../../images/editor-overview-en.jpg)
 
 ## 두 가지 작업 방식이 만나는 지점
 

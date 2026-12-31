@@ -11,7 +11,7 @@
 | [実践ワークフロー](workflows.md) | AI エージェント閉ループ（`ave guide`・`--brief`・`ave qc --sheet`・`ave audio --spectrogram`）、`variants` マトリクス、`moments` 契約＋`ave beats --conform`、`ave licenses`、`speech-interview` プラグイン、PVスタイルMV 制作 |
 | [FAQ（よくある質問）](faq.md) | フォント管理、GPU とソフトウェア描画の決定論、WebCodecs と `ave render` の使い分け、同梱 JIZURA とブラウザ ESM、チャンクキャッシュ管理、OS 別注意点 |
 
-![ブラウザ NLE の全体画面](../../zh/manual/img/editor-overview.jpg)
+![ブラウザ NLE の全体画面](../../../images/editor-overview-en.jpg)
 
 ## 2つの入り口と共同編集
 

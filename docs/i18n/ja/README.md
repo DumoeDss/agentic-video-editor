@@ -34,13 +34,13 @@
 <a id="showcase"></a>
 
 <p align="center">
-  <img src="../../images/hero-reel.webp" alt="ave 自身の JSON プロジェクトと Three.js モジュール、WebGL2 調色・トランジションでレンダリングされた 1080p デモリール" width="100%">
+  <img src="../../images/hero-reel-ja.webp" alt="ave 自身の JSON プロジェクトと Three.js モジュール、WebGL2 調色・トランジションでレンダリングされた 1080p デモリール" width="100%">
 </p>
 <p align="center"><sub>▲ 上のデモ映像は <b>ave 自身（純粋な JSON プロジェクト + Three.js 3D モジュール + 自前 WebGL2 調色＆トランジション）</b> で直接レンダリングしています。</sub></p>
 
 <p align="center">
-  <a href="../../lyric-motion.md"><img src="../../images/demo-lyric.webp" alt="組み込み JIZURA 歌詞PVエンジン：1,715 パーツ・27 スタイルをオフライン決定論サンドボックスで逐フレーム描画" width="32%"></a>
-  <a href="docs/editor.md"><img src="../../images/demo-editor.webp" alt="ブラウザ NLE と ACEScct カラーページ：マルチトラック・タイムライン、スプリット比較、リアルタイムスコープ" width="32%"></a>
+  <a href="../../lyric-motion.md"><img src="../../images/demo-lyric-ja.webp" alt="組み込み JIZURA 歌詞PVエンジン：1,715 パーツ・27 スタイルをオフライン決定論サンドボックスで逐フレーム描画" width="32%"></a>
+  <a href="docs/editor.md"><img src="../../images/demo-editor-en.webp" alt="ブラウザ NLE と ACEScct カラーページ：マルチトラック・タイムライン、スプリット比較、リアルタイムスコープ" width="32%"></a>
   <a href="../../fx-library.md"><img src="../../images/demo-fx.webp" alt="47 種のトランジション、49 種の WebGL2 GPU エフェクト、シネマティック調色と Three.js 3D シーン" width="32%"></a>
 </p>
 
@@ -77,8 +77,8 @@
 従来の動画編集ソフトは状態をバイナリ形式や GUI メモリに閉じ込めるため AI が扱いにくく、逆に生のスクリプト連結（FFmpeg フィルタの手書きなど）は人間が視覚的に微調整できません。`ave` は **「単一 JSON の真実 + 決定論レンダリング核 + ブラウザ NLE ＆ CLI の双方向編集」** でこの溝を埋めます。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../../images/pipeline-en-dark.svg">
-  <img src="../../images/pipeline-en-light.svg" alt="ave アーキテクチャ図：AI エージェント CLI とブラウザ NLE・レビューサイドカーが単一の project.json（variants・moments・外部プラグイン対応）を共有し、WebGL2 / ACEScct / JIZURA / 適応型 QC・スペクトログラムを経て WebCodecs MP4・チャンクキャッシュ ave render・ブラウザ ESM へ出力する構成" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="../../images/pipeline-ja-dark.svg">
+  <img src="../../images/pipeline-ja-light.svg" alt="ave アーキテクチャ図：AI エージェント CLI とブラウザ NLE・レビューサイドカーが単一の project.json（variants・moments・外部プラグイン対応）を共有し、WebGL2 / ACEScct / JIZURA / 適応型 QC・スペクトログラムを経て WebCodecs MP4・チャンクキャッシュ ave render・ブラウザ ESM へ出力する構成" width="100%">
 </picture>
 
 <p align="center"><sub>AI エージェントは 29 個の <code>--json</code> コマンドで「編集 → 検証 → 視認 → 数値計測 → 書き出し」の閉ループを回し、人間は同じ <code>project.json</code> をブラウザ上でいつでも直感的に仕上げられます。</sub></p>
@@ -86,7 +86,7 @@
 `ave frame project.json --sheet auto -o sheet.png` を実行するだけで、冒頭フレーム・各クリップ開始点・各トランジション中点・最終フレームをフレーム番号と理由ラベル付きで1枚に一覧化できます。AI も人間も **「必ず見てから直す」** ことが可能です。
 
 <p align="center">
-  <img src="../../images/agent-sheet.webp" alt="ave frame --sheet auto で生成された 15 フレームの自動コンタクトシート：カバーフレーム、3D シーン開始点、字幕切替点、最終フレームを一覧表示" width="98%">
+  <img src="../../images/agent-sheet-ja.webp" alt="ave frame --sheet auto で生成された 15 フレームの自動コンタクトシート：カバーフレーム、3D シーン開始点、字幕切替点、最終フレームを一覧表示" width="98%">
 </p>
 
 ---
