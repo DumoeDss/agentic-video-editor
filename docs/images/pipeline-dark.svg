@@ -1,69 +1,123 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 340" width="1120" height="340" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 356" width="1120" height="356" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI', sans-serif">
   <defs>
-    <marker id="arrD" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#94A3B8"/>
+    <marker id="arr-gold" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#e2b365"/>
     </marker>
-    <marker id="arrGoldD" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#FBBF24"/>
+    <marker id="arr-neutral" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#6e7681"/>
+    </marker>
+    <marker id="arr-cyan" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#4fd1e0"/>
     </marker>
   </defs>
 
-  <rect width="1120" height="340" rx="16" fill="#0D1117" stroke="#30363D" stroke-width="1.5"/>
+  <!-- Column Micro-Labels -->
+  <text x="18" y="23" font-size="10.5" font-weight="600" letter-spacing="1.6" fill="#8b949e">双入口编辑</text>
+  <text x="330" y="23" font-size="10.5" font-weight="600" letter-spacing="1.6" fill="#8b949e">唯一工程真值与确定性引擎</text>
+  <text x="854" y="23" font-size="10.5" font-weight="600" letter-spacing="1.6" fill="#8b949e">多目标输出</text>
 
-  <!-- Left: AI Agent & Human Dual Entry -->
-  <rect x="28" y="34" width="236" height="122" rx="12" fill="#23190B" stroke="#F59E0B" stroke-width="1.5"/>
-  <text x="48" y="64" font-size="15" font-weight="700" fill="#FDE68A">AI 智能体（Agent 闭环）</text>
-  <text x="48" y="88" font-size="12.5" fill="#FCD34D">Claude Code · Codex · Elftia</text>
-  <text x="48" y="110" font-size="12" fill="#FBBF24">29 条 --json CLI 命令</text>
-  <text x="48" y="132" font-size="12" fill="#FBBF24">validate · frame · qc · plugin</text>
+  <!-- Left Column: Dual Entry -->
+  <!-- Card L1: AI Agents (Gold Accent) -->
+  <rect x="16" y="38" width="252" height="142" rx="10" fill="#1e1911" stroke="#e2b365" stroke-width="1.5"/>
+  <g stroke="#f3cf8b" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(32, 57)">
+    <path d="M 1 3 L 5.5 7 L 1 11"/>
+    <line x1="7.5" y1="11" x2="13" y2="11"/>
+  </g>
+  <text x="53" y="69" font-size="14" font-weight="700" fill="#f3cf8b">AI 智能体</text>
+  <rect x="32" y="83" width="122" height="24" rx="5" fill="#2d2416"/>
+  <text x="41" y="99" font-size="11" font-weight="600" font-family="ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace" fill="#f5d393">29 条 --json CLI</text>
+  <text x="32" y="132" font-size="11.2" fill="#b3a388">validate · qc · 频谱图 · Brief</text>
+  <text x="32" y="154" font-size="11" fill="#8b949e">Claude Code · Codex · Elftia</text>
 
-  <rect x="28" y="182" width="236" height="122" rx="12" fill="#0F1D36" stroke="#60A5FA" stroke-width="1.5"/>
-  <text x="48" y="212" font-size="15" font-weight="700" fill="#BFDBFE">浏览器剪辑台 &amp; 批注画板</text>
-  <text x="48" y="236" font-size="12.5" fill="#93C5FD">ave preview / --tool-host</text>
-  <text x="48" y="258" font-size="12" fill="#60A5FA">时间线 · 混音 · ACEScct 调色</text>
-  <text x="48" y="280" font-size="12" fill="#60A5FA">&lt;film&gt;.notes.json 批注副文件</text>
+  <!-- Card L2: Browser NLE (Neutral) -->
+  <rect x="16" y="198" width="252" height="142" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+  <g stroke="#f0f6fc" stroke-width="1.35" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(32, 217)">
+    <rect x="0.5" y="1.5" width="13" height="11" rx="2"/>
+    <line x1="0.5" y1="8.5" x2="13.5" y2="8.5"/>
+    <line x1="5.5" y1="1.5" x2="5.5" y2="12.5" stroke="#e2b365" stroke-width="1.4"/>
+  </g>
+  <text x="53" y="229" font-size="14" font-weight="700" fill="#f0f6fc">浏览器剪辑台</text>
+  <rect x="32" y="243" width="180" height="24" rx="5" fill="#21262d"/>
+  <text x="41" y="259" font-size="10.8" font-weight="600" font-family="ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace" fill="#d0d7de">ave preview / --tool-host</text>
+  <text x="32" y="292" font-size="11.2" fill="#8b949e">时间线 · ACEScct · 画笔批注</text>
+  <text x="32" y="314" font-size="11" fill="#8b949e">&lt;film&gt;.notes.json 批注副文件</text>
 
-  <!-- Center: Single Source of Truth + Pure Deterministic Engine -->
-  <rect x="330" y="34" width="440" height="270" rx="14" fill="#161B22" stroke="#484F58" stroke-width="1.8"/>
-  <rect x="352" y="54" width="396" height="52" rx="9" fill="#010409" stroke="#30363D"/>
-  <text x="550" y="77" text-anchor="middle" font-size="15" font-weight="700" fill="#F0F6FC">project.json（唯一工程真值）</text>
-  <text x="550" y="96" text-anchor="middle" font-size="12" fill="#FCD34D">Variants 多版本矩阵 · 硬/软时刻契约 · 外部插件</text>
+  <!-- Center Focal Container: Single Source of Truth & Deterministic Engine -->
+  <rect x="328" y="38" width="464" height="302" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
 
-  <text x="354" y="132" font-size="12.5" font-weight="700" fill="#C9D1D9">确定性渲染纯函数：render(project.json, frame) → 逐像素一致</text>
+  <!-- Obsidian Studio Hero Header: project.json -->
+  <rect x="344" y="54" width="432" height="68" rx="8" fill="#0b0c10" stroke="#e2b365" stroke-width="1.5"/>
+  <rect x="358" y="69" width="3" height="16" rx="1.5" fill="#f6d89c"/>
+  <text x="370" y="82" font-size="15" font-weight="700" font-family="ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace" fill="#f0f6fc">project.json</text>
+  <rect x="698" y="67" width="62" height="20" rx="10" fill="#1c170f" stroke="#e2b365" stroke-width="0.9"/>
+  <text x="729" y="80.5" text-anchor="middle" font-size="9.5" font-weight="600" letter-spacing="0.6" fill="#f6d89c">唯一真值</text>
+  <text x="358" y="106" font-size="11" fill="#f6d89c">render(project, frame) → 确定性逐帧像素 · variants · moments</text>
 
-  <rect x="352" y="144" width="190" height="64" rx="8" fill="#1F242D" stroke="#3B4252"/>
-  <text x="366" y="168" font-size="13" font-weight="700" fill="#F0F6FC">WebGL2 特效与调色</text>
-  <text x="366" y="190" font-size="11.5" fill="#94A3B8">47 转场 · 49 特效 · ACEScct</text>
+  <!-- Center 2x2 Sub-Cards -->
+  <!-- Sub-Card 1: WebGL2 & ACEScct (Neutral) -->
+  <rect x="344" y="138" width="209" height="86" rx="8" fill="#0d1117" stroke="#30363d" stroke-width="1.2"/>
+  <circle cx="360" cy="166" r="3" fill="#6e7681"/>
+  <text x="370" y="170" font-size="12.5" font-weight="700" fill="#f0f6fc">WebGL2 与 ACEScct</text>
+  <text x="357" y="196" font-size="10.8" fill="#8b949e">47 转场 · 49 特效 · 示波器</text>
 
-  <rect x="558" y="144" width="190" height="64" rx="8" fill="#2A1F0D" stroke="#D97706"/>
-  <text x="572" y="168" font-size="13" font-weight="700" fill="#FDE68A">内置文字 PV 动效引擎</text>
-  <text x="572" y="190" font-size="11.5" fill="#FBBF24">1,715 部件 · 27 风格 · 离线沙箱</text>
+  <!-- Sub-Card 2: Bundled JIZURA (Gold-Tinted Subtle Border) -->
+  <rect x="567" y="138" width="209" height="86" rx="8" fill="#1e1911" stroke="#a68243" stroke-width="1.25"/>
+  <circle cx="583" cy="166" r="3" fill="#e2b365"/>
+  <text x="593" y="170" font-size="12.5" font-weight="700" fill="#f3cf8b">内置 JIZURA 引擎</text>
+  <text x="580" y="196" font-size="10.5" fill="#b3a388">1,715 部件 · 27 风格 · 离线沙箱</text>
 
-  <rect x="352" y="220" width="190" height="64" rx="8" fill="#1F242D" stroke="#3B4252"/>
-  <text x="366" y="244" font-size="13" font-weight="700" fill="#F0F6FC">HTML / Three.js / 插件</text>
-  <text x="366" y="266" font-size="11.5" fill="#94A3B8">HyperFrames · GLSL · ave plugin</text>
+  <!-- Sub-Card 3: HTML / Three.js / Plugins (Neutral Dashed for Extensibility) -->
+  <rect x="344" y="238" width="209" height="86" rx="8" fill="#0d1117" stroke="#484f58" stroke-width="1.2" stroke-dasharray="4.5 3.5"/>
+  <circle cx="360" cy="266" r="3" fill="none" stroke="#6e7681" stroke-width="1.3"/>
+  <text x="370" y="270" font-size="12.2" font-weight="700" fill="#f0f6fc">HTML / Three.js / 插件</text>
+  <text x="357" y="296" font-size="10.8" fill="#8b949e">HyperFrames · 外部插件生态</text>
 
-  <rect x="558" y="220" width="190" height="64" rx="8" fill="#1F242D" stroke="#3B4252"/>
-  <text x="572" y="244" font-size="13" font-weight="700" fill="#F0F6FC">自适应 QC 与声画分析</text>
-  <text x="572" y="266" font-size="11.5" fill="#94A3B8">MAD 质检 · 频谱图 · Brief 校验</text>
+  <!-- Sub-Card 4: Multimodal QA (Neutral) -->
+  <rect x="567" y="238" width="209" height="86" rx="8" fill="#0d1117" stroke="#30363d" stroke-width="1.2"/>
+  <circle cx="583" cy="266" r="3" fill="#6e7681"/>
+  <text x="593" y="270" font-size="12.5" font-weight="700" fill="#f0f6fc">多模态质检 QA</text>
+  <text x="580" y="296" font-size="10.5" fill="#8b949e">MAD 质检 · 频谱图 · 许可审计</text>
 
-  <!-- Right: 3 Output Targets -->
-  <rect x="836" y="34" width="256" height="76" rx="11" fill="#0B261F" stroke="#34D399" stroke-width="1.5"/>
-  <text x="854" y="62" font-size="14" font-weight="700" fill="#A7F3D0">浏览器 WebCodecs 直出 MP4</text>
-  <text x="854" y="86" font-size="12" fill="#6EE7B7">零 FFmpeg · GPU 硬编 · 含文字 PV</text>
+  <!-- Right Column: Output Targets -->
+  <!-- Card R1: WebCodecs MP4 (Studio Cyan) -->
+  <rect x="852" y="38" width="252" height="90" rx="10" fill="#0f1f26" stroke="#4fd1e0" stroke-width="1.5"/>
+  <g stroke="#7ee2ed" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(868, 59)">
+    <rect x="1" y="2" width="12" height="10" rx="2"/>
+    <polygon points="5.5,4.8 9.8,7 5.5,9.2" fill="#7ee2ed" stroke="none"/>
+  </g>
+  <text x="888" y="70" font-size="13.5" font-weight="700" fill="#7ee2ed">WebCodecs 直出 MP4</text>
+  <text x="868" y="99" font-size="11" fill="#92b2bc">零 FFmpeg · GPU 硬编 · JIZURA</text>
 
-  <rect x="836" y="131" width="256" height="76" rx="11" fill="#1E1436" stroke="#A78BFA" stroke-width="1.5"/>
-  <text x="854" y="159" font-size="14" font-weight="700" fill="#DDD6FE">分块缓存离线成片（ave render）</text>
-  <text x="854" y="183" font-size="11.5" fill="#C4B5FD">切点 fMP4 缓存 · -14 LUFS · Variants</text>
+  <!-- Card R2: Chunk-Cached ave render (Studio Cyan) -->
+  <rect x="852" y="144" width="252" height="90" rx="10" fill="#0f1f26" stroke="#4fd1e0" stroke-width="1.5"/>
+  <g stroke="#7ee2ed" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(868, 165)">
+    <path d="M 7 1.5 L 13 4.8 L 7 8.1 L 1 4.8 Z"/>
+    <path d="M 1 8.6 L 7 11.9 L 13 8.6"/>
+  </g>
+  <text x="888" y="176" font-size="13.2" font-weight="700" fill="#7ee2ed">分块缓存 ave render</text>
+  <text x="868" y="205" font-size="11" fill="#92b2bc">≤2s fMP4 缓存 · -14 LUFS · HTML</text>
 
-  <rect x="836" y="228" width="256" height="76" rx="11" fill="#2E1124" stroke="#F472B6" stroke-width="1.5"/>
-  <text x="854" y="256" font-size="14" font-weight="700" fill="#FBCFE8">独立纯浏览器 ESM 子包</text>
-  <text x="854" y="280" font-size="12" fill="#F9A8D4">dist/lyric-engine.browser.mjs</text>
+  <!-- Card R3: Standalone Browser ESM (Neutral Dashed) -->
+  <rect x="852" y="250" width="252" height="90" rx="10" fill="#161b22" stroke="#484f58" stroke-width="1.2" stroke-dasharray="4.5 3.5"/>
+  <g stroke="#f0f6fc" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(868, 271)">
+    <path d="M 4.5 2.5 L 1.5 7 L 4.5 11.5"/>
+    <path d="M 9.5 2.5 L 12.5 7 L 9.5 11.5"/>
+  </g>
+  <text x="888" y="282" font-size="13.5" font-weight="700" fill="#f0f6fc">独立纯浏览器 ESM</text>
+  <text x="868" y="311" font-size="10.8" font-family="ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace" fill="#8b949e">dist/lyric-engine.browser.mjs</text>
 
-  <!-- Connecting Arrows -->
-  <line x1="264" y1="95" x2="326" y2="95" stroke="#FBBF24" stroke-width="2" marker-end="url(#arrGoldD)" marker-start="url(#arrGoldD)"/>
-  <line x1="264" y1="242" x2="326" y2="242" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrD)" marker-start="url(#arrD)"/>
-  <line x1="770" y1="72" x2="832" y2="72" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrD)"/>
-  <line x1="770" y1="169" x2="832" y2="169" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrD)"/>
-  <line x1="770" y1="266" x2="832" y2="266" stroke="#94A3B8" stroke-width="2" marker-end="url(#arrD)"/>
+  <!-- Clean Orthogonal Connectors -->
+  <!-- Left ↔ Center -->
+  <path d="M 272 109 H 324" fill="none" stroke="#e2b365" stroke-width="1.5" marker-start="url(#arr-gold)" marker-end="url(#arr-gold)"/>
+  <text x="298" y="100" text-anchor="middle" font-size="9.5" font-weight="600" fill="#e2b365">读写</text>
+  <path d="M 272 269 H 324" fill="none" stroke="#6e7681" stroke-width="1.4" marker-start="url(#arr-neutral)" marker-end="url(#arr-neutral)"/>
+  <text x="298" y="260" text-anchor="middle" font-size="9.5" font-weight="500" fill="#8b949e">热同步</text>
+
+  <!-- Center → Right Orthogonal Bus -->
+  <!-- Neutral Dashed Branch to R3 (ESM) -->
+  <path d="M 822 189 V 289 Q 822 295 828 295 H 848" fill="none" stroke="#6e7681" stroke-width="1.35" stroke-dasharray="4 3" marker-end="url(#arr-neutral)"/>
+  <!-- Cyan Trunk & Branches to R1 (WebCodecs) and R2 (ave render) -->
+  <path d="M 792 189 H 848" fill="none" stroke="#4fd1e0" stroke-width="1.5" marker-end="url(#arr-cyan)"/>
+  <path d="M 822 189 V 89 Q 822 83 828 83 H 848" fill="none" stroke="#4fd1e0" stroke-width="1.5" marker-end="url(#arr-cyan)"/>
+  <circle cx="822" cy="189" r="2.6" fill="#4fd1e0"/>
 </svg>

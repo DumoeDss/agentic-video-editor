@@ -1,69 +1,123 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 340" width="1120" height="340" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 356" width="1120" height="356" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
   <defs>
-    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    <marker id="arr-gold" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#b07d2b"/>
     </marker>
-    <marker id="arrGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706"/>
+    <marker id="arr-neutral" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#8c959f"/>
+    </marker>
+    <marker id="arr-cyan" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0e7490"/>
     </marker>
   </defs>
 
-  <rect width="1120" height="340" rx="16" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.5"/>
+  <!-- Column Micro-Labels -->
+  <text x="18" y="23" font-size="10" font-weight="600" letter-spacing="1.2" fill="#656d76">DUAL ENTRY</text>
+  <text x="330" y="23" font-size="10" font-weight="600" letter-spacing="1.2" fill="#656d76">SINGLE SOURCE OF TRUTH &amp; ENGINE</text>
+  <text x="854" y="23" font-size="10" font-weight="600" letter-spacing="1.2" fill="#656d76">OUTPUTS</text>
 
-  <!-- Left: AI Agent & Human Dual Entry -->
-  <rect x="28" y="34" width="236" height="122" rx="12" fill="#FFF7ED" stroke="#F59E0B" stroke-width="1.6"/>
-  <text x="44" y="64" font-size="14.5" font-weight="700" fill="#9A3412">AI Agents (Agentic CLI)</text>
-  <text x="44" y="88" font-size="12" fill="#7C2D12">Claude Code · Codex · Elftia</text>
-  <text x="44" y="110" font-size="11.5" fill="#B45309">29 --json CLI Commands</text>
-  <text x="44" y="132" font-size="11.5" fill="#B45309">validate · frame · qc · plugin</text>
+  <!-- Left Column: Dual Entry -->
+  <!-- Card L1: AI Agents (Gold Accent) -->
+  <rect x="16" y="38" width="252" height="142" rx="10" fill="#fbf6ec" stroke="#b07d2b" stroke-width="1.5"/>
+  <g stroke="#8a5f18" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(32, 57)">
+    <path d="M 1 3 L 5.5 7 L 1 11"/>
+    <line x1="7.5" y1="11" x2="13" y2="11"/>
+  </g>
+  <text x="53" y="69" font-size="14" font-weight="700" fill="#8a5f18">AI Agents</text>
+  <rect x="32" y="83" width="104" height="24" rx="5" fill="#f2e5cb"/>
+  <text x="41" y="99" font-size="11" font-weight="600" font-family="ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace" fill="#7a5212">29 --json CLI</text>
+  <text x="32" y="132" font-size="11.2" fill="#6a5534">validate · qc · spectrogram · brief</text>
+  <text x="32" y="154" font-size="11" fill="#59636e">Claude Code · Codex · Elftia</text>
 
-  <rect x="28" y="182" width="236" height="122" rx="12" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.6"/>
-  <text x="44" y="212" font-size="14" font-weight="700" fill="#1E40AF">Browser NLE &amp; Ink Review</text>
-  <text x="44" y="236" font-size="12" fill="#1E3A8A">ave preview / --tool-host</text>
-  <text x="44" y="258" font-size="11.5" fill="#2563EB">Timeline · Mixer · ACEScct · Scopes</text>
-  <text x="44" y="280" font-size="11.5" fill="#2563EB">&lt;film&gt;.notes.json Sidecar</text>
+  <!-- Card L2: Browser NLE (Neutral) -->
+  <rect x="16" y="198" width="252" height="142" rx="10" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.2"/>
+  <g stroke="#1f2328" stroke-width="1.35" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(32, 217)">
+    <rect x="0.5" y="1.5" width="13" height="11" rx="2"/>
+    <line x1="0.5" y1="8.5" x2="13.5" y2="8.5"/>
+    <line x1="5.5" y1="1.5" x2="5.5" y2="12.5" stroke="#b07d2b" stroke-width="1.4"/>
+  </g>
+  <text x="53" y="229" font-size="14" font-weight="700" fill="#1f2328">Browser NLE</text>
+  <rect x="32" y="243" width="180" height="24" rx="5" fill="#eaeef2"/>
+  <text x="41" y="259" font-size="10.8" font-weight="600" font-family="ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace" fill="#24292f">ave preview / --tool-host</text>
+  <text x="32" y="292" font-size="11.2" fill="#59636e">Timeline · ACEScct · Review Ink</text>
+  <text x="32" y="314" font-size="11" fill="#59636e">&lt;film&gt;.notes.json sidecar</text>
 
-  <!-- Center: Single Source of Truth + Pure Deterministic Engine -->
-  <rect x="330" y="34" width="440" height="270" rx="14" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.8"/>
-  <rect x="352" y="54" width="396" height="52" rx="9" fill="#0F172A"/>
-  <text x="550" y="77" text-anchor="middle" font-size="14.5" font-weight="700" fill="#F8FAFC">project.json (Single Source of Truth)</text>
-  <text x="550" y="96" text-anchor="middle" font-size="11.5" fill="#FCD34D">Variants · Hard/Soft Moments · External Plugins</text>
+  <!-- Center Focal Container: Single Source of Truth & Deterministic Engine -->
+  <rect x="328" y="38" width="464" height="302" rx="12" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.2"/>
 
-  <text x="354" y="132" font-size="12.5" font-weight="700" fill="#334155">Pure Function: render(project.json, frame) → deterministic pixels</text>
+  <!-- Obsidian Studio Hero Header: project.json -->
+  <rect x="344" y="54" width="432" height="68" rx="8" fill="#1c1e24" stroke="#b07d2b" stroke-width="1.3"/>
+  <rect x="358" y="69" width="3" height="16" rx="1.5" fill="#f5d08a"/>
+  <text x="370" y="82" font-size="15" font-weight="700" font-family="ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace" fill="#ffffff">project.json</text>
+  <rect x="708" y="67" width="52" height="20" rx="10" fill="#29251d" stroke="#b07d2b" stroke-width="0.9"/>
+  <text x="734" y="80.5" text-anchor="middle" font-size="9.5" font-weight="600" letter-spacing="0.6" fill="#f5d08a">SSOT</text>
+  <text x="358" y="106" font-size="11" fill="#f5d08a">render(project, frame) → deterministic pixels · variants · moments</text>
 
-  <rect x="352" y="144" width="190" height="64" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
-  <text x="364" y="168" font-size="12.5" font-weight="700" fill="#0F172A">WebGL2 FX &amp; ACEScct</text>
-  <text x="364" y="190" font-size="11" fill="#475569">47 Trans · 49 FX · Color Grade</text>
+  <!-- Center 2x2 Sub-Cards -->
+  <!-- Sub-Card 1: WebGL2 & ACEScct (Neutral) -->
+  <rect x="344" y="138" width="209" height="86" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.2"/>
+  <circle cx="360" cy="166" r="3" fill="#8c959f"/>
+  <text x="370" y="170" font-size="12.5" font-weight="700" fill="#1f2328">WebGL2 &amp; ACEScct</text>
+  <text x="357" y="196" font-size="10.8" fill="#59636e">47 transitions · 49 FX · scopes</text>
 
-  <rect x="558" y="144" width="190" height="64" rx="8" fill="#FEF3C7" stroke="#F59E0B"/>
-  <text x="570" y="168" font-size="12.5" font-weight="700" fill="#92400E">JIZURA Kinetic Lyrics</text>
-  <text x="570" y="190" font-size="10.8" fill="#B45309">1,715 Parts · 27 Styles · Sandbox</text>
+  <!-- Sub-Card 2: Bundled JIZURA (Gold-Tinted Subtle Border) -->
+  <rect x="567" y="138" width="209" height="86" rx="8" fill="#fbf6ec" stroke="#c9a15a" stroke-width="1.25"/>
+  <circle cx="583" cy="166" r="3" fill="#b07d2b"/>
+  <text x="593" y="170" font-size="12.5" font-weight="700" fill="#8a5f18">Bundled JIZURA</text>
+  <text x="580" y="196" font-size="10.5" fill="#6a5534">1,715 parts · 27 styles · sandbox</text>
 
-  <rect x="352" y="220" width="190" height="64" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
-  <text x="364" y="244" font-size="12.5" font-weight="700" fill="#0F172A">HTML / Three.js / Plugins</text>
-  <text x="364" y="266" font-size="10.8" fill="#475569">HyperFrames · GLSL · ave plugin</text>
+  <!-- Sub-Card 3: HTML / Three.js / Plugins (Neutral Dashed for Extensibility) -->
+  <rect x="344" y="238" width="209" height="86" rx="8" fill="#ffffff" stroke="#a9b3be" stroke-width="1.2" stroke-dasharray="4.5 3.5"/>
+  <circle cx="360" cy="266" r="3" fill="none" stroke="#8c959f" stroke-width="1.3"/>
+  <text x="370" y="270" font-size="12.2" font-weight="700" fill="#1f2328">HTML / Three.js / Plugins</text>
+  <text x="357" y="296" font-size="10.8" fill="#59636e">HyperFrames · external plugins</text>
 
-  <rect x="558" y="220" width="190" height="64" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
-  <text x="570" y="244" font-size="12.5" font-weight="700" fill="#0F172A">Adaptive QC &amp; Audio</text>
-  <text x="570" y="266" font-size="11" fill="#475569">MAD QC · Spectrogram · Brief</text>
+  <!-- Sub-Card 4: Multimodal QA (Neutral) -->
+  <rect x="567" y="238" width="209" height="86" rx="8" fill="#ffffff" stroke="#d1d9e0" stroke-width="1.2"/>
+  <circle cx="583" cy="266" r="3" fill="#8c959f"/>
+  <text x="593" y="270" font-size="12.5" font-weight="700" fill="#1f2328">Multimodal QA</text>
+  <text x="580" y="296" font-size="10.5" fill="#59636e">MAD QC · spectrogram · licenses</text>
 
-  <!-- Right: 3 Output Targets -->
-  <rect x="836" y="34" width="256" height="76" rx="11" fill="#ECFDF5" stroke="#10B981" stroke-width="1.6"/>
-  <text x="852" y="62" font-size="13.5" font-weight="700" fill="#065F46">WebCodecs Zero-FFmpeg MP4</text>
-  <text x="852" y="86" font-size="11.5" fill="#047857">Browser GPU · Lyrics · FX · Mix</text>
+  <!-- Right Column: Output Targets -->
+  <!-- Card R1: WebCodecs MP4 (Studio Cyan) -->
+  <rect x="852" y="38" width="252" height="90" rx="10" fill="#f0f8fa" stroke="#0e7490" stroke-width="1.5"/>
+  <g stroke="#0b5c73" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(868, 59)">
+    <rect x="1" y="2" width="12" height="10" rx="2"/>
+    <polygon points="5.5,4.8 9.8,7 5.5,9.2" fill="#0b5c73" stroke="none"/>
+  </g>
+  <text x="888" y="70" font-size="13.5" font-weight="700" fill="#0b5c73">WebCodecs MP4</text>
+  <text x="868" y="99" font-size="11" fill="#415d66">Zero FFmpeg · GPU encode · JIZURA</text>
 
-  <rect x="836" y="131" width="256" height="76" rx="11" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.6"/>
-  <text x="852" y="159" font-size="13.5" font-weight="700" fill="#5B21B6">Chunk-Cached ave render</text>
-  <text x="852" y="183" font-size="11" fill="#6D28D9">Cut-Aligned fMP4 · -14 LUFS · Variants</text>
+  <!-- Card R2: Chunk-Cached ave render (Studio Cyan) -->
+  <rect x="852" y="144" width="252" height="90" rx="10" fill="#f0f8fa" stroke="#0e7490" stroke-width="1.5"/>
+  <g stroke="#0b5c73" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(868, 165)">
+    <path d="M 7 1.5 L 13 4.8 L 7 8.1 L 1 4.8 Z"/>
+    <path d="M 1 8.6 L 7 11.9 L 13 8.6"/>
+  </g>
+  <text x="888" y="176" font-size="13.2" font-weight="700" fill="#0b5c73">Chunk-Cached ave render</text>
+  <text x="868" y="205" font-size="11" fill="#415d66">≤2s fMP4 cache · -14 LUFS · HTML</text>
 
-  <rect x="836" y="228" width="256" height="76" rx="11" fill="#FDF2F8" stroke="#EC4899" stroke-width="1.6"/>
-  <text x="852" y="256" font-size="13.5" font-weight="700" fill="#9D174D">Standalone Browser ESM</text>
-  <text x="852" y="280" font-size="11.5" fill="#BE185D">dist/lyric-engine.browser.mjs</text>
+  <!-- Card R3: Standalone Browser ESM (Neutral Dashed) -->
+  <rect x="852" y="250" width="252" height="90" rx="10" fill="#f6f8fa" stroke="#a9b3be" stroke-width="1.2" stroke-dasharray="4.5 3.5"/>
+  <g stroke="#1f2328" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(868, 271)">
+    <path d="M 4.5 2.5 L 1.5 7 L 4.5 11.5"/>
+    <path d="M 9.5 2.5 L 12.5 7 L 9.5 11.5"/>
+  </g>
+  <text x="888" y="282" font-size="13.5" font-weight="700" fill="#1f2328">Standalone Browser ESM</text>
+  <text x="868" y="311" font-size="10.8" font-family="ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace" fill="#59636e">dist/lyric-engine.browser.mjs</text>
 
-  <!-- Connecting Arrows -->
-  <line x1="264" y1="95" x2="326" y2="95" stroke="#D97706" stroke-width="2" marker-end="url(#arrGold)" marker-start="url(#arrGold)"/>
-  <line x1="264" y1="242" x2="326" y2="242" stroke="#475569" stroke-width="2" marker-end="url(#arr)" marker-start="url(#arr)"/>
-  <line x1="770" y1="72" x2="832" y2="72" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
-  <line x1="770" y1="169" x2="832" y2="169" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
-  <line x1="770" y1="266" x2="832" y2="266" stroke="#475569" stroke-width="2" marker-end="url(#arr)"/>
+  <!-- Clean Orthogonal Connectors -->
+  <!-- Left ↔ Center -->
+  <path d="M 272 109 H 324" fill="none" stroke="#b07d2b" stroke-width="1.5" marker-start="url(#arr-gold)" marker-end="url(#arr-gold)"/>
+  <text x="298" y="100" text-anchor="middle" font-size="9.5" font-weight="600" fill="#b07d2b">R/W</text>
+  <path d="M 272 269 H 324" fill="none" stroke="#8c959f" stroke-width="1.4" marker-start="url(#arr-neutral)" marker-end="url(#arr-neutral)"/>
+  <text x="298" y="260" text-anchor="middle" font-size="9.5" font-weight="500" fill="#59636e">Live</text>
+
+  <!-- Center → Right Orthogonal Bus -->
+  <!-- Neutral Dashed Branch to R3 (ESM) -->
+  <path d="M 822 189 V 289 Q 822 295 828 295 H 848" fill="none" stroke="#8c959f" stroke-width="1.35" stroke-dasharray="4 3" marker-end="url(#arr-neutral)"/>
+  <!-- Cyan Trunk & Branches to R1 (WebCodecs) and R2 (ave render) -->
+  <path d="M 792 189 H 848" fill="none" stroke="#0e7490" stroke-width="1.5" marker-end="url(#arr-cyan)"/>
+  <path d="M 822 189 V 89 Q 822 83 828 83 H 848" fill="none" stroke="#0e7490" stroke-width="1.5" marker-end="url(#arr-cyan)"/>
+  <circle cx="822" cy="189" r="2.6" fill="#0e7490"/>
 </svg>
