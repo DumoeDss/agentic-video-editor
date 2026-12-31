@@ -12,6 +12,7 @@ import { probe } from './probe.ts';
 import { bundleModule, mapStack, type ModuleBundle } from './modules.ts';
 import { isLyricEntry, lyricBundle } from './lyric-engine.ts';
 import { createEditor } from './editor.ts';
+import { handleNotesApi } from './notes-api.ts';
 import { PREVIEW_HTML, RENDER_HTML } from './pages.ts';
 import { buildClipDocument } from './html-page.ts';
 import { vendorFile, vendorVersion } from './vendor.ts';
@@ -364,7 +365,7 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
       if (opts.toolHost && req.method === 'OPTIONS') {
         res.writeHead(204, {
           'access-control-allow-origin': '*',
-          'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+          'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
           'access-control-allow-headers': 'Authorization, Content-Type',
           'cache-control': 'no-store',
         });
@@ -582,6 +583,17 @@ export async function startServer(opts: ServerOptions): Promise<AveServer> {
         }
         return send(res, 200, 'ok');
       }
+      if (
+        (p === '/api/notes' || p.startsWith('/api/notes/')) &&
+        (await handleNotesApi(req, res, p, {
+          projectFile,
+          project: state.good,
+          broadcast: (event, data) => {
+            for (const r of sse) r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          },
+        }))
+      )
+        return;
       if (await editor.handle(req, res, p, state.good)) return;
       send(res, 404, 'not found');
     } catch (e) {

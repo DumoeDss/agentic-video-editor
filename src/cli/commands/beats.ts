@@ -6,29 +6,55 @@ import { analyzeBeats, decodeMono } from '../../server/beats.ts';
 import { analyzeMusic, writeClickTrack, type MusicMap } from '../../server/music-map.ts';
 import { replaceValue, setValue, valueAt } from '../../core/jsonc-edit.ts';
 import { parseJsonc } from '../../core/jsonc.ts';
+import { conformProjectToBeats, type ConformResult } from '../../core/timeline-contract.ts';
 import { TMP_DIR } from '../../server/paths.ts';
-import { EXIT, UsageError, out, parse, printJson } from '../util.ts';
+import { EXIT, UsageError, err, out, parse, printJson } from '../util.ts';
+
+export { conformProjectToBeats, type ConformResult };
 
 export const usage =
   'ave beats <audio or video file> [--accents <n>] [--json]\n' +
-  '       ave beats <audio or video file> --map [--json] [--write <analysis.json>] [--project <project.json> [--offset s]] [--click <out.wav>]';
+  '       ave beats <audio or video file> --map [--json] [--write <analysis.json>] [--project <project.json> [--offset s]] [--click <out.wav>]\n' +
+  '       ave beats <audio or video file> --conform <project.json> [--write <out.json>] [--min-shot <sec>] [--json]';
 
 const mmss = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 
 export async function beatsCmd(argv: string[]): Promise<number> {
   const { values, positionals } = parse(
     argv,
-    { json: { type: 'boolean' }, accents: { type: 'string' }, map: { type: 'boolean' }, write: { type: 'string' }, project: { type: 'string' }, offset: { type: 'string' }, click: { type: 'string' } },
+    {
+      json: { type: 'boolean' },
+      accents: { type: 'string' },
+      map: { type: 'boolean' },
+      write: { type: 'string' },
+      project: { type: 'string' },
+      offset: { type: 'string' },
+      click: { type: 'string' },
+      conform: { type: 'string' },
+      'min-shot': { type: 'string' },
+    },
     usage,
   );
   if (positionals.length !== 1) throw new UsageError(`expected one audio (or video) file\nusage: ${usage}`);
   const file = path.resolve(positionals[0]);
   if (values.offset !== undefined && !values.project) throw new UsageError('--offset goes with --project (the film time where the song starts)');
+  if (values['min-shot'] !== undefined && !values.conform) throw new UsageError('--min-shot goes with --conform');
   const offset = values.offset === undefined ? 0 : Number(values.offset);
   if (!Number.isFinite(offset)) throw new UsageError('--offset expects seconds (the film time where the song starts)');
+  const minShot = values['min-shot'] === undefined ? 0 : Number(values['min-shot']);
+  if (!Number.isFinite(minShot) || minShot < 0) throw new UsageError('--min-shot expects seconds >= 0');
   if (values.project && !fs.existsSync(values.project)) throw new UsageError(`--project ${values.project}: no such file`);
+  if (values.conform && !fs.existsSync(values.conform)) throw new UsageError(`--conform ${values.conform}: no such file`);
   const x = await decodeMono(file);
   if (x.length < 22050) throw new UsageError(`${file}: less than a second of sound`);
+  if (values.conform) {
+    return conformCmd(file, x, {
+      projectFile: values.conform,
+      write: values.write,
+      minShot,
+      json: !!values.json,
+    });
+  }
   if (values.map || values.write || values.project || values.click) return mapCmd(file, x, { json: !!values.json, write: values.write, project: values.project, offset, click: values.click });
   const n = values.accents === undefined ? 5 : Number(values.accents);
   if (!(Number.isInteger(n) && n >= 1 && n <= 100)) throw new UsageError('--accents expects a count from 1 to 100');
@@ -155,5 +181,94 @@ async function mapCmd(file: string, x: Float32Array, o: MapOpts): Promise<number
   if (written.length) out(`wrote    ${written.join(', ')}`);
   if (projectChanged) out(`project  ${projectChanged}: "beats" (${m.beats.length}), "beatsPerBar", "bpm", "beatOffset", "markers" (${Object.keys(projectFields(m).markers).join(', ')})${o.offset ? `, shifted by ${o.offset} s` : ''}`);
   else out(`for the project: ave beats ${path.basename(file)} --project <project.json>  (writes the beat map and the markers; "8b", "2bar", "@section2", "14.9~b" then follow the real beats)`);
+  return EXIT.OK;
+}
+
+// ------------------------------------------------------------------ --conform
+interface ConformCmdOpts {
+  projectFile: string;
+  write?: string;
+  minShot: number;
+  json: boolean;
+}
+
+async function conformCmd(file: string, x: Float32Array, o: ConformCmdOpts): Promise<number> {
+  const projectPath = path.resolve(o.projectFile);
+  let rawProject: unknown;
+  try {
+    rawProject = parseJsonc(fs.readFileSync(projectPath, 'utf8'));
+  } catch (e) {
+    throw new UsageError(`--conform ${o.projectFile}: not a readable project file (${(e as Error).message})`);
+  }
+  if (!rawProject || typeof rawProject !== 'object' || Array.isArray(rawProject)) {
+    throw new UsageError(`--conform ${o.projectFile}: project file must be a JSON object`);
+  }
+
+  const { map: m } = analyzeMusic(x);
+  const res = conformProjectToBeats(
+    rawProject as Record<string, unknown>,
+    {
+      beats: m.beats,
+      bpm: Math.round(m.tempo.bpm * 100) / 100,
+      beatsPerBar: m.beatsPerBar,
+      beatOffset: m.beats[0] ?? 0,
+    },
+    { minShot: o.minShot },
+  );
+
+  if (!res.ok || !res.project) {
+    if (o.json) {
+      printJson({
+        ok: false,
+        file,
+        project: projectPath,
+        written: null,
+        oldBpm: res.oldBpm ?? null,
+        newBpm: res.newBpm,
+        beatCount: res.beatCount,
+        violations: res.violations,
+        warnings: res.warnings,
+        changes: res.changes,
+      });
+    } else {
+      err(`conform failed for ${projectPath} against ${file} (${res.newBpm} BPM, ${res.beatCount} beats): ${res.violations.length} violation(s) — refused to write`);
+      for (const v of res.violations) err(`  error [${v.kind}] ${v.path || '(root)'}: ${v.message}`);
+      for (const w of res.warnings) err(`  warning [${w.kind}] ${w.path || '(root)'}: ${w.message}`);
+    }
+    return EXIT.INVALID;
+  }
+
+  let written: string | null = null;
+  if (o.write) {
+    const outPath = path.resolve(o.write);
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, JSON.stringify(res.project, null, 2) + '\n', 'utf8');
+    written = outPath;
+  }
+
+  if (o.json) {
+    printJson({
+      ok: true,
+      file,
+      project: projectPath,
+      written,
+      oldBpm: res.oldBpm ?? null,
+      newBpm: res.newBpm,
+      beatCount: res.beatCount,
+      violations: [],
+      warnings: res.warnings,
+      changes: res.changes,
+    });
+    return EXIT.OK;
+  }
+
+  out(`conform  ${projectPath} → ${file} (${res.newBpm} BPM, ${res.beatCount} beats)`);
+  out(`remapped ${res.changes.length} clip(s)`);
+  for (const ch of res.changes) {
+    out(`  ${ch.clipId.padEnd(16)} ${ch.oldStart.toFixed(3)}–${ch.oldEnd.toFixed(3)}s → ${ch.newStart.toFixed(3)}–${ch.newEnd.toFixed(3)}s`);
+  }
+  for (const w of res.warnings) err(`warning [${w.kind}] ${w.path || '(root)'}: ${w.message}`);
+  if (written) out(`wrote    ${written}`);
+  else out(`dry-run  no file written (pass --write <out.json> to write the conformed project)`);
   return EXIT.OK;
 }

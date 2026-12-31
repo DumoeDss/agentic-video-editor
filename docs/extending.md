@@ -193,6 +193,28 @@ Every clip type automatically supports masks, motion blur, the 3D tilt, `repeat`
 expressions — they are applied around `draw()` by the renderer and resolver. For drawing with your own
 code *without* writing a plugin, use a [module clip](modules.md) in the project instead.
 
+## External runtime plugins (`ave plugin`)
+
+Workflows that live outside ave's dependency-free MIT core (transcript analyzers, domain-specific editing
+helpers, or tools with optional downloaded model weights) can be packaged as **external runtime plugins**.
+
+A plugin folder contains an `ave-plugin.json` manifest validated with Zod (`src/core/ext-plugins.ts`):
+
+- `name`, `version`, `description`, `license`, `aveVersion` (semver compatibility check)
+- `entry`: relative path to the plugin's ESM module (confined strictly inside the plugin directory)
+- `capabilities`: subset of `commands`, `analyzers`, `transforms`, `models`
+- `commands`: declared CLI subcommands exposed through `ave plugin run <name> <action> [args...]`
+- `models`: optional upstream model descriptors (`id`, `url`, `sha256`, `license`, `upstream`, `optional`)
+
+Discovery order (`src/server/plugin-host.ts`): built-in optional plugins under `<repo>/plugins/` (such as
+`plugins/speech-interview/`), user plugins under `.ave/plugins/`, and explicit entries in `ave.config.json`
+(`"plugins": { "dir", "allowModelDownload", "entries" }`).
+
+Model downloads are opt-in and verifiable: `ave plugin models <name> --download` fetches weights into
+`.cache/models/<plugin>/<modelId>/`, checks SHA-256 checksums before moving into place, supports
+`--dry-run` and `--offline` (`AVE_PLUGIN_MODEL_DOWNLOAD=0`), and records attribution in `LICENCES.json`
+(also surfaced by `ave licenses`).
+
 ## Where things live
 
 ```

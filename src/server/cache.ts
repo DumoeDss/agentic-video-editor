@@ -9,10 +9,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CACHE_DIR, TMP_DIR } from './paths.ts';
 
-export const KINDS = ['vframes', 'vindex', 'probe', 'audio', 'bundle', 'daemon', 'tmp'] as const;
+export const KINDS = ['vframes', 'vindex', 'probe', 'audio', 'bundle', 'chunks', 'daemon', 'tmp'] as const;
 export type CacheKind = (typeof KINDS)[number];
 
 const DEFAULT_LIMIT = 5 * 1024 ** 3;
+const DEFAULT_CHUNKS_LIMIT = 2 * 1024 ** 3;
 const CONFIG = () => path.join(CACHE_DIR, 'config.json');
 
 export function parseSize(s: string): number | null {
@@ -52,6 +53,31 @@ export function setLimit(size: string): void {
   c.vframesLimit = size;
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   fs.writeFileSync(CONFIG(), JSON.stringify(c, null, 2));
+}
+
+export function getChunksLimit(): { bytes: number; source: string } {
+  const env = process.env.AVE_CHUNK_CACHE_LIMIT;
+  if (env && parseSize(env) !== null) return { bytes: parseSize(env)!, source: 'AVE_CHUNK_CACHE_LIMIT' };
+  const c = readConfig().chunksLimit;
+  if (typeof c === 'string' && parseSize(c) !== null) return { bytes: parseSize(c)!, source: '.cache/config.json' };
+  return { bytes: DEFAULT_CHUNKS_LIMIT, source: 'default' };
+}
+
+export function setChunksLimit(size: string): void {
+  const c = readConfig();
+  c.chunksLimit = size;
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  fs.writeFileSync(CONFIG(), JSON.stringify(c, null, 2));
+}
+
+/** Update a cached chunk file's mtime for LRU eviction ordering. */
+export function touchChunkFile(file: string): void {
+  try {
+    const t = new Date();
+    fs.utimesSync(file, t, t);
+  } catch {
+    /* ignore */
+  }
 }
 
 function dirOf(kind: CacheKind): string {
@@ -138,21 +164,60 @@ function frameDirs(): FrameDir[] {
   return out;
 }
 
+interface ChunkEntry {
+  file: string;
+  name: string;
+  bytes: number;
+  lastUsed: number;
+}
+
+function chunkEntries(root = dirOf('chunks')): ChunkEntry[] {
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(root);
+  } catch {
+    return [];
+  }
+  const out: ChunkEntry[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.m4s') || name.includes('.tmp.')) continue;
+    const file = path.join(root, name);
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(file);
+    } catch {
+      continue;
+    }
+    if (!st.isFile()) continue;
+    out.push({ file, name, bytes: st.size, lastUsed: st.mtimeMs });
+  }
+  return out;
+}
+
 export interface CacheStatus {
   dir: string;
   total: number;
   kinds: Array<{ kind: CacheKind; dir: string; bytes: number; files: number }>;
   vframes: { assets: number; limit: number; limitSource: string };
+  chunks: { count: number; bytes: number; limit: number; limitSource: string };
 }
 
 export function cacheStatus(): CacheStatus {
   const kinds = KINDS.map((kind) => ({ kind, dir: dirOf(kind), ...du(dirOf(kind)) }));
   const lim = getLimit();
+  const cLim = getChunksLimit();
+  const chunks = chunkEntries();
   return {
     dir: CACHE_DIR,
     total: kinds.reduce((s, k) => s + k.bytes, 0),
     kinds,
     vframes: { assets: frameDirs().length, limit: lim.bytes, limitSource: lim.source },
+    chunks: {
+      count: chunks.length,
+      bytes: chunks.reduce((s, c) => s + c.bytes, 0),
+      limit: cLim.bytes,
+      limitSource: cLim.source,
+    },
   };
 }
 
@@ -199,25 +264,74 @@ export interface Eviction {
   before: number;
   after: number;
   removed: Array<{ name: string; bytes: number; lastUsed: string }>;
+  chunks?: Omit<Eviction, 'chunks'>;
 }
 
-/** Evict least-recently-used frame folders until the vframes cache is under 90 % of its limit. */
+/** Evict least-recently-used fMP4 chunks until the chunks cache is under 90 % of its limit. */
+export async function maintainChunksCache(
+  limit = getChunksLimit().bytes,
+  opts: { dir?: string; recentMs?: number } = {},
+): Promise<Omit<Eviction, 'chunks'>> {
+  const root = opts.dir ?? dirOf('chunks');
+  // Remove stale temp chunk files left behind by crashed renders (> 5 min old)
+  try {
+    const staleCutoff = Date.now() - 5 * 60_000;
+    for (const name of fs.readdirSync(root)) {
+      if (!name.includes('.tmp.')) continue;
+      const p = path.join(root, name);
+      try {
+        if (fs.statSync(p).mtimeMs < staleCutoff) fs.rmSync(p, { force: true });
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* chunks dir may not exist yet */
+  }
+
+  const entries = chunkEntries(root);
+  const before = entries.reduce((s, e) => s + e.bytes, 0);
+  const res: Omit<Eviction, 'chunks'> = { limit, before, after: before, removed: [] };
+  if (before <= limit) return res;
+  const recentMs = opts.recentMs ?? 2 * 60_000;
+  const recent = Date.now() - recentMs;
+  let total = before;
+  for (const e of entries.sort((a, b) => a.lastUsed - b.lastUsed)) {
+    if (total <= limit * 0.9) break;
+    if (recentMs > 0 && e.lastUsed > recent) continue;
+    try {
+      fs.rmSync(e.file, { force: true });
+    } catch {
+      continue;
+    }
+    if (!fs.existsSync(e.file)) {
+      total -= e.bytes;
+      res.removed.push({ name: e.name, bytes: e.bytes, lastUsed: new Date(e.lastUsed).toISOString() });
+    }
+  }
+  res.after = total;
+  return res;
+}
+
+/** Evict least-recently-used frame folders and video chunks until each cache is under 90 % of its limit. */
 export async function maintainCache(limit = getLimit().bytes): Promise<Eviction> {
   const dirs = frameDirs();
   const before = dirs.reduce((s, d) => s + d.bytes, 0);
   const res: Eviction = { limit, before, after: before, removed: [] };
-  if (before <= limit) return res;
-  const recent = Date.now() - 2 * 60_000;
-  let total = before;
-  for (const d of dirs.sort((a, b) => a.lastUsed - b.lastUsed)) {
-    if (total <= limit * 0.9) break;
-    if (d.lastUsed > recent) continue;
-    removeDir(d.dir);
-    if (!fs.existsSync(d.dir)) {
-      total -= d.bytes;
-      res.removed.push({ name: d.name, bytes: d.bytes, lastUsed: new Date(d.lastUsed).toISOString() });
+  if (before > limit) {
+    const recent = Date.now() - 2 * 60_000;
+    let total = before;
+    for (const d of dirs.sort((a, b) => a.lastUsed - b.lastUsed)) {
+      if (total <= limit * 0.9) break;
+      if (d.lastUsed > recent) continue;
+      removeDir(d.dir);
+      if (!fs.existsSync(d.dir)) {
+        total -= d.bytes;
+        res.removed.push({ name: d.name, bytes: d.bytes, lastUsed: new Date(d.lastUsed).toISOString() });
+      }
     }
+    res.after = total;
   }
-  res.after = total;
+  res.chunks = await maintainChunksCache();
   return res;
 }

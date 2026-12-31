@@ -48,6 +48,8 @@ big file written in one go: errors come back with the JSON path, and a picture t
 
 ```sh
 ave validate film.json
+ave validate film.json --brief brief.md
+ave validate film.json --variant vertical --set title="Launch"
 ave info film.json
 ```
 
@@ -62,8 +64,14 @@ warning: audio: the mix is quiet: -24.8 LUFS integrated …; add "audio": {"loud
 Usual fixes: "a transition needs a clip in the same track ending exactly where this clip starts" → make
 the two clips touch (the message gives the closest earlier clip's end); "media is only 6s long but the
 clip needs up to 8s" → shorten the clip or lower `in`; an unknown style or constant → the did-you-mean
-names it. `info` prints every clip's resolved start and end (beats,
-markers and sequences included) — use it to confirm timing before rendering anything.
+names it. `ave validate film.json --brief brief.md` checks required canvas, fps, duration, and quoted copy
+from a Markdown/JSON brief; `--json` attaches registered reason `code` and provenance `owner`
+(`direct`/`style`/`constant`/`repeat`/`group`). Projects with `moments` (hard/soft timing contracts) are
+checked automatically, and projects with `variants` can be validated or inspected per target with
+`--variant <name>` and `--set k=v` (also on `ave info`). `ave beats media/song.mp3 --conform film.json --write out/film-beats.json`
+remaps cuts to a new beat map while refusing any hard-pin, `hold`, or `notBefore` violation. `info` prints
+every clip's resolved start and end (beats, markers and sequences included) — use it to confirm timing
+before rendering anything.
 
 ## frame — look at the picture
 
@@ -92,12 +100,16 @@ wrong crops (`fit`, `crop`, `anchor`).
 ```sh
 ave layout film.json --time 4.2
 ave layout film.json --every 1
+ave layout film.json --every 1 --brief brief.md
 ave layout film.json --time 1,4.2,8 --json
 ```
 
 Every visible clip with its box in canvas pixels after position, anchor, scale and groups, and the
 measured text (`ink` = where the glyphs really are). Warnings name overlaps and text past an edge, with
-the pixels. Fix by moving `position`, setting `anchor`, a smaller `fontSize`, or `maxWidth` to wrap.
+the pixels. It also warns on `tooBrief` (reading time), `tooSmall` (< 2.4 % of the shorter canvas side),
+and `wrapOutlier` (caption line count deviating from the track/style median); `--brief` checks required
+text against measured boxes. Fix by moving `position`, setting `anchor`, a smaller `fontSize`, or
+`maxWidth` to wrap.
 
 It also renders the frames with text twice (with and without the texts) and reports text that is **hard
 to read** on the picture right behind it — white on a bright sky, a caption on a busy shot — with the
@@ -119,7 +131,12 @@ the children). A picture past one edge only is still reported: that is usually a
 ```sh
 ave audio film.json
 ave audio film.json --waveform out/wave.png
+ave audio film.json --spectrogram out/spec.png
 ```
+
+`--spectrogram` draws a 20 Hz–20 kHz log-frequency power spectrogram with onset/marker ticks, missing-onset
+markers, loop-period ticks, clipping/silence overlays, and an L/R stereo pan strip (`--json` includes the
+`spectrogram` summary).
 
 Read `output`: integrated loudness (target −14 LUFS for online video) and true peak (≤ −1 dBTP); the
 `levels` lanes show each track over time; `tracks` / `clips` give each one's loudness. Usual fixes: the
@@ -204,15 +221,34 @@ frames in two browsers, in order and shuffled, and compares them; `NOT determini
 frames. Usual causes: animation that depends on wall-clock time or on the previous frame, GSAP callbacks
 that write the page (`onUpdate`, `onComplete`), random numbers without a seed.
 
+## qc — per-shot video and audio defect check
+
+```sh
+ave qc film.json --sheet out/qc.png
+ave qc out/film.mp4 --sheet out/qc-final.png
+```
+
+Adaptive per-shot QC on either a project or a rendered media file: flags `black_frame`, `repeated_frame`
+(freeze vs intentional hold), `flash` / localized pop, `flicker`, `soft_frame`, plus sound defects
+(`sound_empty`, `sound_length`, `sound_silent`, `sound_clipping`, `sound_true_peak`, `sound_gap`,
+`sound_jump`). `--sheet` renders a 5-panel anomaly contact sheet (full frame + bbox, t−1/t/t+1 crops,
+4× diff) and a dBFS level strip.
+
 ## render — draft, then film
 
 ```sh
 ave render film.json -o out/draft.mp4 --preview
 ave render film.json -o out/film.mp4
+ave render film.json -o out/film.mp4 --chunk-cache
+ave render film.json -o out/film.mp4 --variant vertical --set cta="Try now"
+ave render film.json -o out/film.mp4 --all-variants
 ave render film.json -o out/part.mp4 --from 10 --to 20
 ```
 
-`--preview` is half size with a fast encode. The first render of a film extracts its video frames and
+`--preview` is half size with a fast encode. `--chunk-cache` enables cut-aligned content-addressed fMP4
+chunk caching (stored in `.cache/chunks/`, cleared with `ave cache clear chunks`) so unchanged scenes join
+without re-encoding. `--variant` / `--all-variants` render targets from a project's `variants` matrix.
+The first render of a film extracts its video frames and
 starts the render browsers (seconds to a minute), later renders reuse both — a first `--preview` can take
 longer than a later full render. The render prints warnings again (audio level, held frames). Then check
 the file itself, not the project:
@@ -220,7 +256,14 @@ the file itself, not the project:
 ```sh
 ave frame out/film.mp4 --every 1 --width 240 -o out/check.png
 ave audio out/film.mp4
+ave qc out/film.mp4 --sheet out/qc.png
+ave licenses film.json --out out/LICENCES.json --md out/LICENCES.md
 ```
 
 Slow motion that stutters (`speed` < 1 repeats source frames): `"frameBlend": true` on the video clip. A human can follow along in the
-editor: `ave preview film.json` opens a page at `http://127.0.0.1:4870/` that reloads when the file changes.
+editor: `ave preview film.json` opens a page at `http://127.0.0.1:4870/` that reloads when the file changes
+and includes a Review annotation overlay backed by a sibling `.notes.json` sidecar (keeping `film.json`
+untouched). Review notes are managed from the CLI with `ave note list film.json`, `ave note add`,
+`ave note answer`, `ave note resolve`, and `ave note bump`. Optional external workflows (such as the
+built-in `speech-interview` plugin for SRT/VTT transcripts, pause/filler cuts, captions, and J/L-cuts) run
+via `ave plugin list` and `ave plugin run <name> <action>`.

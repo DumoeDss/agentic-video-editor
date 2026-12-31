@@ -17,8 +17,8 @@ redirectTempDir();
 const lazy = (file: string, fn: string) => async (argv: string[]) => (await import(`./commands/${file}.ts`))[fn](argv) as Promise<number>;
 
 const USAGE = {
-  validate: 'ave validate <project.json> [--no-audio-check] [--json]',
-  info: 'ave info <project.json> [--json]',
+  validate: 'ave validate <project.json> [--no-audio-check] [--brief <brief.md|brief.json>] [--variant <name>] [--set k=v] [--json]',
+  info: 'ave info <project.json> [--variant <name>] [--set k=v] [--json]',
   probe: 'ave probe <media...> [--json]',
   frame:
     'ave frame <project.json | media> --time <t> [--time <t> ...] -o <out.png> [--scale s] [--boxes] [--grid [--grid-step px]] [--hash] [--json]\n' +
@@ -26,9 +26,10 @@ const USAGE = {
     '                 [--from t] [--to t] [--cols c] [--width px (of each thumbnail)] [--boxes] [--waveform] [--json]\n' +
     '   media = a video, a song or a rendered mp4, shown as it is (no project needed)\n' +
     '   time formats: 2.5 | 2.5s | 75f | 0:02.5',
-  layout: 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--no-lyric-contrast] [--json]',
-  audio: 'ave audio <project.json | media> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]',
-  render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--json]',
+  layout: 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--no-lyric-contrast] [--brief <brief.md|brief.json>] [--json]',
+  audio: 'ave audio <project.json | media> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--spectrogram out.png] [--width px] [--json]',
+  qc: 'ave qc <project.json | media> [--sheet out.png] [--from t] [--to t] [--width px] [--no-picture] [--no-sound] [--json] [--no-daemon]',
+  render: 'ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t] [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--chunk-cache | --no-chunk-cache] [--chunk-sec s] [--variant <name>] [--all-variants] [--set k=v] [--json]',
   preview: 'ave preview <project.json> [--port 4870] [--host 127.0.0.1] [--open]',
   list: 'ave list [transitions|effects|text-animations|text-presets|easings|clip-types|html-drivers|components|grade|lyric-looks|lyric-parts|templates] [<name> …] [--names] [--project p.json] [--json]',
   import:
@@ -37,7 +38,7 @@ const USAGE = {
     '       ave import hyperframes --list [text] [--json]',
   init: 'ave init <new-project.json> [--template <id>] [--width 1920] [--height 1080] [--fps 30] [--force]',
   daemon: 'ave daemon [status|stop] [--json]',
-  cache: 'ave cache [status | clear [vframes|vindex|probe|audio|bundle|tmp|all] | prune | limit [size]] [--json]',
+  cache: 'ave cache [status | clear [vframes|vindex|probe|audio|bundle|chunks|tmp|all] | prune | limit [size]] [--json]',
   gpu: 'ave gpu [--json]',
   check: 'ave check <project.json> [--frames N] [--scale s] [--json]',
   scope: 'ave scope <project.json | media> --time <t> [-o scopes.png] [--kind waveform,parade,vector,histogram] [--region x,y,w,h | --clip id] [--grade off] [--json]',
@@ -48,7 +49,10 @@ const USAGE = {
     '       ave lyric pin <project.json> [--clip <id>] (--line <n|text>… | --all) [<category>=<id> …] [--shot <k>] [--only <category,…>]\n' +
     '       ave lyric unpin <project.json> [--clip <id>] (--line <n|text>… | --all) [--only <category,…>]\n' +
     '       ave lyric try <project.json> (--line <n|text> | --time <t>) --parts <category | category:pattern | id | @list>… [--random N] [--frames hold|all] [--rest film|plain|random] [--measure] -o <sheet.png>',
-  beats: 'ave beats <audio or video file> [--accents <n>] [--json]\n       ave beats <audio or video file> --map [--json] [--write <analysis.json>] [--project <project.json> [--offset s]] [--click <out.wav>]',
+  beats:
+    'ave beats <audio or video file> [--accents <n>] [--json]\n' +
+    '       ave beats <audio or video file> --map [--json] [--write <analysis.json>] [--project <project.json> [--offset s]] [--click <out.wav>]\n' +
+    '       ave beats <audio or video file> --conform <project.json> [--write <out.json>] [--min-shot <sec>] [--json]',
   fonts: 'ave fonts [<text>] [--json] | ave fonts --project <project.json> [--json] | ave fonts install [<family> …] [--project <p.json>] [--engine] [--no-install] | ave fonts store',
   matte: 'ave matte <picture> -o <out.png> [--key auto|#rrggbb] [--tolerance 0.16] [--softness 0.14] [--connected] [--trim px] [--preview sheet.png] [--json]',
   lrc:
@@ -56,6 +60,22 @@ const USAGE = {
     '       ave lrc clean <lyrics.lrc> -o <clean.lrc> [--shift s]\n' +
     '       ave lrc markers <lyrics.lrc> --project <project.json> [--prefix l] [--offset s]\n' +
     '       ave lrc clips <lyrics.lrc> --project <project.json> [--track lyrics] [--layout bottom|center|left|right|top|vertical] [--style lyric] [--lead 0.15] [--hold 6] [--from t] [--to t] [--offset s]',
+  licenses: 'ave licenses <project.json> [--json] [--out <LICENCES.json>] [--md <LICENCES.md>] [--strict]',
+  note:
+    'ave note list <project.json> [--status open|answered|resolved|all] [--json]\n' +
+    '       ave note add <project.json> --time <t> [--until <t>] [--clip <id>] --text "..." [--ink \'<json>\'] [--before <imgPath>] [--author human|agent] [--json]\n' +
+    '       ave note answer <project.json> <noteId> --text "..." [--after <imgPath>] [--json]\n' +
+    '       ave note resolve <project.json> <noteId> [--json]\n' +
+    '       ave note bump <project.json> [--json]',
+  plugin:
+    'ave plugin list [--json]\n' +
+    '       ave plugin info <name> [--json]\n' +
+    '       ave plugin install <dir> [--link] [--force] [--json]\n' +
+    '       ave plugin enable <name> [--json]\n' +
+    '       ave plugin disable <name> [--json]\n' +
+    '       ave plugin remove <name> [--json]\n' +
+    '       ave plugin models <name> [--download] [--model <id>...] [--dry-run] [--offline] [--json]\n' +
+    '       ave plugin run <name> <action> [args...]',
   doctor: 'ave doctor [--json] [--no-browser]',
   version: 'ave --version [--json]',
   lut:
@@ -71,8 +91,9 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   probe: { run: lazy('probe', 'probeCmd'), usage: USAGE.probe, about: 'media facts: duration, size, fps, audio' },
   frame: { run: lazy('frame', 'frameCmd'), usage: USAGE.frame, about: 'export still frames, or a contact sheet (even / auto / chosen times, optional audio strip, debug boxes)' },
   layout: { run: lazy('layout', 'layoutCmd'), usage: USAGE.layout, about: 'boxes of every visible clip at a time (text measured), with off-canvas / overlap warnings and texts hard to read on the picture behind them' },
-  audio: { run: lazy('audio', 'audioCmd'), usage: USAGE.audio, about: 'loudness (LUFS), true peak, clipping, per-track/clip levels; export the mix (wav) and a waveform' },
-  render: { run: lazy('render', 'renderCmd'), usage: USAGE.render, about: 'export an mp4 (use --preview for a fast low-res draft)' },
+  audio: { run: lazy('audio', 'audioCmd'), usage: USAGE.audio, about: 'loudness (LUFS), true peak, clipping, per-track/clip levels; export the mix (wav), waveform and spectrogram' },
+  qc: { run: lazy('qc', 'qcCmd'), usage: USAGE.qc, about: 'adaptive per-shot video & audio defect QC with optional anomaly contact sheet' },
+  render: { run: lazy('render', 'renderCmd'), usage: USAGE.render, about: 'export an mp4 (use --preview for a fast low-res draft, --chunk-cache for cut-aligned incremental caching)' },
   preview: { run: lazy('preview', 'previewCmd'), usage: USAGE.preview, about: 'open the editor in the browser: timeline, mixer, inspector, effects library, color page (edits are written to the file)' },
   list: { run: lazy('list', 'listCmd'), usage: USAGE.list, about: 'list registered transitions, effects, text animations, easings, clip types' },
   init: { run: lazy('init', 'initCmd'), usage: USAGE.init, about: 'write a starter project: minimal, or from a template (promo, interview, lyric-mv, still-mv, data, vertical) with placeholder media' },
@@ -81,7 +102,7 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   cache: { run: lazy('cache', 'cacheCmd'), usage: USAGE.cache, about: 'cache size per kind, clear it, or set the size limit of extracted video frames (LRU eviction)' },
   check: { run: lazy('check', 'checkCmd'), usage: USAGE.check, about: 'determinism self-check: sample frames in two separate browsers (in order / shuffled); names the module/HTML clip that differs' },
   gpu: { run: lazy('gpu', 'gpuCmd'), usage: USAGE.gpu, about: 'which WebGL implementation (GPU or software) headless Chrome uses for module clips; AVE_GPU switches it' },
-  beats: { run: lazy('beats', 'beatsCmd'), usage: USAGE.beats, about: 'tempo, first downbeat, bars, sections, hits and the ending of a piece of music; --map: every real beat (tempo drift), stops, impacts, sections that repeat; --project writes the beat map and markers into a project' },
+  beats: { run: lazy('beats', 'beatsCmd'), usage: USAGE.beats, about: 'tempo, first downbeat, bars, sections, hits and the ending of a piece of music; --map: every real beat (tempo drift), stops, impacts, sections that repeat; --project writes the beat map and markers into a project; --conform remaps cuts to beats under timeline contracts' },
   lrc: { run: lazy('lrc', 'lrcCmd'), usage: USAGE.lrc, about: 'LRC lyrics: check (times, reading time, the beat of each line), clean (credit lines out, sorted), line times as markers, or a track of text clips (/ breaks, *emphasis*, ! hit lines)' },
   matte: { run: lazy('matte', 'matteCmd'), usage: USAGE.matte, about: 'a picture on a flat background (green / magenta screen, white sheet) -> a transparent PNG: edges un-mixed, no color fringe, trimmed; --preview over black / white / orange' },
   fonts: { run: lazy('fonts', 'fontsCmd'), usage: USAGE.fonts, about: 'font families installed on this machine with their files; the fonts of a project and where each comes from; fetch missing open fonts (Google Fonts, OFL / Apache) and install them for the user' },
@@ -89,6 +110,9 @@ const commands: Record<string, { run: (argv: string[]) => Promise<number>; usage
   color: { run: lazy('color', 'colorCmd'), usage: USAGE.color, about: 'color grading helpers: trace a color through a clip\'s grade, copy grades, presets, default windows' },
   lyric: { run: lazy('lyric', 'lyricCmd'), usage: USAGE.lyric, about: 'lyric motion clips line by line: the parts the engine picked for each line and shot (or at a time), pin parts on lines, unpin them, try a batch of parts on a line over its picture (a labelled contact sheet)' },
   lut: { run: lazy('lut', 'lutCmd'), usage: USAGE.lut, about: '.cube LUTs: what a file holds; bake a clip\'s grade into a .cube' },
+  licenses: { run: lazy('licenses', 'licensesCmd'), usage: USAGE.licenses, about: 'scan fonts, imported components, JIZURA notice, plugin models, and media asset licenses (LICENCES.json / LICENCES.md)' },
+  note: { run: lazy('note', 'noteCmd'), usage: USAGE.note, about: 'review annotations in a sibling .notes.json sidecar (keeps project.json untouched, auto-relocates clip-bound notes)' },
+  plugin: { run: lazy('plugin', 'pluginCmd'), usage: USAGE.plugin, about: 'list, inspect, install, enable/disable, remove, download verified models, and run commands from optional external plugins' },
 };
 
 function help(): void {

@@ -122,7 +122,7 @@ test('ave list lyric-parts: overview with counts and hints; a category; search; 
   // without the engine: the same message as everywhere
   const none = spawnSync(process.execPath, ['ave.mjs', 'list', 'lyric-parts'], { encoding: 'utf8', windowsHide: true, env: { ...process.env, AVE_LYRIC_ENGINE: path.join(tmpDir(), 'no-engine') } });
   assert.equal(none.status, 1);
-  assert.match(none.stderr, /need a local copy of the JIZURA text-motion engine.*AVE_LYRIC_ENGINE=<folder>/s);
+  assert.match(none.stderr, /need (?:a local copy of )?the JIZURA text-motion engine.*AVE_LYRIC_ENGINE=<folder>/s);
 });
 
 test('validate: which line, which category, closest candidates; a part of another category; text and nth; parts of switched-off sets are used (note)', { skip }, async () => {

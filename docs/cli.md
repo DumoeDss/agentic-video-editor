@@ -58,7 +58,7 @@ acceptance renders every recipe with real media.
 ## validate
 
 ```
-ave validate <project.json> [--no-audio-check] [--json]
+ave validate <project.json> [--no-audio-check] [--brief <brief.md|brief.json>] [--variant <name>] [--set k=v] [--json]
 ```
 Checks structure (every field, unknown fields, types, ranges), media (existence, kind), timing,
 keyframe order, transitions, styles/constants — **all in one run**: every track, clip, group child and
@@ -77,22 +77,29 @@ the project is a **note** (stderr, after the `ok` line; `notes` in `--json`): `n
 on this machine but not in the project: "Microsoft YaHei" (cap1, cap2 +3) …` — another machine may not
 have it. `ave fonts --project` shows where every font comes from.
 
-`--json`: `{ ok, file, errors: Issue[], warnings: Issue[], summary, audio, notes: string[] }` with
-`Issue = { severity, path, message, context }` — `path` is the JSON path in the project file (for a
-value that came from a style or constant: where it is written there). `audio` =
+`--json`: `{ ok, file, variant?, errors: Issue[], warnings: Issue[], summary, audio, brief?, notes: string[] }` with
+`Issue = { severity, path, message, context, code?, owner? }` — `path` is the JSON path in the project file (for a
+value that came from a style or constant: where it is written there), `code` is a registered reason code,
+and `owner` attributes the source (`direct`, `style`, `constant`, `repeat`, or `group`). `audio` =
 `{ integratedLufs, truePeakDbtp, loudnessRange, limiterMaxReductionDb, loudnessTarget }`.
+`--brief <brief.md|brief.json>` verifies required canvas size, fps, duration (with tolerance), and quoted
+text strings from a Markdown checklist or JSON brief. `--variant <name>` and repeatable `--set k=v` evaluate
+a project's `variants` matrix and constant overrides before validating. Projects that declare `moments`
+(hard/soft pins, `hold` cut-protection windows, `notBefore` ordering) are verified automatically.
 For a valid project the mix is analysed for level problems (quiet, clipping, missed target; cached, ~0.5 s
 the first time); `--no-audio-check` skips that.
 
 ## info
 
 ```
-ave info <project.json> [--json]
+ave info <project.json> [--variant <name>] [--set k=v] [--json]
 ```
 Timeline summary: canvas, duration (seconds and frames), fonts, and for every track every clip with
 id, type, start–end seconds, duration, frame range, source file with in/out points and speed, text
 excerpt, animations, filters, keyframed properties, transition windows (`↳ transitionIn …`).
-`--json` gives the same data structured (`tracks[].clips[]` with `start end duration startFrame
+When the project defines `variants`, `--variant <name>` and repeatable `--set k=v` resolve that variant's
+canvas, constants, styles, and `when`-gated clips before summarizing.
+`--json` gives the same data structured (`variant?, variants?, tracks[].clips[]` with `start end duration startFrame
 endFrame source{file,in,out,speed,mediaDuration} text animIn animOut filters animated transitionIn`).
 
 ## probe
@@ -193,8 +200,8 @@ Typical cost without the daemon: ~2 s to start Chrome + ~0.1 s per 1080p frame +
 ## layout — boxes and collisions
 
 ```
-ave layout <project.json> --time <t> [--time <t> …] [--all] [--no-contrast] [--no-lyric-contrast] [--json]
-ave layout <project.json> --every <sec> [--all] [--no-contrast] [--no-lyric-contrast] [--json]               # sample the whole film: only the problems
+ave layout <project.json> --time <t> [--time <t> …] [--all] [--no-contrast] [--no-lyric-contrast] [--brief <brief.md|brief.json>] [--json]
+ave layout <project.json> --every <sec> [--all] [--no-contrast] [--no-lyric-contrast] [--brief <brief.md|brief.json>] [--json]               # sample the whole film: only the problems
 ```
 Every clip visible at the time, in draw order (groups indented), with its box on the canvas after
 position/anchor/scale/rotation/groups, the **measured** text size and the area its glyphs actually cover
@@ -254,16 +261,22 @@ frame 30 @ 00:01.000 — 4 visible clip(s), canvas 1280×720
   first sampled frame it shows, with the later times it recurs (`— again at 10, 11, 12 s`) — a summary
   and the folded count.
 - Off-canvas: the area runs past an edge, or is entirely outside.
-- `--json`: `{ ok, file, canvas, frames: [{ frame, time, items: [{ id, type, track, trackIndex, groups,
+- **Text reading time, minimum size, wrap consistency, and `--brief`**: `layout` also warns on `tooBrief`
+  (duration shorter than reading time for EN words / CJK characters), `tooSmall` (effective glyph height
+  `< 2.4 %` of the shorter canvas side), and `wrapOutlier` (caption line count deviating from the median of
+  clips sharing the same track and style). `--brief <brief.md|brief.json>` verifies brief requirements
+  against both the project and measured layout boxes. Findings in `--json` include registered reason `code`
+  and provenance `owner`.
+- `--json`: `{ ok, file, canvas, brief?, frames: [{ frame, time, items: [{ id, type, track, trackIndex, groups,
   path, local, opacity, size{w,h}, corners[[x,y]×4], bounds{x,y,w,h}, ink?, text?, group?, transition? }],
-  warnings: [{ kind, ids, message, rect }] }] }`.
+  warnings: [{ kind, ids, message, rect, code?, owner? }] }] }`.
 - Geometry includes the clip's keyframes and block text animations (slide/pop) at that time; the per-
   character offsets of `chars`/`words` and transition motion are not included.
 
 ## audio — levels without rendering pictures
 
 ```
-ave audio <project.json | media> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]
+ave audio <project.json | media> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--spectrogram out.png] [--width px] [--json]
 ```
 A media file (a song, a video, the mp4 a render made) is measured as it is, to its end — a project is
 measured **up to its duration** (the end of its last picture, or `duration`).
@@ -299,6 +312,9 @@ warning: audio: the mix is quiet: -24.8 LUFS integrated, …; add "audio": {"lou
   the limiter is active, red ticks where samples reach full scale) and one lane per track with its clips
   labeled; −6/−12 dBFS guide lines. The picture is drawn by the render page (warm daemon); the numbers
   need no browser.
+- `--spectrogram`: a zero-dependency PNG showing a 20 Hz–20 kHz log-frequency STFT power spectrogram with
+  dB colorbar, clip/marker ticks, missing-onset red markers, detected loop-period ticks, clipping/silence
+  overlays, and a stereo L/R pan strip (`spectrogram` summary is included in `--json`).
 - `--json`: `{ ok, file, sampleRate, from, to, sources, master{loudnessTarget, ceilingDb, ceilingKind,
   limiter, gainDb, limiterMaxReductionDb, limiterAt, limitedSeconds}, input{integrated, samplePeakDb,
   samplePeakAt, oversBeforeLimiter}, output{integrated, loudnessRange, momentaryMax, shortTermMax,
@@ -380,6 +396,71 @@ impacts (where something big happens: cut, flash, slam here)
   into the project (comments kept; other markers kept); `--offset s` when the song starts at s seconds of
   the film. `--click clicks.wav`: the song with clicks on the beats (1 kHz) and bar lines (1.6 kHz) — listen.
 
+### beats --conform: remap a project to new beats under timeline contracts
+
+```
+ave beats <song> --conform <project.json> [--write <out.json>] [--min-shot <sec>] [--json]
+```
+Remaps clip timings proportionally onto the target audio's beat grid while checking all `moments` hard pins,
+`hold` cut-protection windows, `notBefore` ordering rules, and `--min-shot` minimum clip lengths. All-or-nothing:
+refuses to write and exits `1` if any hard contract violation would occur.
+
+## qc — adaptive per-shot video and audio defect QC
+
+```
+ave qc <project.json | media> [--sheet out.png] [--from t] [--to t] [--width px] [--no-picture] [--no-sound] [--json] [--no-daemon]
+```
+Segments a project or rendered media file into shots and uses robust leave-one-out MAD statistics to detect
+visual anomalies (`black_frame`, `repeated_frame` distinguishing unintended freezes from intentional holds,
+`flash` / localized pop with bounding box, `flicker`, `soft_frame`) and audio defects (`sound_empty`,
+`sound_length`, `sound_silent`, `sound_clipping`, `sound_true_peak`, `sound_gap`, `sound_jump` correlated
+with cuts). `--sheet out.png` renders a zero-dependency anomaly contact sheet (5 panels per visual defect:
+full frame + bbox, t−1/t/t+1 crops, 4× diff; plus a dBFS level strip highlighting audio defects).
+
+## licenses — project license and attribution ledger
+
+```
+ave licenses <project.json> [--json] [--out <LICENCES.json>] [--md <LICENCES.md>] [--strict]
+```
+Audits fonts (project files, font store, local OS), imported HyperFrames `LICENSE.md` notices, vendored
+JIZURA `LICENSE` (when `lyricMotion` clips are present), enabled external plugin models, and media assets
+against declared `assets` / `meta.licenses` / sibling `licenses.json` manifests. Missing licenses are
+reported as warnings (`--strict` exits `1` when warnings exist). `--out` writes `LICENCES.json`; `--md`
+writes a human-readable `LICENCES.md`.
+
+## note — review annotation sidecar
+
+```
+ave note list <project.json> [--status open|answered|resolved|all] [--json]
+ave note add <project.json> --time <t> [--until <t>] [--clip <id>] --text "..." [--ink '<json>'] [--before <imgPath>] [--author human|agent] [--json]
+ave note answer <project.json> <noteId> --text "..." [--after <imgPath>] [--json]
+ave note resolve <project.json> <noteId> [--json]
+ave note bump <project.json> [--json]
+```
+Stores human and agent review notes (with optional normalized vector ink strokes and before/after frame
+paths) in a sibling `<project-basename>.notes.json` file so `project.json` stays untouched. Clip-bound
+notes automatically relocate when clips move or trim, and `ave preview` exposes the same sidecar via the
+Review overlay and `/api/notes`. `bump` snapshots a render revision under `.ave-notes/`.
+
+## plugin — optional external runtime plugins
+
+```
+ave plugin list [--json]
+ave plugin info <name> [--json]
+ave plugin install <dir> [--link] [--force] [--json]
+ave plugin enable <name> [--json]
+ave plugin disable <name> [--json]
+ave plugin remove <name> [--json]
+ave plugin models <name> [--download] [--model <id>...] [--dry-run] [--offline] [--json]
+ave plugin run <name> <action> [args...]
+```
+Manages optional external plugins outside ave's MIT core (discovered in `<repo>/plugins/`, `.ave/plugins/`,
+and `ave.config.json` `"plugins"`). Model weights are never bundled: `models --download` fetches declared
+upstream URLs on demand into `.cache/models/<plugin>/<modelId>/`, verifies SHA-256 checksums, respects
+`--offline` / `AVE_PLUGIN_MODEL_DOWNLOAD=0`, and records provenance in `LICENCES.json`. Ships with the
+reference `speech-interview` plugin (`import-transcript`, `analyze`, `cut-pauses`, `cut-fillers`,
+`captions`, `jl-cut`). See [extending.md](extending.md#external-runtime-plugins-ave-plugin).
+
 ## lrc — LRC lyrics: check, clean, markers, text clips
 
 ```
@@ -429,13 +510,22 @@ the frame?), kept pixels that still look like the key. `--preview`: the result o
 
 ```
 ave render <project.json> -o <out.mp4> [--preview] [--scale s] [--from t] [--to t]
-                    [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon] [--stall s] [--json] [-q]
+                    [--crf n] [--preset p] [--no-audio] [--parallel n] [--no-daemon]
+                    [--chunk-cache | --no-chunk-cache] [--chunk-sec s]
+                    [--variant <name>] [--all-variants] [--set k=v] [--stall s] [--json] [-q]
 ```
 - H.264 (yuv420p, BT.709, `+faststart`) + AAC 48 kHz stereo. Projects without audio get a silent track (`--no-audio` for none).
 - `--preview`: half resolution, x264 `ultrafast`, CRF 28, AAC 128k — a fast draft.
 - `--scale s`: output size `canvas × s` (rounded to even numbers).
 - `--from/--to`: render only `[from, to)`; audio is cut to the same range.
 - `--crf` (default 18; lower = better), `--preset` (default `medium`).
+- `--chunk-cache` (or `AVE_CHUNK_CACHE=1`; disable with `--no-chunk-cache`): splits the timeline at visual
+  cut/transition boundaries (capped at `--chunk-sec`, default `2.0` s), caches content-addressed fMP4
+  chunks under `.cache/chunks/`, skips launching browsers on a 100 % cache hit, and joins chunks with
+  zero re-encoding (`--json` reports `chunkCache`, `chunksTotal`, `chunksHit`, `chunksRendered`,
+  `chunksUncacheable`, `joinMethod`).
+- `--variant <name>` / `--all-variants` / `--set k=v`: render one target or every target defined in the
+  project's `variants` matrix.
 - `--parallel n`: number of headless Chrome workers (default `min(4, cpus/4)`; **2** for projects with
   [module clips](modules.md): every worker initializes its own copy of each module, and they share one
   GPU — for a heavy three.js film 2 workers were as fast as 4 at half the GPU memory).
@@ -888,13 +978,14 @@ warm render browsers (kind, in use or free).
 
 ```
 ave cache [status]                               # size per kind
-ave cache clear [vframes|vindex|probe|audio|bundle|tmp|all]
-ave cache prune                                  # evict least-recently-used frame folders now
+ave cache clear [vframes|vindex|probe|audio|bundle|chunks|tmp|all]
+ave cache prune                                  # evict least-recently-used frame folders and chunks now
 ave cache limit [5GB]                            # show / set the extracted-frames limit
 ```
-Extracted video frames (`.cache/vframes`, one folder per video version) are the cache that grows: the
-least recently used folders are evicted when it exceeds the limit (default 5 GB; `AVE_CACHE_LIMIT` or
-`cache limit` → `.cache/config.json`), down to 90 % of the limit, never a folder used in the last 2 min.
+Extracted video frames (`.cache/vframes`, one folder per video version) and rendered fMP4 chunks
+(`.cache/chunks`, default 2 GB limit via `AVE_CHUNK_CACHE_LIMIT`) are evicted least-recently-used down to
+90 % of their limit, never touching entries used in the last 2 min. (`vframes` default 5 GB;
+`AVE_CACHE_LIMIT` or `cache limit` → `.cache/config.json`).
 Eviction runs after `render`, in the warm daemon (at most once a minute) and every 5 min in `preview`.
 Old page bundles are pruned automatically (newest 6 kept). Evicted frames are re-extracted when needed.
 

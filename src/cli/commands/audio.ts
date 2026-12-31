@@ -5,11 +5,13 @@ import { projectOrMedia } from '../../server/media-project.ts';
 import { analyzeAudio, waveColumns, wavFromFloat, SAMPLE_RATE, type AudioReport } from '../../server/audio.ts';
 import { formatTime, fmtSec } from '../../core/time.ts';
 import { allClips } from '../../core/resolve.ts';
+import { analyzeSpectrogram, spectrogramSummary, type SpectrogramEvent, type SpectrogramSummary } from '../../core/spectrogram.ts';
+import { drawSpectrogramPng } from '../../render/spectrogram-draw.ts';
 import { runJob } from '../frame-job.ts';
 import { EXIT, UsageError, err, ms, out, parse, parseBoundary, printIssues, printJson, splitIssues } from '../util.ts';
 import type { WaveLane } from '../../render/wave-draw.ts';
 
-export const usage = 'ave audio <project.json | media file> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--width px] [--json]   (a song or a rendered mp4: measured as it is, to its end)';
+export const usage = 'ave audio <project.json | media file> [--from t] [--to t] [--wav out.wav] [--waveform out.png] [--spectrogram out.png] [--width px] [--json]   (a song or a rendered mp4: measured as it is, to its end)';
 
 const BARS = '▁▂▃▄▅▆▇█';
 
@@ -94,6 +96,7 @@ export async function audioCmd(argv: string[]): Promise<number> {
       to: { type: 'string' },
       wav: { type: 'string' },
       waveform: { type: 'string' },
+      spectrogram: { type: 'string' },
       width: { type: 'string' },
       json: { type: 'boolean' },
       'no-daemon': { type: 'boolean' },
@@ -187,9 +190,54 @@ export async function audioCmd(argv: string[]): Promise<number> {
     }
     files.waveform = f;
   }
-  if (values.json) printJson({ ok: true, file: p.file, sampleRate: SAMPLE_RATE, ...a.report, files, elapsedMs: Date.now() - t0 });
+  let spectrogram: SpectrogramSummary | undefined;
+  if (values.spectrogram || values.json) {
+    const fromSec = from / p.fps;
+    const toSec = to / p.fps;
+    const events: SpectrogramEvent[] = [];
+    if (!src.media) {
+      for (const { clip, track } of allClips(p)) {
+        if (!clip.asset) continue;
+        if (clip.type !== 'audio' && clip.type !== 'video') continue;
+        if (track.muted || (track.type === 'visual' && (track.hidden || clip.props.muted))) continue;
+        const asset = p.assets[clip.asset];
+        if (!asset?.hasAudio) continue;
+        if (clip.start >= fromSec - 1e-6 && clip.start <= toSec + 1e-6) {
+          events.push({ time: clip.start, label: clip.id, kind: 'clip' });
+        }
+      }
+      for (const [label, time] of Object.entries(p.timing?.markers ?? {})) {
+        if (time >= fromSec - 1e-6 && time <= toSec + 1e-6) {
+          events.push({ time, label, kind: 'marker' });
+        }
+      }
+    }
+    const spec = analyzeSpectrogram(a.samples, { sampleRate: SAMPLE_RATE, startTime: fromSec, events });
+    spectrogram = spectrogramSummary(spec);
+    if (values.spectrogram) {
+      const f = path.resolve(values.spectrogram);
+      if (!/\.png$/i.test(f)) throw new UsageError('--spectrogram output must be a .png file');
+      const L = a.report.output;
+      const png = drawSpectrogramPng(spec, {
+        width,
+        title: `${path.basename(shown(p.file))}  ${formatTime(fromSec)}-${formatTime(toSec)}   ${L.integrated ?? '-inf'} LUFS . TP ${L.truePeakDb ?? '-inf'} dBTP`,
+      });
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, png);
+      files.spectrogram = f;
+    }
+  }
+  if (values.json) printJson({ ok: true, file: p.file, sampleRate: SAMPLE_RATE, ...a.report, spectrogram, files, elapsedMs: Date.now() - t0 });
   else {
     printReport(a.report, shown(p.file));
+    if (spectrogram && values.spectrogram) {
+      const lp = spectrogram.loopPeriods[0] ? ` · loop ${spectrogram.loopPeriods[0].periodSec}s (${spectrogram.loopPeriods[0].bpm} BPM)` : '';
+      out(
+        `spec     ${spectrogram.onsetCount} onset(s) · ${spectrogram.missingOnsets.length} missing onset(s) · ` +
+          `${spectrogram.clippingIntervals.length} clip interval(s) · ${spectrogram.silentIntervals.length} silent interval(s) · ` +
+          `pan ${spectrogram.pan.mean >= 0 ? '+' : ''}${spectrogram.pan.mean} (${spectrogram.pan.bias})${lp}`,
+      );
+    }
     for (const [k, f] of Object.entries(files)) out(`${k.padEnd(9)}${f}`);
     if (a.report.warnings.length) {
       err('');

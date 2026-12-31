@@ -694,4 +694,12 @@ export const zhCN: Record<MessageKey, string> = {
   'lyric.hUnpin': '取消 {clip} 第 {row} 行的{cat}钉选',
   'lyric.hPinAll': '钉住 {clip} 第 {row} 行的部件',
   'lyric.hUnpinLine': '取消 {clip} 第 {row} 行的钉选',
+  'export.mp4': '导出 MP4',
+  'export.mp4Tip': '在浏览器中导出 MP4（WebCodecs）',
+  'export.noProject': '未加载有效工程',
+  'export.noRenderer': '帧渲染器不可用',
+  'export.progressStart': '正在导出 0%…',
+  'export.progressCancel': '正在导出 {pct}%（取消）',
+  'export.done': '已导出 {file}（{mb} MB）',
+  'export.cancelled': '已取消导出',
 };

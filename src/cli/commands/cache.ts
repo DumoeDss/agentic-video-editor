@@ -1,7 +1,7 @@
 import { KINDS, cacheStatus, clearCache, fmtBytes, getLimit, maintainCache, parseSize, setLimit, type CacheKind } from '../../server/cache.ts';
 import { EXIT, UsageError, out, parse, printJson } from '../util.ts';
 
-export const usage = 'ave cache [status | clear [vframes|vindex|probe|audio|bundle|tmp|all] | prune | limit [size]] [--json]';
+export const usage = 'ave cache [status | clear [vframes|vindex|probe|audio|bundle|chunks|tmp|all] | prune | limit [size]] [--json]';
 
 export async function cacheCmd(argv: string[]): Promise<number> {
   const { values, positionals } = parse(argv, { json: { type: 'boolean' } }, usage);
@@ -19,7 +19,7 @@ export async function cacheCmd(argv: string[]): Promise<number> {
   }
   if (sub === 'clear') {
     const what = arg ?? 'all';
-    const kinds: CacheKind[] = what === 'all' ? ['vframes', 'vindex', 'probe', 'audio', 'bundle', 'tmp'] : (KINDS.includes(what as CacheKind) ? [what as CacheKind] : []);
+    const kinds: CacheKind[] = what === 'all' ? ['vframes', 'vindex', 'probe', 'audio', 'bundle', 'chunks', 'tmp'] : (KINDS.includes(what as CacheKind) ? [what as CacheKind] : []);
     if (!kinds.length) throw new UsageError(`unknown cache kind "${what}"; use one of: ${KINDS.join(', ')}, all`);
     const r = clearCache(kinds);
     if (values.json) printJson({ ok: true, cleared: r });

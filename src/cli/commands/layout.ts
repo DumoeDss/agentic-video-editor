@@ -3,19 +3,85 @@ import path from 'node:path';
 import { loadProject } from '../../server/project-loader.ts';
 import { formatTime } from '../../core/time.ts';
 import { allClips } from '../../core/resolve.ts';
-import { checkLayout, isBackground, problems, quietReason, quietSummary, type LayoutItem, type LayoutWarning } from '../../core/layout-check.ts';
+import { parseJsonc } from '../../core/jsonc.ts';
+import { pathToString } from '../../core/errors.ts';
+import { checkBrief, loadBrief, type BriefCheckResult } from '../../core/brief-check.ts';
+import { createOwnerResolver, type OwnerResolver, type ProvenanceOwner } from '../../core/reason-codes.ts';
+import {
+  checkLayout,
+  checkWrapConsistency,
+  enrichLayoutItems,
+  isBackground,
+  problems,
+  quietReason,
+  quietSummary,
+  type LayoutItem,
+  type LayoutWarning,
+} from '../../core/layout-check.ts';
 import { cacheSubdir } from '../../server/paths.ts';
 import { runJob } from '../frame-job.ts';
 import { htmlTextAreas, lyricAreas, readRgba, readability, readabilitySkips, textClipAreas, textlessProject, type ReadabilityNote, type ReadabilitySkip } from '../readability.ts';
 import { EXIT, UsageError, err, out, parse, parseFrames, printIssues, printJson, splitIssues } from '../util.ts';
 
-export const usage = 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--no-lyric-contrast] [--json]\n' +
+export const usage = 'ave layout <project.json> --time <t> [--time <t> ...] | --every <sec>  [--all] [--no-contrast] [--no-lyric-contrast] [--brief <brief.md|brief.json>] [--json]\n' +
   '  readability: text clips, the texts inside HTML clips (title components too) and lyric motion layers; --no-lyric-contrast leaves the lyric layers out\n' +
   '  only problems are listed; overlaps with scrims (full-width/height fills), pictures enlarged past both edges and clips\n' +
   '  marked "decorative": true are counted on one line (--all lists them and every background box)';
 
 const n = (v: number) => String(Math.round(v));
 const rect = (r: { x: number; y: number; w: number; h: number }) => `${n(r.x)},${n(r.y)} ${n(r.w)}×${n(r.h)}`;
+
+/** Extract clip style names from the raw project JSON so wrapOutlier groups clips by track + style. */
+function rawClipStyles(raw: unknown): Map<string, string> {
+  const styles = new Map<string, string>();
+  if (!raw || typeof raw !== 'object') return styles;
+  const walk = (clips: unknown, at: Array<string | number>) => {
+    if (!Array.isArray(clips)) return;
+    clips.forEach((c, i) => {
+      if (!c || typeof c !== 'object') return;
+      const obj = c as Record<string, unknown>;
+      const p = [...at, i];
+      if (obj.style !== undefined) {
+        const key = Array.isArray(obj.style) ? obj.style.map(String).join('+') : String(obj.style);
+        styles.set(pathToString(p), key);
+        if (typeof obj.id === 'string') styles.set(obj.id, key);
+      }
+      if (Array.isArray(obj.clips)) walk(obj.clips, [...p, 'clips']);
+    });
+  };
+  const tracks = (raw as Record<string, unknown>).tracks;
+  if (Array.isArray(tracks)) {
+    tracks.forEach((t, ti) => {
+      if (t && typeof t === 'object') walk((t as Record<string, unknown>).clips, ['tracks', ti, 'clips']);
+    });
+  }
+  return styles;
+}
+
+/** Resolve provenance owner for a layout finding on a clip, checking the most relevant field first. */
+function ownerForClip(
+  resolver: OwnerResolver | undefined,
+  clipPathById: ReadonlyMap<string, Array<string | number>>,
+  clipId: string,
+  field?: string,
+): ProvenanceOwner | undefined {
+  if (!resolver) return undefined;
+  const base = clipPathById.get(clipId);
+  if (!base) return undefined;
+  if (field) {
+    const fieldOwner = resolver.ownerOf([...base, field]);
+    if (fieldOwner && (fieldOwner.kind === 'style' || fieldOwner.kind === 'constant')) return fieldOwner;
+  }
+  return resolver.ownerOf(base);
+}
+
+function fieldForWarningKind(kind: LayoutWarning['kind']): string | undefined {
+  if (kind === 'tooSmall') return 'fontSize';
+  if (kind === 'tooBrief') return 'duration';
+  if (kind === 'wrapOutlier') return 'maxWidth';
+  if (kind === 'outside' || kind === 'overlap') return 'position';
+  return undefined;
+}
 
 export async function layoutCmd(argv: string[]): Promise<number> {
   // a command that draws fetches the open fonts a project asks for and this machine lacks (docs/fonts.md)
@@ -28,6 +94,7 @@ export async function layoutCmd(argv: string[]): Promise<number> {
       all: { type: 'boolean' },
       'no-contrast': { type: 'boolean' },
       'no-lyric-contrast': { type: 'boolean' },
+      brief: { type: 'string' },
       json: { type: 'boolean' },
       'no-daemon': { type: 'boolean' },
     },
@@ -36,6 +103,14 @@ export async function layoutCmd(argv: string[]): Promise<number> {
   if (positionals.length !== 1) throw new UsageError(`expected one project file\nusage: ${usage}`);
   if (!values.time?.length && !values.every) throw new UsageError(`give --time <t> (repeatable, or comma separated) or --every <sec>\nusage: ${usage}`);
   if (values.time?.length && values.every) throw new UsageError('use either --time or --every');
+  let briefSpec: ReturnType<typeof loadBrief> | undefined;
+  if (values.brief) {
+    try {
+      briefSpec = loadBrief(values.brief);
+    } catch (e) {
+      throw new UsageError((e as Error).message);
+    }
+  }
   const load = await loadProject(positionals[0]);
   if (!load.ok || !load.project) {
     if (values.json) printJson({ ok: false, file: load.file, ...splitIssues(load.issues) });
@@ -46,6 +121,22 @@ export async function layoutCmd(argv: string[]): Promise<number> {
     return EXIT.INVALID;
   }
   const p = load.project;
+
+  // Build provenance owner resolver and clip style map from raw project source
+  let ownerResolver: OwnerResolver | undefined;
+  let clipStyles = new Map<string, string>();
+  if (fs.existsSync(load.file)) {
+    try {
+      const rawText = fs.readFileSync(load.file, 'utf8');
+      ownerResolver = createOwnerResolver(rawText);
+      clipStyles = rawClipStyles(parseJsonc(rawText));
+    } catch {
+      /* ignore raw read errors */
+    }
+  }
+  const clipPathById = new Map<string, Array<string | number>>();
+  for (const { clip } of allClips(p)) if (!clipPathById.has(clip.id)) clipPathById.set(clip.id, clip.jsonPath);
+
   let frames: number[];
   if (values.every) {
     const step = parseFloat(values.every);
@@ -60,11 +151,35 @@ export async function layoutCmd(argv: string[]): Promise<number> {
   }
   for (const e of r.pageErrors) err(`warning: ${e}`);
   const layout = r.result!.layout!;
+  type EnrichedReadabilityNote = ReadabilityNote & { code?: 'LAYOUT_LOW_CONTRAST'; owner?: ProvenanceOwner };
+  const attachOwner = (w: LayoutWarning): LayoutWarning => {
+    const owner = w.ids[0] ? ownerForClip(ownerResolver, clipPathById, w.ids[0], fieldForWarningKind(w.kind)) : undefined;
+    return owner ? { ...w, owner } : w;
+  };
   const result = frames.map((f) => {
-    const items: LayoutItem[] = layout[f] ?? [];
-    const all = checkLayout(items, p.width, p.height);
-    return { frame: f, time: f / p.fps, items, warnings: problems(all), folded: all.filter((w) => w.quiet), readability: [] as ReadabilityNote[], readabilitySkipped: [] as ReadabilitySkip[] };
+    const items: LayoutItem[] = enrichLayoutItems(layout[f] ?? [], p, clipStyles);
+    const all = checkLayout(items, p.width, p.height).map(attachOwner);
+    return {
+      frame: f,
+      time: f / p.fps,
+      items,
+      warnings: problems(all),
+      folded: all.filter((w) => w.quiet),
+      readability: [] as EnrichedReadabilityNote[],
+      readabilitySkipped: [] as ReadabilitySkip[],
+    };
   });
+
+  // Cross-frame wrap consistency check (subtitles/captions typically appear on different frames)
+  const crossWrap = checkWrapConsistency(result.flatMap((fr) => fr.items)).map(attachOwner);
+  for (const w of crossWrap) {
+    const targetId = w.ids[0];
+    const already = result.some((fr) => fr.warnings.some((x) => x.kind === 'wrapOutlier' && x.ids[0] === targetId));
+    if (already) continue;
+    const firstFrame = result.find((fr) => fr.items.some((it) => it.id === targetId && !it.group));
+    if (firstFrame) firstFrame.warnings.push(w);
+  }
+
   const foldedAll: LayoutWarning[] = result.flatMap((fr) => fr.folded);
   const foldLine = (ws: LayoutWarning[]) => `${ws.length} more finding(s) folded, not problems: ${quietSummary(ws)}${values.all ? '' : ' (--all lists them)'}`;
   const lineOf = (w: LayoutWarning) => `${w.kind}: ${w.message}${w.quiet ? ` [${w.quiet}]` : ''}`;
@@ -113,7 +228,10 @@ export async function layoutCmd(argv: string[]): Promise<number> {
             ...htmlTextAreas(fr.items, htmlRuns[fr.frame] ?? []),
             ...(lyricOn ? lyricAreas(fr.items, p.width, p.height, (id) => fullLyric.has(id)) : []),
           ];
-          fr.readability = readability(areas, readRgba(fs1[i]), readRgba(fs2[i]), p.height, scale, fr.frame, p.fps);
+          fr.readability = readability(areas, readRgba(fs1[i]), readRgba(fs2[i]), p.height, scale, fr.frame, p.fps).map((note) => {
+            const owner = ownerForClip(ownerResolver, clipPathById, note.id, 'color');
+            return { ...note, code: 'LAYOUT_LOW_CONTRAST' as const, ...(owner ? { owner } : {}) };
+          });
           for (const area of areas) judged.add(`${area.source}|${area.id}|${/^text "(.*)" in HTML clip/.exec(area.label)?.[1] ?? ''}`);
           // on screen but not judged now: entering or leaving, fading, in a transition (another frame shows them fully)
           fr.readabilitySkipped = readabilitySkips(fr.items, htmlRuns[fr.frame] ?? [], lyricOn);
@@ -141,9 +259,9 @@ export async function layoutCmd(argv: string[]): Promise<number> {
         const lr = await runJob(load, { mode: 'layout', frames: extra, scale: 1, format: 'png', hash: false }, { noDaemon: values['no-daemon'] });
         if (!lr.invalid && lr.result?.layout) {
           const added: FrameResult[] = extra.map((fx) => {
-            const items: LayoutItem[] = lr.result!.layout![fx] ?? [];
+            const items: LayoutItem[] = enrichLayoutItems(lr.result!.layout![fx] ?? [], p, clipStyles);
             // only readability is asked of these frames: their boxes were not sampled
-            return { frame: fx, time: fx / p.fps, items, warnings: [] as LayoutWarning[], folded: [] as LayoutWarning[], readability: [] as ReadabilityNote[], readabilitySkipped: [] as ReadabilitySkip[], added: `added where ${want.get(fx)!.join(', ')} ${want.get(fx)!.length > 1 ? 'are' : 'is'} fully shown` };
+            return { frame: fx, time: fx / p.fps, items, warnings: [] as LayoutWarning[], folded: [] as LayoutWarning[], readability: [] as EnrichedReadabilityNote[], readabilitySkipped: [] as ReadabilitySkip[], added: `added where ${want.get(fx)!.join(', ')} ${want.get(fx)!.length > 1 ? 'are' : 'is'} fully shown` };
           });
           await judgeFrames(added);
           result.push(...added);
@@ -153,9 +271,21 @@ export async function layoutCmd(argv: string[]): Promise<number> {
     }
   }
 
+  let briefResult: BriefCheckResult | undefined;
+  if (briefSpec) {
+    briefResult = checkBrief(p, briefSpec, { layoutFrames: result });
+  }
+  const ok = !briefResult || briefResult.ok;
+
   if (values.json) {
-    printJson({ ok: true, file: p.file, canvas: { width: p.width, height: p.height }, frames: result });
-    return EXIT.OK;
+    printJson({
+      ok,
+      file: p.file,
+      canvas: { width: p.width, height: p.height },
+      frames: result,
+      ...(briefResult ? { brief: briefResult } : {}),
+    });
+    return ok ? EXIT.OK : EXIT.INVALID;
   }
   if (values.every) {
     // sampling the film: only what needs attention, one line per problem — the same problem (kind and
@@ -173,7 +303,7 @@ export async function layoutCmd(argv: string[]): Promise<number> {
         else first.set(key, { frame: fr.frame, line, later: [], problem });
       }
     }
-    const problems = [...first.values()].filter((e) => e.problem).length;
+    const problemsCount = [...first.values()].filter((e) => e.problem).length;
     const sec = (t: number) => `${+t.toFixed(2)}`;
     for (const fr of result) {
       const here = [...first.values()].filter((e) => e.frame === fr.frame);
@@ -187,7 +317,7 @@ export async function layoutCmd(argv: string[]): Promise<number> {
     const texts = sampled.filter((fr) => fr.items.some((i) => i.type === 'text' || i.type === 'html' || (lyricOn && i.type === 'lyricMotion'))).length;
     out(
       `${sampled.length} frames every ${values.every}s (${texts} with text${values['no-contrast'] ? '' : ', checked for readability'}${addedN ? `; ${addedN} frame(s) added where a text sampled only while entering is fully shown` : ''}): ` +
-        (problems ? `${problems} problem(s) above (each listed once, at the first sampled frame it shows); ave layout --time <t> lists every box of a frame` : 'no overlaps, nothing off-canvas, texts readable'),
+        (problemsCount ? `${problemsCount} problem(s) above (each listed once, at the first sampled frame it shows); ave layout --time <t> lists every box of a frame` : 'no overlaps, nothing off-canvas, texts readable'),
     );
     if (foldedAll.length) out(`  ${foldLine(foldedAll)}`);
     // texts the sampled frames caught entering, leaving, fading or in a transition: judged at other frames, or named
@@ -200,7 +330,11 @@ export async function layoutCmd(argv: string[]): Promise<number> {
           (never.length ? `; never fully shown at a sampled frame: ${never.map((s) => `${skipName(s)} (${skipWhy(s)})`).join(', ')} — check with --time` : '; all judged at other frames'),
       );
     }
-    return EXIT.OK;
+    if (briefResult) {
+      out(`brief: ${briefResult.passed}/${briefResult.items.length} passed`);
+      for (const item of briefResult.items) if (!item.ok) err(`  brief [${item.code}]: ${item.message}`);
+    }
+    return ok ? EXIT.OK : EXIT.INVALID;
   }
   for (const fr of result) {
     out(`frame ${fr.frame} @ ${formatTime(fr.time)} — ${fr.items.filter((i) => !i.group).length} visible clip(s), canvas ${p.width}×${p.height}`);
@@ -234,5 +368,9 @@ export async function layoutCmd(argv: string[]): Promise<number> {
     }
     out('');
   }
-  return EXIT.OK;
+  if (briefResult) {
+    out(`brief: ${briefResult.passed}/${briefResult.items.length} passed`);
+    for (const item of briefResult.items) if (!item.ok) err(`  brief [${item.code}]: ${item.message}`);
+  }
+  return ok ? EXIT.OK : EXIT.INVALID;
 }

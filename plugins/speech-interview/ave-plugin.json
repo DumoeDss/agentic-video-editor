@@ -1,0 +1,65 @@
+{
+  "name": "speech-interview",
+  "version": "1.0.0",
+  "description": "First-party optional speech & interview editing plugin: SRT/VTT/JSON transcript import, deterministic pause/filler/retake analysis, ave text caption generation, and J/L-cut timing plans.",
+  "license": "MIT",
+  "aveVersion": ">=2.0.0",
+  "entry": "index.ts",
+  "capabilities": ["commands", "analyzers", "transforms", "models"],
+  "commands": [
+    {
+      "name": "import-transcript",
+      "description": "Parse SRT, VTT, or word-level JSON transcript into normalized word-level JSON (and optionally write summary markers into a project).",
+      "usage": "ave plugin run speech-interview import-transcript <transcript.(srt|vtt|json)> [--format srt|vtt|json|auto] [-o <out.json>] [--project <project.json> --write] [--dry-run] [--json]"
+    },
+    {
+      "name": "analyze",
+      "description": "Run pause, filler (EN+ZH), and retake analyzers on a transcript and emit a deterministic JSON report.",
+      "usage": "ave plugin run speech-interview analyze <transcript> [--lang auto|en|zh] [--min-gap 0.6] [--keep-pad 0.15] [--extra-words w1,w2] [--project <project.json> --write] [--dry-run] [--json]"
+    },
+    {
+      "name": "cut-pauses",
+      "description": "Generate a dead-air cut plan from a transcript; with --write --project, ripple-cut a media track in project.json.",
+      "usage": "ave plugin run speech-interview cut-pauses <transcript> [--min-gap 0.6] [--keep-pad 0.15] [--project <project.json> [--track main] [--write]] [--dry-run] [--json]"
+    },
+    {
+      "name": "cut-fillers",
+      "description": "Generate an EN/ZH filler-word removal plan; with --write --project, ripple-cut a media track in project.json.",
+      "usage": "ave plugin run speech-interview cut-fillers <transcript> [--lang auto|en|zh] [--extra-words w1,w2] [--pad 0.03] [--project <project.json> [--track main] [--write]] [--dry-run] [--json]"
+    },
+    {
+      "name": "captions",
+      "description": "Build schema-valid ave text caption clips from a transcript; with --write --project, write the caption track and style into project.json.",
+      "usage": "ave plugin run speech-interview captions <transcript> [--max-chars 32] [--max-lines 2] [--track captions] [--style caption] [--project <project.json> [--write]] [--dry-run] [--json]"
+    },
+    {
+      "name": "jl-cut",
+      "description": "Generate audio/video J-cut and L-cut timing plans from a project's visual track; with --write, detach audio onto a companion audio track.",
+      "usage": "ave plugin run speech-interview jl-cut --project <project.json> [--track main] [--audio-track dialogue-audio] [--lead 0.35] [--lag 0.35] [--mode auto|j|l] [--crossfade 0.08] [--write] [--dry-run] [--json]"
+    }
+  ],
+  "models": [
+    {
+      "id": "silero-vad-v5",
+      "description": "Optional upstream Silero VAD v5 ONNX voice-activity detection model (external, not bundled; verify upstream release hash before download).",
+      "url": "https://github.com/snakers4/silero-vad/raw/v5.1.2/src/silero_vad/data/silero_vad.onnx",
+      "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c7c279d87951a",
+      "license": "MIT",
+      "sizeBytes": 2327524,
+      "optional": true,
+      "upstream": "https://github.com/snakers4/silero-vad (Silero Team, MIT License)",
+      "filename": "silero_vad.onnx"
+    },
+    {
+      "id": "whisper-tiny-onnx",
+      "description": "Optional Whisper-tiny compatible ONNX encoder placeholder descriptor for local ASR workflows (external upstream model, not bundled; user supplies or verifies upstream release).",
+      "url": "https://huggingface.co/onnx-community/whisper-tiny/resolve/main/onnx/encoder_model.onnx",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "license": "MIT",
+      "sizeBytes": 32900000,
+      "optional": true,
+      "upstream": "https://github.com/openai/whisper (OpenAI Whisper, MIT License) / onnx-community/whisper-tiny",
+      "filename": "encoder_model.onnx"
+    }
+  ]
+}

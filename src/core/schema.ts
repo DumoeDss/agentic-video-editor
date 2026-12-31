@@ -3,7 +3,7 @@
 // the issues of the others; these are the per-node schemas it uses.
 import { z } from 'zod';
 import { reg } from './hub.ts';
-import { anim, colorSchema, compressorSchema, duckSchema, eqSchema, motionBlurSchema, obj, panSchema, registryUnion } from './schema-parts.ts';
+import { anim, colorSchema, compressorSchema, duckSchema, eqSchema, IDENT_RE, motionBlurSchema, obj, panSchema, registryUnion } from './schema-parts.ts';
 import { preview } from './strings.ts';
 
 export const SCHEMA_VERSION = 1;
@@ -90,6 +90,40 @@ export function schemas() {
     limiter: z.boolean().optional(),
     notes: z.string().optional(),
   });
+  const variantCanvas = obj({
+    width: z.number().int().min(16).max(8192).optional(),
+    height: z.number().int().min(16).max(8192).optional(),
+    fps: z.number().positive().max(240).optional(),
+    background: colorSchema.optional(),
+  });
+  const variantDef = obj({
+    constants: z.record(z.string().regex(IDENT_RE), z.unknown()).optional(),
+    styles: z.record(z.string().regex(IDENT_RE), z.record(z.string(), z.unknown())).optional(),
+    canvas: variantCanvas.optional(),
+    fps: z.number().positive().max(240).optional(),
+    tags: z.array(z.string().min(1)).optional(),
+    notes: z.string().optional(),
+  });
+  const momentAt = z.union([
+    z.number().min(0),
+    z.string().min(1),
+    obj({
+      bar: z.number().min(0).optional(),
+      beat: z.number().min(0).optional(),
+    }),
+  ]);
+  const moment = obj({
+    id: z.string().regex(/\S/),
+    clip: z.string().min(1).optional(),
+    time: z.union([z.number().min(0), z.string().min(1)]).optional(),
+    at: momentAt.optional(),
+    pin: z.enum(['hard', 'soft']).optional(),
+    slack: z.number().min(0).optional(),
+    hold: z.tuple([z.number().min(0), z.number().min(0)]).optional(),
+    notBefore: z.array(z.string().min(1)).optional(),
+    movedReason: z.string().optional(),
+    notes: z.string().optional(),
+  });
   const shell = obj({
     $schema: z.string().optional(),
     schemaVersion: z.literal(SCHEMA_VERSION),
@@ -108,6 +142,10 @@ export function schemas() {
     })).optional(),
     constants: z.unknown().optional(),
     styles: z.unknown().optional(),
+    /** multi-variant overrides (aspect ratios, languages, platforms) */
+    variants: z.record(z.string().regex(IDENT_RE), variantDef).optional(),
+    /** timeline hard/soft moment contracts (pins, hold windows, chronological ordering) */
+    moments: z.array(moment).optional(),
     audio: master.optional(),
     motionBlur: motionBlurSchema.optional(),
     /** beat grid for times like "8b" / "2bar+1b" */

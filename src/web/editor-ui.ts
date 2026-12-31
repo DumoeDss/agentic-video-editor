@@ -13,6 +13,7 @@ import { reg } from '../core/hub.ts';
 import { t as tx, typeText } from '../i18n/index.ts';
 import { addAdjustment, addComponent, applyEffect, applyTextAnim, applyTransition, createLibrary, DRAG_TYPE, effectsSection, htmlVarsSection, leftNeighbour, transitionSection, type FxHost } from './fx-ui.ts';
 import { drawLyricMarks, isLyric, lyricMarkAt, lyricMarkTip, lyricSection, startLyricDrag, type LyricHost } from './lyric-ui.ts';
+import { attachNotesUI } from './notes-ui.ts';
 import { downloadMp4Blob, exportProjectWebCodecs, HTML_CLIP_EXPORT_NOTICE, projectHasHtmlClips } from './webcodecs-export.ts';
 
 type Path = Array<string | number>;
@@ -2508,6 +2509,16 @@ export function createEditorUI(host: EditorHost) {
     },
   });
 
+  const notesUI = attachNotesUI({
+    project: () => p,
+    frame: () => host.frame(),
+    seek: (f) => host.seek(f),
+    toast: (msg, err) => host.toast(msg, err),
+    layout: (f) => host.layout(f),
+    selectClips,
+    canvas: host.canvas,
+  });
+
   // ------------------------------------------------------------------ keys
   $('bundo').onclick = () => void history('undo');
   $('bredo').onclick = () => void history('redo');
@@ -2556,7 +2567,7 @@ export function createEditorUI(host: EditorHost) {
       }
       const proj = host.project();
       if (!proj) {
-        host.toast('No valid project loaded', true);
+        host.toast(tx('export.noProject'), true);
         return;
       }
       if (projectHasHtmlClips(proj)) {
@@ -2564,13 +2575,13 @@ export function createEditorUI(host: EditorHost) {
         return;
       }
       if (!host.renderExactFrame) {
-        host.toast('Frame renderer unavailable', true);
+        host.toast(tx('export.noRenderer'), true);
         return;
       }
       const savedFrame = host.frame();
       exportAbort = new AbortController();
-      const origText = exportBtn.textContent || 'Export MP4';
-      exportBtn.textContent = 'Exporting 0%…';
+      const origText = exportBtn.textContent || tx('export.mp4');
+      exportBtn.textContent = tx('export.progressStart');
       try {
         const blob = await exportProjectWebCodecs({
           project: proj,
@@ -2579,15 +2590,15 @@ export function createEditorUI(host: EditorHost) {
           signal: exportAbort.signal,
           onProgress: (pg) => {
             const pct = Math.min(99, Math.round(pg.fraction * 100));
-            exportBtn.textContent = `Exporting ${pct}% (Cancel)`;
+            exportBtn.textContent = tx('export.progressCancel', { pct });
           },
         });
         const baseName = ($('pfile').textContent || 'export').replace(/^.*[/\\]/, '').replace(/\.json$/i, '') || 'export';
         downloadMp4Blob(blob, `${baseName}.mp4`);
-        host.toast(`Exported ${baseName}.mp4 (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`);
+        host.toast(tx('export.done', { file: `${baseName}.mp4`, mb: (blob.size / (1024 * 1024)).toFixed(2) }));
       } catch (e: any) {
         if (e?.name === 'AbortError') {
-          host.toast('Export cancelled');
+          host.toast(tx('export.cancelled'));
         } else {
           host.toast(String(e?.message ?? e), true);
         }
@@ -2604,16 +2615,19 @@ export function createEditorUI(host: EditorHost) {
       draftView.clear();
       draftOps = [];
       rebuild();
+      notesUI.rebuild();
       void refreshMix();
     },
     tick() {
       updatePlayhead();
       updateMeters();
+      notesUI.tick();
       if (p && host.isPlaying()) {
         const x = xOf(host.frame() / p.fps);
         if (x > laneWidth() - 40) hscroll.scrollLeft = Math.max(0, (host.frame() / p.fps) * pps - 40);
       } else canvasEdit.refresh();
     },
+    notes: notesUI,
     get mix() {
       return mix;
     },

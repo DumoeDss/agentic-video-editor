@@ -4,11 +4,14 @@
 // semantic checks in src/core/resolve.ts in the same run.
 import { z } from 'zod';
 import { Reporter, pathToString, type JsonPath } from './errors.ts';
-import { expandProject } from './expand.ts';
+import { expandProject, type ExpandOptions } from './expand.ts';
 import { clipSchema, schemas, trackTypeError, type ClipContainer } from './schema.ts';
 import { isPlainObject } from './schema-parts.ts';
 import { suggest, preview } from './strings.ts';
 import { reg } from './hub.ts';
+import { buildTimelineSnapshot, validateTimelineContract } from './timeline-contract.ts';
+
+export type ValidateOptions = ExpandOptions;
 
 /** Per-clip validation state (keyed by the clip's JSON path string). */
 export interface ClipMeta {
@@ -69,12 +72,12 @@ function parseLenient(schema: z.ZodType, value: unknown, path: JsonPath, rep: Re
   return r2.success ? { data: r2.data, dropped: [...keys], unknown } : null;
 }
 
-export function validateProject(raw: unknown): Validated {
+export function validateProject(raw: unknown, opts?: ValidateOptions): Validated {
   const rep = new Reporter(raw);
   const partial = new Set<string>();
   const clipMeta = new Map<string, ClipMeta>();
   let incomplete = false;
-  const ex = expandProject(raw, rep);
+  const ex = expandProject(raw, rep, opts);
   rep.tree = ex.value;
   rep.prov = ex.prov;
   const v = ex.value;
@@ -179,6 +182,10 @@ export function validateProject(raw: unknown): Validated {
 
   if (fatal || !top) return { input: null, rep, partial, clipMeta, incomplete: true };
   const input = { ...top, fonts, tracks };
+  if (Array.isArray(input.moments) && input.moments.length > 0) {
+    const contract = validateTimelineContract(buildTimelineSnapshot(input), input);
+    for (const iss of contract.issues) rep.add(iss.severity, iss.jsonPath, iss.message);
+  }
   return { input, rep, partial, clipMeta, incomplete };
 }
 

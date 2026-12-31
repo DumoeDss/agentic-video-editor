@@ -693,6 +693,14 @@ export const en = {
   'lyric.hUnpin': 'unpin the {cat} of line {row} of {clip}',
   'lyric.hPinAll': 'pin the parts of line {row} of {clip}',
   'lyric.hUnpinLine': 'unpin line {row} of {clip}',
+  'export.mp4': 'Export MP4',
+  'export.mp4Tip': 'Export MP4 in browser (WebCodecs)',
+  'export.noProject': 'No valid project loaded',
+  'export.noRenderer': 'Frame renderer unavailable',
+  'export.progressStart': 'Exporting 0%…',
+  'export.progressCancel': 'Exporting {pct}% (Cancel)',
+  'export.done': 'Exported {file} ({mb} MB)',
+  'export.cancelled': 'Export cancelled',
 } as const;
 
 export type MessageKey = keyof typeof en;

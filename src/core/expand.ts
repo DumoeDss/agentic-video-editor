@@ -17,9 +17,23 @@
 import { Provenance, Reporter, type JsonPath } from './errors.ts';
 import { IDENT_RE, isPlainObject } from './schema-parts.ts';
 import { didYouMean, preview } from './strings.ts';
+import {
+  applyVariant,
+  collectWhenConstantRefs,
+  matchesWhen,
+  validateWhenPredicate,
+  VariantError,
+  type VariantContext,
+  type WhenPredicate,
+} from './variants.ts';
 
 const REF_RE = /^\$([A-Za-z_][A-Za-z0-9_-]*)$/;
 const NO_SUBST = new Set(['notes', '$schema']);
+
+export interface ExpandOptions {
+  variant?: string;
+  overrides?: Record<string, unknown> | readonly string[];
+}
 
 export interface Expanded {
   value: any;
@@ -33,11 +47,67 @@ function clone<T>(v: T): T {
   return v === undefined ? v : JSON.parse(JSON.stringify(v));
 }
 
-export function expandProject(raw: unknown, rep: Reporter): Expanded {
+function collectStyleNamesFromRaw(node: unknown, out: Set<string>): void {
+  if (!isPlainObject(node)) return;
+  if (typeof node.style === 'string') out.add(node.style);
+  else if (Array.isArray(node.style)) {
+    for (const s of node.style) if (typeof s === 'string') out.add(s);
+  }
+  if (Array.isArray(node.text)) {
+    for (const run of node.text) collectStyleNamesFromRaw(run, out);
+  }
+  if (Array.isArray(node.clips)) {
+    for (const ch of node.clips) collectStyleNamesFromRaw(ch, out);
+  }
+  if (isPlainObject(node.mask) && isPlainObject(node.mask.clip)) {
+    collectStyleNamesFromRaw(node.mask.clip, out);
+  }
+}
+
+export function expandProject(rawInput: unknown, rep: Reporter, opts?: ExpandOptions): Expanded {
   const prov = new Provenance();
   const usedStyles = new Set<string>();
   const usedConstants = new Set<string>();
-  if (!isPlainObject(raw)) return { value: raw, prov, usedStyles, usedConstants };
+  if (!isPlainObject(rawInput)) return { value: rawInput, prov, usedStyles, usedConstants };
+
+  let raw: Record<string, unknown> = rawInput;
+  // Record constants/styles declared in variants or referenced in `when` before filtering
+  const variantManagedConstants = new Set<string>();
+  const variantManagedStyles = new Set<string>();
+  if (isPlainObject(rawInput.variants)) {
+    for (const vdef of Object.values(rawInput.variants)) {
+      if (!isPlainObject(vdef)) continue;
+      if (isPlainObject(vdef.constants)) for (const k of Object.keys(vdef.constants)) variantManagedConstants.add(k);
+      if (isPlainObject(vdef.styles)) for (const k of Object.keys(vdef.styles)) variantManagedStyles.add(k);
+    }
+  }
+
+  if (opts?.variant !== undefined || opts?.overrides !== undefined) {
+    // Capture style/constant refs from clips that may be filtered out by the chosen variant
+    if (Array.isArray(rawInput.tracks)) {
+      for (const t of rawInput.tracks) {
+        if (!isPlainObject(t)) continue;
+        if (t.when !== undefined) for (const c of collectWhenConstantRefs(t.when)) variantManagedConstants.add(c);
+        if (Array.isArray(t.clips)) {
+          for (const c of t.clips) {
+            if (isPlainObject(c) && c.when !== undefined) {
+              for (const k of collectWhenConstantRefs(c.when)) variantManagedConstants.add(k);
+              collectStyleNamesFromRaw(c, variantManagedStyles);
+            }
+          }
+        }
+      }
+    }
+    try {
+      raw = applyVariant(rawInput, opts.variant, opts.overrides);
+    } catch (e) {
+      if (e instanceof VariantError) {
+        rep.error(['variants'], e.message);
+        return { value: rawInput, prov, usedStyles, usedConstants };
+      }
+      throw e;
+    }
+  }
 
   // ------------------------------------------------------------------ definitions
   const constDefs: Record<string, unknown> = {};
@@ -167,11 +237,30 @@ export function expandProject(raw: unknown, rep: Reporter): Expanded {
       }
     }
     for (const [k, v] of Object.entries(obj)) {
-      if (k === 'style') continue;
+      if (k === 'style' || k === 'when') continue;
       if (k in done) out[k] = done[k];
       else out[k] = NO_SUBST.has(k) ? v : substitute(v, [...at, k], [...at, k]);
     }
     return out;
+  }
+
+  const whenCtx: VariantContext = { variant: undefined, tags: new Set(), constants: constDefs };
+
+  function keepByWhen(node: Record<string, unknown>, path: JsonPath): boolean {
+    if (node.when === undefined) return true;
+    const errMsg = validateWhenPredicate(node.when);
+    if (errMsg) {
+      rep.error([...path, 'when'], errMsg);
+      return true;
+    }
+    for (const c of collectWhenConstantRefs(node.when)) {
+      if (c in constDefs) usedConstants.add(c);
+    }
+    if (!matchesWhen(node.when as WhenPredicate, whenCtx)) {
+      collectStyleNamesFromRaw(node, variantManagedStyles);
+      return false;
+    }
+    return true;
   }
 
   function expandClip(c: unknown, at: JsonPath, origAt: JsonPath = at): unknown {
@@ -187,7 +276,9 @@ export function expandProject(raw: unknown, rep: Reporter): Expanded {
     }
     if (isPlainObject(c.mask) && isPlainObject(c.mask.clip)) {
       const { clip: inner, ...rest } = c.mask;
-      done.mask = { ...(substitute(rest, [...at, 'mask'], [...at, 'mask']) as Record<string, unknown>), clip: expandClip(inner, [...at, 'mask', 'clip'], [...origAt, 'mask', 'clip']) };
+      if (keepByWhen(inner, [...origAt, 'mask', 'clip'])) {
+        done.mask = { ...(substitute(rest, [...at, 'mask'], [...at, 'mask']) as Record<string, unknown>), clip: expandClip(inner, [...at, 'mask', 'clip'], [...origAt, 'mask', 'clip']) };
+      }
     }
     return applyStyles(c, at, done);
   }
@@ -200,8 +291,9 @@ export function expandProject(raw: unknown, rep: Reporter): Expanded {
   function expandList(list: unknown[], at: JsonPath, origAt: JsonPath): unknown[] {
     const out: unknown[] = [];
     list.forEach((c, j) => {
-      const k0 = out.length;
       const origPath = [...origAt, j];
+      if (isPlainObject(c) && !keepByWhen(c, origPath)) return;
+      const k0 = out.length;
       if (k0 !== j) prov.set([...at, k0], [origPath]);
       const e = expandClip(c, [...at, k0], origPath);
       if (!isPlainObject(e) || e.repeat === undefined) {
@@ -276,28 +368,44 @@ export function expandProject(raw: unknown, rep: Reporter): Expanded {
   // ------------------------------------------------------------------ the project
   const value: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw)) {
-    if (k === 'constants' || k === 'styles') value[k] = v;
+    if (k === 'constants' || k === 'styles' || k === 'variants') value[k] = v;
     else if (k === 'tracks' && Array.isArray(v)) {
-      value.tracks = v.map((t, ti) => {
-        if (!isPlainObject(t)) return t;
+      const outTracks: unknown[] = [];
+      v.forEach((t, origTi) => {
+        if (!isPlainObject(t)) {
+          outTracks.push(t);
+          return;
+        }
+        if (!keepByWhen(t, ['tracks', origTi])) {
+          if (Array.isArray(t.clips)) for (const c of t.clips) collectStyleNamesFromRaw(c, variantManagedStyles);
+          return;
+        }
+        const ti = outTracks.length;
+        if (ti !== origTi) prov.set(['tracks', ti], [['tracks', origTi]]);
         const tout: Record<string, unknown> = {};
         for (const [tk, tv] of Object.entries(t)) {
-          if (tk === 'clips' && Array.isArray(tv)) tout.clips = expandList(tv, ['tracks', ti, 'clips'], ['tracks', ti, 'clips']);
-          else tout[tk] = NO_SUBST.has(tk) ? tv : substitute(tv, ['tracks', ti, tk], ['tracks', ti, tk]);
+          if (tk === 'when') continue;
+          if (tk === 'clips' && Array.isArray(tv)) tout.clips = expandList(tv, ['tracks', ti, 'clips'], ['tracks', origTi, 'clips']);
+          else tout[tk] = NO_SUBST.has(tk) ? tv : substitute(tv, ['tracks', ti, tk], ['tracks', origTi, tk]);
         }
-        return tout;
+        outTracks.push(tout);
       });
+      value.tracks = outTracks;
     } else value[k] = NO_SUBST.has(k) ? v : substitute(v, [k], [k]);
   }
 
   // unused definitions are probably mistakes (a typo in a reference is already an error)
   for (const name of Object.keys(styleDefs)) {
-    if (!usedStyles.has(name)) {
+    if (!usedStyles.has(name) && !variantManagedStyles.has(name)) {
       // a style used only as a parent counts as used (styleFields marks it)
       rep.warn(['styles', name], `style "${name}" is never used`);
     }
   }
-  for (const name of Object.keys(constDefs)) if (!usedConstants.has(name)) rep.warn(['constants', name], `constant "$${name}" is never used`);
+  for (const name of Object.keys(constDefs)) {
+    if (!usedConstants.has(name) && !variantManagedConstants.has(name)) {
+      rep.warn(['constants', name], `constant "$${name}" is never used`);
+    }
+  }
   return { value, prov, usedStyles, usedConstants };
 }
 

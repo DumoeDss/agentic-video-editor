@@ -5,7 +5,10 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
 
 ## The checklist
 
-1. **Valid, no ignored warnings.** `ave validate` has no errors; every warning is fixed or deliberate.
+1. **Valid, no ignored warnings.** `ave validate` has no errors (use `--brief brief.md` when working from a
+   brief, and `--variant <name>` for each target in `variants`); `moments` timing contracts pass; every
+   warning is fixed or deliberate. Audit third-party fonts, imported components, JIZURA notices, plugin
+   models, and declared media licenses with `ave licenses film.json --out out/LICENCES.json --md out/LICENCES.md`.
 2. **Safe margins.** Text and logos stay inside 5 % of each edge (1920×1080: x 96–1824, y 54–1026).
    **Vertical 1080×1920 for feeds** (Douyin/TikTok, Reels, Shorts, Kuaishou): the app covers the top
    ~250 px (status bar, tabs), the bottom ~400 px (account, caption, music line) and the right ~150 px
@@ -17,8 +20,9 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
    text on a bright or busy area needs help: a `shadow`, a `background` plate, a darker picture under it
    (`filters: [{ "type": "brightness", "value": 0.6 }]`) or a dark gradient band behind it (`scrim` in
    `ave guide fields`). Look at the frame where the picture is brightest, not at the first frame.
-   `ave layout film.json --every 1` reports text hard to read on the picture behind it; a text over a logo
-   or lettering in the footage with enough contrast still needs a look at the frames.
+   `ave layout film.json --every 1` reports text hard to read on the picture behind it, plus `tooSmall`
+   (< 2.4 % of the shorter side), `tooBrief` (reading time), and `wrapOutlier` (inconsistent caption wrap);
+   a text over a logo or lettering in the footage with enough contrast still needs a look at the frames.
 4. **Nothing collides.** `ave layout` lists overlaps; `--boxes` shows them in red. A caption and a lower
    third at the same time need different heights.
 5. **Rhythm.** Shots of 2–5 s for most films (shorter on music, longer for interviews); cuts on beats when
@@ -32,7 +36,8 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
    ≤ −1 dBTP; voice clearly above music (duck the music); music fades out at the end; no clip starts or
    ends abruptly. Effects against the music (`ave audio`, "clips against the rest of the mix"): an
    emphasis — the hit on a cut, a logo sting — about as loud as the music (0 LU, −1 … +2); an accent — a
-   whoosh under a transition, a click, a riser — 3–6 LU under it (−3 … −6 LU).
+   whoosh under a transition, a click, a riser — 3–6 LU under it (−3 … −6 LU). Use
+   `ave audio film.json --spectrogram out/spec.png` to inspect onsets, loop period, clipping, and stereo balance.
 8. **Effects with restraint.** Defaults are already moderate: do not stack glow + grain + shake + RGB
    split; a look at 0.3–0.5, grain 0.1–0.25, vignette ≤ 0.3. One adjustment layer for the whole film
    rather than the same filters on every clip.
@@ -44,7 +49,8 @@ Check each item on rendered frames (`ave frame … --sheet auto`, `--at`, `--box
 12. **Look at the whole film.** You cannot watch a video, so sample it: a sheet every second over the
     whole film, the cuts and transitions (`--sheet auto --waveform`), the sound — and after the render, the
     same on the finished file itself (`ave frame out/film.mp4 --every 1 --width 240 -o out/check.png`,
-    `ave audio out/film.mp4`), plus the warnings the render prints (held frames, audio level).
+    `ave audio out/film.mp4`, `ave qc out/film.mp4 --sheet out/qc.png`), plus the warnings the render prints
+    (held frames, audio level) and any open review notes (`ave note list film.json --status open`).
 13. **The first and the last frame.** Look at both (`--sheet auto` puts them first and last): a feed or
     player shows frame 0 as the cover before anything plays. A `fadeIn` on the first shot or a title that
     animates in makes that cover black or empty — in a short video start on a picture with the hook

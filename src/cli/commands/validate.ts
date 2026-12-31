@@ -1,9 +1,19 @@
+import fs from 'node:fs';
 import { loadProject } from '../../server/project-loader.ts';
+import { loadProjectVariant, VARIANT_CLI_OPTIONS } from './info.ts';
+import { applyVariantText } from '../../core/variants.ts';
 import type { Issue } from '../../core/errors.ts';
 import { EXIT, UsageError, err, out, parse, printIssues, printJson, splitIssues, summary } from '../util.ts';
 import { installedFamilies } from '../../server/system-fonts.ts';
 import { idList, stackSource, textFontStacks } from '../../core/font-usage.ts';
+import { checkBrief, loadBrief, type BriefCheckResult } from '../../core/brief-check.ts';
+import { classifyIssueCode, createOwnerResolver, type OwnerResolver, type ProvenanceOwner, type ReasonCode } from '../../core/reason-codes.ts';
 import type { RProject } from '../../core/types.ts';
+
+export interface EnrichedIssue extends Issue {
+  code?: ReasonCode;
+  owner?: ProvenanceOwner;
+}
 
 /** Not problems here, but on another machine: text fonts that only this machine provides. */
 export function portabilityNotes(p: RProject): string[] {
@@ -28,7 +38,7 @@ export function projectNotes(p: RProject): string[] {
   return (p.notes ?? []).map((n) => (n.path ? `${n.path}: ${n.message}` : n.message));
 }
 
-export const usage = 'ave validate <project.json> [--no-audio-check] [--json]';
+export const usage = 'ave validate <project.json> [--no-audio-check] [--brief <brief.md|brief.json>] [--variant <name>] [--set k=v] [--json]';
 
 /** Audio loudness / clipping warnings for a valid project (cached; the mix is computed once per change). */
 export async function audioIssues(p: NonNullable<Awaited<ReturnType<typeof loadProject>>['project']>): Promise<{ issues: Issue[]; summary: unknown }> {
@@ -47,10 +57,40 @@ export async function audioIssues(p: NonNullable<Awaited<ReturnType<typeof loadP
   };
 }
 
+function enrichIssue(i: Issue, resolver?: OwnerResolver, explicitCode?: ReasonCode): EnrichedIssue {
+  const code = explicitCode ?? classifyIssueCode(i);
+  const owner = resolver && i.path && i.path !== 'audio' && i.path !== 'brief' ? resolver.ownerOf(i.path) : undefined;
+  return {
+    ...i,
+    ...(code ? { code } : {}),
+    ...(owner ? { owner } : {}),
+  };
+}
+
 export async function validateCmd(argv: string[]): Promise<number> {
-  const { values, positionals } = parse(argv, { json: { type: 'boolean' }, 'no-audio-check': { type: 'boolean' } }, usage);
+  const { values, positionals } = parse(
+    argv,
+    {
+      json: { type: 'boolean' },
+      'no-audio-check': { type: 'boolean' },
+      brief: { type: 'string' },
+      ...VARIANT_CLI_OPTIONS,
+    },
+    usage,
+  );
   if (positionals.length !== 1) throw new UsageError(`expected one project file\nusage: ${usage}`);
-  const load = await loadProject(positionals[0]);
+  let briefSpec: ReturnType<typeof loadBrief> | undefined;
+  if (values.brief) {
+    try {
+      briefSpec = loadBrief(values.brief);
+    } catch (e) {
+      throw new UsageError((e as Error).message);
+    }
+  }
+  const load = await loadProjectVariant(positionals[0], {
+    variant: values.variant,
+    set: values.set,
+  });
   let audio: unknown = null;
   if (load.ok && load.project && !values['no-audio-check']) {
     try {
@@ -61,25 +101,61 @@ export async function validateCmd(argv: string[]): Promise<number> {
       load.issues.push({ severity: 'warning', path: 'audio', message: `audio check failed: ${(e as Error).message}` });
     }
   }
+
+  let briefResult: BriefCheckResult | undefined;
+  const briefCodeByMsg = new Map<string, ReasonCode>();
+  if (briefSpec && load.ok && load.project) {
+    briefResult = checkBrief(load.project, briefSpec);
+    for (const item of briefResult.items) {
+      if (!item.ok) {
+        if (item.code) briefCodeByMsg.set(item.message, item.code);
+        load.issues.push({ severity: 'error', path: 'brief', message: item.message });
+      }
+    }
+  }
+
+  let ownerResolver: OwnerResolver | undefined;
+  if (fs.existsSync(load.file)) {
+    try {
+      const rawText = fs.readFileSync(load.file, 'utf8');
+      let ownerText = rawText;
+      if (values.variant || (values.set && values.set.length > 0)) {
+        try {
+          ownerText = applyVariantText(rawText, values.variant, values.set).text;
+        } catch {
+          ownerText = rawText;
+        }
+      }
+      ownerResolver = createOwnerResolver(ownerText);
+    } catch {
+      /* ignore unreadable source */
+    }
+  }
+
+  const ok = load.ok && (!briefResult || briefResult.ok);
   const { errors, warnings } = splitIssues(load.issues);
   if (values.json) {
+    const jsonErrors = errors.map((i) => enrichIssue(i, ownerResolver, i.path === 'brief' ? briefCodeByMsg.get(i.message) : undefined));
+    const jsonWarnings = warnings.map((i) => enrichIssue(i, ownerResolver));
     printJson({
-      ok: load.ok,
+      ok,
       file: load.file,
-      errors,
-      warnings,
+      ...(load.variant ? { variant: load.variant } : {}),
+      errors: jsonErrors,
+      warnings: jsonWarnings,
       summary: load.project ? { width: load.project.width, height: load.project.height, fps: load.project.fps, duration: load.project.duration, frames: load.project.frameCount } : null,
       audio,
+      ...(briefResult ? { brief: briefResult } : {}),
       notes: load.project ? [...projectNotes(load.project), ...portabilityNotes(load.project)] : [],
     });
-    return load.ok ? EXIT.OK : EXIT.INVALID;
+    return ok ? EXIT.OK : EXIT.INVALID;
   }
   printIssues(load.issues);
-  if (!load.ok) {
-    err(`invalid: ${errors.length} error(s), ${warnings.length} warning(s) in ${load.file}`);
+  if (!ok) {
+    err(`invalid: ${errors.length} error(s), ${warnings.length} warning(s) in ${load.file}${load.variant ? ` (variant: ${load.variant})` : ''}`);
     return EXIT.INVALID;
   }
-  out(`ok: ${load.file} — ${summary(load.project!)}${warnings.length ? `, ${warnings.length} warning(s)` : ''}`);
+  out(`ok: ${load.file}${load.variant ? ` [variant: ${load.variant}]` : ''} — ${summary(load.project!)}${warnings.length ? `, ${warnings.length} warning(s)` : ''}${briefResult ? ` (brief: ${briefResult.passed}/${briefResult.items.length} passed)` : ''}`);
   for (const n of [...projectNotes(load.project!), ...portabilityNotes(load.project!)]) err(`note: ${n}`);
   return EXIT.OK;
 }

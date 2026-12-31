@@ -1,13 +1,87 @@
+import fs from 'node:fs';
 import path from 'node:path';
-import { loadProject } from '../../server/project-loader.ts';
+import { loadProject, type LoadResult } from '../../server/project-loader.ts';
 import { isKeyframed } from '../../core/anim.ts';
+import { JsonParseError, parseJsonc } from '../../core/jsonc.ts';
 import { fmtSec } from '../../core/time.ts';
 import type { RClip, RProject } from '../../core/types.ts';
 import { allClips } from '../../core/resolve.ts';
+import { applyVariantText, listVariants, VARIANT_CLI_OPTIONS, VariantError, type VariantInfo } from '../../core/variants.ts';
 import { plainText } from '../../plugins/clip-types/text.ts';
 import { EXIT, UsageError, err, out, parse, printIssues, printJson, splitIssues } from '../util.ts';
 
-export const usage = 'ave info <project.json> [--json]';
+export const usage = 'ave info <project.json> [--variant <name>] [--set k=v] [--json]';
+
+export { VARIANT_CLI_OPTIONS };
+
+export interface VariantLoadOptions {
+  variant?: string;
+  set?: readonly string[] | Record<string, unknown>;
+}
+
+export interface VariantLoadResult extends LoadResult {
+  variant?: string;
+  variants: VariantInfo[];
+}
+
+/**
+ * Load a project with optional `--variant <name>` and `--set k=v` constant overrides.
+ * Shared helper so `info`, `validate`, and `render` can support variants cleanly without duplicating parsing.
+ */
+export async function loadProjectVariant(file: string, opts: VariantLoadOptions = {}): Promise<VariantLoadResult> {
+  const abs = path.resolve(file);
+  const variant = opts.variant?.trim() ? opts.variant.trim() : undefined;
+  const hasSet = Array.isArray(opts.set)
+    ? opts.set.length > 0
+    : opts.set !== undefined && Object.keys(opts.set).length > 0;
+
+  if (!fs.existsSync(abs)) {
+    const load = await loadProject(file);
+    return { ...load, variant, variants: [] };
+  }
+
+  const text = fs.readFileSync(abs, 'utf8');
+  if (!variant && !hasSet) {
+    let variants: VariantInfo[] = [];
+    try {
+      variants = listVariants(parseJsonc(text));
+    } catch {
+      /* let loadProject report the JSONC parse error */
+    }
+    const load = await loadProject(file);
+    return { ...load, variants };
+  }
+
+  let appliedText: string;
+  let variants: VariantInfo[] = [];
+  try {
+    const res = applyVariantText(text, variant, opts.set);
+    appliedText = res.text;
+    variants = res.availableVariants;
+  } catch (e) {
+    if (e instanceof JsonParseError) {
+      return {
+        ok: false,
+        file: abs,
+        variant,
+        variants,
+        issues: [{ severity: 'error', path: '', message: `${e.message}${e.snippet ? `\n${e.snippet}` : ''}` }],
+      };
+    }
+    if (e instanceof VariantError) {
+      return {
+        ok: false,
+        file: abs,
+        variant,
+        variants,
+        issues: [{ severity: 'error', path: 'variants', message: e.message }],
+      };
+    }
+    throw e;
+  }
+  const load = await loadProject(file, [], appliedText);
+  return { ...load, variant, variants };
+}
 
 function animatedProps(c: RClip): string[] {
   const outp: string[] = [];
@@ -64,11 +138,18 @@ function clipJson(p: RProject, c: RClip): any {
 }
 
 export async function infoCmd(argv: string[]): Promise<number> {
-  const { values, positionals } = parse(argv, { json: { type: 'boolean' } }, usage);
+  const { values, positionals } = parse(
+    argv,
+    { json: { type: 'boolean' }, ...VARIANT_CLI_OPTIONS },
+    usage,
+  );
   if (positionals.length !== 1) throw new UsageError(`expected one project file\nusage: ${usage}`);
-  const load = await loadProject(positionals[0]);
+  const load = await loadProjectVariant(positionals[0], {
+    variant: values.variant,
+    set: values.set,
+  });
   if (!load.ok || !load.project) {
-    if (values.json) printJson({ ok: false, file: load.file, ...splitIssues(load.issues) });
+    if (values.json) printJson({ ok: false, file: load.file, variant: load.variant ?? null, variants: load.variants, ...splitIssues(load.issues) });
     else {
       printIssues(load.issues);
       err('project is invalid; fix the errors above (see: ave validate)');
@@ -81,6 +162,8 @@ export async function infoCmd(argv: string[]): Promise<number> {
     printJson({
       ok: true,
       file: p.file,
+      ...(load.variant ? { variant: load.variant } : {}),
+      ...(load.variants.length ? { variants: load.variants } : {}),
       canvas: { width: p.width, height: p.height, fps: p.fps, background: p.background },
       timing: p.timing ?? null,
       duration: p.duration,
@@ -99,6 +182,8 @@ export async function infoCmd(argv: string[]): Promise<number> {
     return EXIT.OK;
   }
   out(`project  ${p.file}`);
+  if (load.variant) out(`variant  ${load.variant}`);
+  if (load.variants.length) out(`variants ${load.variants.map((v) => v.name).join(', ')}`);
   out(`canvas   ${p.width}x${p.height} @ ${p.fps} fps, background ${p.background}`);
   out(`duration ${fmtSec(p.duration)}s (${p.frameCount} frames, last frame ${p.frameCount - 1} = ${fmtSec((p.frameCount - 1) / p.fps)}s)`);
   for (const f of p.fonts) out(`font     "${f.family}" ${f.weight} ${f.style} <- ${path.relative(dir, p.assets[f.asset].path)}`);
